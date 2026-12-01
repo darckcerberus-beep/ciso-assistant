@@ -1,0 +1,1317 @@
+# ============================================================================
+# Vendor Entity Assessment (Simplified) - CISO Assistant Library
+# ============================================================================
+# Simplified third-party risk management (TPRM) framework focused exclusively
+# on assessing the vendor organization (CISO Assistant "Entity" object).
+#
+# Designed to pair with the Application Security Assessment Framework (AppSec,
+# YML/appsec.yml) which assesses each product, platform, or SaaS service
+# (CISO Assistant "Solution" object), with zero unexplained duplication.
+#
+# Scope (19 assessable requirements across 6 domains):
+# - Entity Profiling & Criticality (PROF: 3)
+# - Corporate Governance, Assurance & Certifications (GOV: 5)
+# - Legal, Privacy & Regulatory Compliance (LEGAL: 2)
+# - Corporate Security Baseline (SEC: 3)
+# - Incident Response, Resilience & Exit Readiness (INC: 4)
+# - Fourth-Party & Sub-processor Governance (SCM: 2)
+# ============================================================================
+
+convert_library_version: 'v2 ; Compat Mode: [0] {[v2.1] (DEFAULT) Don''t use any Compatibility Mode}'
+urn: urn:intuitem:risk:library:vendor-entity-assessment
+locale: en
+ref_id: vendor-entity-assessment
+name: Vendor Entity Assessment (Simplified)
+description: >
+  Simplified third-party vendor assessment framework focused on evaluating the
+  vendor organization (Entity) across corporate governance, certifications,
+  legal and regulatory posture, corporate security hygiene, incident response,
+  corporate resilience, exit/insolvency safeguards, and fourth-party supply
+  chain governance. De-duplicated against the AppSec framework (YML/appsec.yml),
+  which handles technical and SaaS-contractual assessment of each Solution.
+copyright: DCME Corp
+version: 2
+publication_date: '2026-11-27'
+provider: DCME Corp
+packager: DCME Corp
+
+objects:
+  # ==========================================================================
+  # FRAMEWORK - Entity-level assessment chapters, requirements & questions
+  # ==========================================================================
+  framework:
+    urn: urn:intuitem:risk:framework:vendor-entity-assessment
+    ref_id: vendor-entity-assessment
+    name: Vendor Entity Assessment (Simplified)
+    description: >
+      Simplified vendor Entity assessment framework covering organizational
+      governance, legal/regulatory compliance, corporate security, incident
+      response, resilience, exit readiness, and sub-processor management.
+      Solution-level technical and SaaS contractual controls are assessed
+      separately via the AppSec framework.
+
+    implementation_groups_definition:
+      - urn: urn:intuitem:risk:ig:vendor-entity-assessment:info
+        name: Core Entity Baseline
+        ref_id: info
+        description: Profiling and foundational organizational security, governance, legal, and incident response requirements applicable to all vendor entities
+        default_selected: true
+      - urn: urn:intuitem:risk:ig:vendor-entity-assessment:critical_entity
+        name: High-Criticality Entity Track
+        ref_id: critical_entity
+        description: Enhanced assurance, background screening, cyber insurance, corporate SOC, corporate BCP/DR, and exit/insolvency requirements for Tier 1 and Tier 2 vendor entities
+      - urn: urn:intuitem:risk:ig:vendor-entity-assessment:subprocessors_used
+        name: Fourth-Party & Sub-processor Track
+        ref_id: subprocessors_used
+        description: Supply chain governance requirements for vendor entities relying on third-party sub-processors or subcontractors
+
+    requirement_nodes:
+      # === INTRODUCTORY SPLASH SCREEN ===
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:instructions_splash
+        assessable: false
+        display_mode: splash
+        depth: 1
+        ref_id: instructions_splash
+        name: Vendor Entity Assessment Instructions & Guidance
+        description: |
+          ### Welcome to the Simplified Vendor Entity Assessment
+
+          This assessment evaluates the **vendor organization itself** (the **Entity** object in CISO Assistant): corporate governance, independent certifications, legal/regulatory posture, internal workforce security hygiene, incident response & RCA cooperation, corporate resilience, exit/insolvency safeguards, and fourth-party supply chain oversight.
+
+          > **Entity vs. Solution Scope (No Duplication with AppSec):** Technical and solution-specific contractual controls (SSO/SCIM, encryption, SDLC, WAF, pentesting, SaaS EU hosting, GDPR Art. 28 DPA clauses, 30-day sub-processor notice, audit rights, data deletion/DSR, solution backups) are assessed per product at the **Solution** level using the **AppSec** framework.
+
+          #### How to complete this assessment:
+          1. **Profile the Entity (Chapter 1):** Identify the vendor relationship type, sub-processor reliance, maximum data sensitivity tier, and business dependency tier. High-criticality and sub-processor tracks are activated automatically.
+          2. **Answer accurately:** Responses should reflect the vendor organization's verified corporate controls across all engagements.
+          3. **Attach corporate evidence:** Provide organization-level evidence where available (ISO 27001 certificate, SOC 2 Type II report, cyber insurance COI, corporate IRP/BCP summaries, sub-processor register).
+          4. **Automated Risk & Controls:** Answers automatically score entity-level risk scenarios and link recurring governance controls in CISO Assistant.
+        implementation_groups:
+          - info
+
+      # ======================================================================
+      # CHAPTER 1: ENTITY PROFILING & CRITICALITY (PROF)
+      # ======================================================================
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:prof
+        assessable: false
+        depth: 1
+        ref_id: PROF
+        name: Entity Profiling & Criticality
+        description: Establish the vendor entity relationship scope, sub-processor reliance, aggregate data sensitivity tier, and strategic business dependency tier.
+        implementation_groups:
+          - info
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_profile
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:prof
+        ref_id: PROF.01
+        name: Entity Relationship Scope & Sub-processor Reliance
+        description: Identify the primary relationship with the vendor entity and whether it relies on fourth-party sub-processors to deliver services.
+        annotation: Unique to Entity assessment (AppSec profiles the hosting and delivery model of a single Solution).
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:weak_entity_governance
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:verify_entity_certifications_and_governance
+        implementation_groups:
+          - info
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:entity_profile:q1:
+            type: unique_choice
+            text: What is the primary nature of the relationship with this vendor entity?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_profile:q1:c1
+                value: Software / SaaS Vendor (provides one or more Solutions assessed via AppSec)
+                add_score: 100
+                compute_result: true
+                color: '#17a2b8'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_profile:q1:c2
+                value: Cloud Infrastructure / Hosting Provider
+                add_score: 100
+                compute_result: true
+                color: '#17a2b8'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_profile:q1:c3
+                value: Managed IT, Engineering, or Consulting Services Provider
+                add_score: 100
+                compute_result: true
+                color: '#17a2b8'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_profile:q1:c4
+                value: Business Operations / Non-IT Supplier
+                add_score: 100
+                compute_result: true
+                color: '#6c757d'
+          urn:intuitem:risk:req_node:vendor-entity-assessment:entity_profile:q2:
+            type: unique_choice
+            text: Does the vendor entity rely on fourth-party sub-processors or subcontractors to process customer data or deliver critical services?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_profile:q2:c1
+                value: Yes - Relies on sub-processors or subcontractors
+                add_score: 100
+                compute_result: true
+                select_implementation_groups:
+                  - subprocessors_used
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_profile:q2:c2
+                value: No - Self-contained delivery without sub-processors
+                add_score: 100
+                compute_result: true
+                select_implementation_groups: []
+                color: '#33a745'
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_confidentiality
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:prof
+        ref_id: PROF.02
+        name: Entity Aggregate Data Sensitivity Tier
+        description: Establish the highest data sensitivity tier handled or accessible by the vendor entity across all contracted solutions and engagements.
+        annotation: Distinct from AppSec (data_classification), which classifies a single Solution's data. This captures aggregate Entity-wide exposure across all solutions/services to drive Entity risk impact and the critical_entity track.
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:legal_privacy_gaps
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:enforce_dpa_and_regulatory_compliance
+        implementation_groups:
+          - info
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:entity_confidentiality:q1:
+            type: unique_choice
+            text: What is the highest data sensitivity tier this vendor entity can access, store, or process across all engagements?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_confidentiality:q1:c1
+                value: Tier 4 / Public - Publicly available or non-sensitive data only
+                add_score: 25
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_confidentiality:q1:c2
+                value: Tier 3 / Internal - Internal operational data, limited personal data
+                add_score: 50
+                compute_result: true
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_confidentiality:q1:c3
+                value: Tier 2 / Confidential - Confidential business data, significant PII, or financial records
+                add_score: 75
+                compute_result: true
+                select_implementation_groups:
+                  - critical_entity
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_confidentiality:q1:c4
+                value: Tier 1 / Secret - Mission-critical IP, regulated sensitive data, or high-volume PII
+                add_score: 100
+                compute_result: true
+                select_implementation_groups:
+                  - critical_entity
+                color: '#dc3545'
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_availability
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:prof
+        ref_id: PROF.03
+        name: Entity Strategic Dependency & Replaceability Tier
+        description: Establish the organization's strategic dependency on this vendor entity and the business impact if the vendor suffers a prolonged corporate outage or ceases operations.
+        annotation: Distinct from AppSec solution availability/RTO. Evaluates organizational concentration risk, vendor replaceability, and insolvency impact across all services provided by the Entity.
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:untested_entity_resilience_and_exit
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:ensure_entity_continuity_and_exit_plan
+        implementation_groups:
+          - info
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:entity_availability:q1:
+            type: unique_choice
+            text: What is the strategic dependency tier for this vendor entity (business impact of prolonged corporate outage or vendor insolvency)?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_availability:q1:c1
+                value: Tier 4 / Low - Easily replaceable, no material operational disruption (MTD > 72 hours)
+                add_score: 25
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_availability:q1:c2
+                value: Tier 3 / Moderate - Operational inconvenience with viable workarounds (MTD 24-72 hours)
+                add_score: 50
+                compute_result: true
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_availability:q1:c3
+                value: Tier 2 / High - Business-essential supplier with significant disruption risk (MTD 4-24 hours)
+                add_score: 75
+                compute_result: true
+                select_implementation_groups:
+                  - critical_entity
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_availability:q1:c4
+                value: Tier 1 / Critical - Mission-critical / strategic partner (MTD < 4 hours, difficult to replace)
+                add_score: 100
+                compute_result: true
+                select_implementation_groups:
+                  - critical_entity
+                color: '#dc3545'
+
+      # ======================================================================
+      # CHAPTER 2: CORPORATE GOVERNANCE, ASSURANCE & CERTIFICATIONS (GOV)
+      # ======================================================================
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov
+        assessable: false
+        depth: 1
+        ref_id: GOV
+        name: Corporate Governance, Assurance & Certifications
+        description: Evaluate the vendor organization's independent certifications, cybersecurity leadership, workforce offboarding/screening, and financial/insurance backing.
+        implementation_groups:
+          - info
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.01
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov
+        ref_id: GOV.01
+        name: Independent Security Certifications (ISO 27001 / SOC 2 Type II)
+        description: The vendor entity maintains valid, independently audited corporate security certifications (ISO/IEC 27001, SOC 2 Type II, or equivalent) with verified scope and annual renewals.
+        annotation: Complementary to AppSec (saas_contract_compliance:q2), which only uses certification as a binary branching gate for SaaS solutions. Here it tracks corporate certificate validity, scope, and annual renewal across all vendor types (including COTS, consulting, and hosting).
+        typical_evidence: |
+          - Valid ISO/IEC 27001 certificate and Statement of Applicability (SoA)
+          - Unqualified SOC 2 Type II report (< 12 months old) and bridge letter if applicable
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:weak_entity_governance
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:verify_entity_certifications_and_governance
+        implementation_groups:
+          - info
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:gov.01:q1:
+            type: unique_choice
+            text: Does the vendor entity hold a valid, up-to-date ISO/IEC 27001 certification or SOC 2 Type II report covering its corporate operations?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.01:q1:c1
+                value: Yes - Valid ISO/IEC 27001 and/or SOC 2 Type II report provided and verified
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.01:q1:c2
+                value: Partial - Certification in progress, SOC 2 Type I only, or partial scope
+                add_score: 50
+                compute_result: true
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.01:q1:c3
+                value: No - No independent security certification or assurance report
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.02
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov
+        ref_id: GOV.02
+        name: Designated Cybersecurity Leadership & Corporate Risk Governance
+        description: The vendor entity has a designated executive or officer responsible for cybersecurity (CISO / Security Officer) overseeing a documented corporate security policy and enterprise cyber risk management program.
+        annotation: Distinct from AppSec (saas_governance_and_policy), which only checks contractual ISMS clauses for uncertified SaaS. Verifies named corporate security leadership and active governance for all vendor entities.
+        typical_evidence: |
+          - Named CISO / Security Officer contact and reporting line
+          - Corporate Information Security Policy (ISP) with annual management review date
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:weak_entity_governance
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:verify_entity_certifications_and_governance
+        implementation_groups:
+          - info
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:gov.02:q1:
+            type: unique_choice
+            text: Does the vendor entity have a designated cybersecurity leader (CISO / Security Officer) overseeing an annually reviewed security policy and risk program?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.02:q1:c1
+                value: Yes - Designated security leader, approved annual policy, and active risk management
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.02:q1:c2
+                value: Partial - Informal security responsibility or outdated policy
+                add_score: 50
+                compute_result: true
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.02:q1:c3
+                value: No - No designated security leadership or formal security policy
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.03
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov
+        ref_id: GOV.03
+        name: Workforce Offboarding & Timely Access Revocation
+        description: The vendor entity enforces a formal HR-to-IT offboarding process ensuring that all logical and physical access for departing employees and contractors is promptly revoked (same-day / within 24 hours).
+        annotation: Unique to Entity assessment (not covered in AppSec; NDA and awareness training clauses for SaaS are handled in AppSec saas_confidentiality_and_data_protection and saas_security_awareness).
+        typical_evidence: |
+          - HR/IT offboarding procedure with access revocation SLA
+          - Sample offboarding audit log or SOC 2 CC6.2 attestation
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:weak_corporate_security_hygiene
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:enforce_corporate_security_hygiene
+        implementation_groups:
+          - info
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:gov.03:q1:
+            type: unique_choice
+            text: Does the vendor enforce a formal offboarding process that revokes all logical and physical access for departing personnel within 24 hours?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.03:q1:c1
+                value: Yes - Formal offboarding workflow revoking all access within 24 hours
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.03:q1:c2
+                value: Partial - Offboarding exists but revocation SLA is not strictly enforced or audited
+                add_score: 50
+                compute_result: true
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.03:q1:c3
+                value: No - No formal offboarding access revocation process
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.04
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov
+        ref_id: GOV.04
+        name: Pre-Employment Background Screening
+        description: The vendor entity conducts pre-employment background and credential checks (as permitted by local law) for personnel with access to customer environments or sensitive data.
+        annotation: Unique to Entity assessment (not covered in AppSec).
+        typical_evidence: |
+          - HR background screening policy
+          - Attestation of screening compliance in SOC 2 / ISO 27001 audit
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:weak_entity_governance
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:verify_entity_certifications_and_governance
+        implementation_groups:
+          - critical_entity
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:gov.04:q1:
+            type: unique_choice
+            text: Are pre-employment background checks performed for vendor personnel accessing customer data or systems (where legally permitted)?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.04:q1:c1
+                value: Yes - Formal screening policy enforced prior to onboarding
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.04:q1:c2
+                value: No - No background screening performed
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.05
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov
+        ref_id: GOV.05
+        name: Cyber Liability Insurance & Financial Viability
+        description: The vendor entity maintains active cyber liability insurance with coverage commensurate with the engagement risk and demonstrates sufficient corporate and financial stability.
+        annotation: Unique to Entity assessment (not covered in AppSec).
+        typical_evidence: |
+          - Certificate of Cyber Liability Insurance (COI) with coverage limits
+          - Financial health / credit rating review or annual report
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:untested_entity_resilience_and_exit
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:verify_entity_certifications_and_governance
+        implementation_groups:
+          - critical_entity
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:gov.05:q1:
+            type: unique_choice
+            text: Does the vendor entity maintain active cyber liability insurance with adequate coverage limits and sound financial stability?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.05:q1:c1
+                value: Yes - Active cyber insurance certificate provided with adequate coverage and stable financials
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.05:q1:c2
+                value: Partial - Insured, but coverage limits are low or certificate not yet verified
+                add_score: 50
+                compute_result: true
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.05:q1:c3
+                value: No - No cyber liability insurance coverage or material financial viability concerns
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      # ======================================================================
+      # CHAPTER 3: LEGAL, PRIVACY & REGULATORY COMPLIANCE (LEGAL)
+      # ======================================================================
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:legal
+        assessable: false
+        depth: 1
+        ref_id: LEGAL
+        name: Legal, Privacy & Regulatory Compliance
+        description: Verify corporate privacy organization (DPO/RoPA), jurisdictional/sanctions compliance, lawful cross-border transfer mechanisms, and NIS2/DORA regulatory alignment. Solution-level GDPR Art. 28 DPA clauses, EU hosting, and audit rights are assessed in AppSec.
+        implementation_groups:
+          - info
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:legal.01
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:legal
+        ref_id: LEGAL.01
+        name: Corporate Privacy Program & Designated DPO
+        description: The vendor entity operates a formal corporate privacy governance program with a designated Data Protection Officer (DPO) or privacy lead and maintains a Record of Processing Activities (RoPA).
+        annotation: Distinct from AppSec (saas_data_hosting_and_residency:q2), which checks whether a GDPR Art. 28 DPA is executed for a specific SaaS Solution. Here we verify the vendor entity's corporate privacy organization and DPO across all engagements.
+        typical_evidence: |
+          - Named DPO / privacy lead contact details
+          - Corporate privacy program summary or Record of Processing Activities (RoPA) attestation
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:legal_privacy_gaps
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:enforce_dpa_and_regulatory_compliance
+        implementation_groups:
+          - info
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:legal.01:q1:
+            type: unique_choice
+            text: Does the vendor entity operate a formal corporate privacy program with a designated DPO / privacy lead and maintained processing records (RoPA)?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:legal.01:q1:c1
+                value: Yes - Formal privacy program, designated DPO/lead, and maintained RoPA
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:legal.01:q1:c2
+                value: Partial - Privacy policy published, but no designated DPO or formal RoPA
+                add_score: 50
+                compute_result: true
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:legal.01:q1:c3
+                value: No - No corporate privacy governance program
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:legal.02
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:legal
+        ref_id: LEGAL.02
+        name: Jurisdiction, Sanctions, Cross-Border Transfers & Regulatory Readiness (NIS2 / DORA)
+        description: The vendor entity is free of sanctions/export-control restrictions, uses lawful cross-border transfer mechanisms (EU adequacy, Standard Contractual Clauses, Transfer Impact Assessments) where applicable, and supports applicable regulatory obligations (e.g., NIS2, DORA).
+        annotation: Distinct from AppSec (saas_data_hosting_and_residency:q1), which checks EU/EEA hosting for a single SaaS Solution. Evaluates corporate legal jurisdiction, sanctions status, transfer legal mechanisms (SCCs/TIAs), and NIS2/DORA readiness.
+        typical_evidence: |
+          - Corporate legal entity jurisdiction & sanctions screening record
+          - Executed EU Standard Contractual Clauses (SCCs) / Transfer Impact Assessment (TIA)
+          - NIS2 / DORA regulatory compliance statement
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:legal_privacy_gaps
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:enforce_dpa_and_regulatory_compliance
+        implementation_groups:
+          - info
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:legal.02:q1:
+            type: unique_choice
+            text: Is the vendor entity clear of sanctions/jurisdictional risks, using lawful cross-border transfer mechanisms (SCCs/adequacy), and aligned with applicable regulations (e.g., NIS2, DORA)?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:legal.02:q1:c1
+                value: Yes - Clear jurisdiction/sanctions status, lawful transfer safeguards, and regulatory alignment
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:legal.02:q1:c2
+                value: No - Unresolved jurisdictional, sanctions, transfer, or regulatory non-compliance
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      # ======================================================================
+      # CHAPTER 4: CORPORATE SECURITY BASELINE (SEC)
+      # ======================================================================
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:sec
+        assessable: false
+        depth: 1
+        ref_id: SEC
+        name: Corporate Security Baseline (Entity Hygiene)
+        description: Assess the vendor's internal corporate IT security posture (workforce identity, corporate endpoints, and organizational threat detection/PSIRT). Solution-specific technical security is assessed in AppSec.
+        implementation_groups:
+          - info
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:sec.01
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:sec
+        ref_id: SEC.01
+        name: Corporate Workforce IAM, MFA & Privileged Access
+        description: The vendor entity enforces Multi-Factor Authentication (MFA), least-privilege access, and periodic access reviews across its internal corporate identity provider and administrative accounts.
+        annotation: Distinct from AppSec (saas_iam checks SaaS tenant-admin MFA; saas_entitlements_and_privileges only checks contractual clauses for uncertified SaaS). Here we verify actual corporate workforce MFA and IAM across all vendor types (including COTS, consulting, and certified SaaS).
+        typical_evidence: |
+          - Corporate IAM / MFA policy and IdP enforcement attestation
+          - Periodic privileged access review evidence (or SOC 2 CC6 coverage)
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:weak_corporate_security_hygiene
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:enforce_corporate_security_hygiene
+        implementation_groups:
+          - info
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:sec.01:q1:
+            type: unique_choice
+            text: Does the vendor entity enforce mandatory MFA, least-privilege access, and periodic access reviews across its internal corporate and privileged accounts?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:sec.01:q1:c1
+                value: Yes - Enforced across all corporate accounts and privileged access
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:sec.01:q1:c2
+                value: Partial - MFA on some systems or irregular access reviews
+                add_score: 50
+                compute_result: true
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:sec.01:q1:c3
+                value: No - No mandatory MFA or privileged access governance
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:sec.02
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:sec
+        ref_id: SEC.02
+        name: Corporate Endpoint Protection & Internal Patch Management
+        description: Vendor corporate laptops, workstations, and internal IT assets are centrally managed (MDM), protected with full-disk encryption and EDR/anti-malware, and patched within defined SLAs.
+        annotation: Distinct from AppSec (saas_workstation_security / saas_mobile_security only check contractual clauses for uncertified SaaS). Here we verify actual corporate endpoint hygiene across all vendor entities (including COTS, consulting, and certified vendors).
+        typical_evidence: |
+          - Corporate MDM / EDR deployment attestation
+          - Corporate vulnerability and patch management SLA policy
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:weak_corporate_security_hygiene
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:enforce_corporate_security_hygiene
+        implementation_groups:
+          - info
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:sec.02:q1:
+            type: unique_choice
+            text: Are vendor corporate endpoints protected with MDM, full-disk encryption, EDR/anti-malware, and timely security patching?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:sec.02:q1:c1
+                value: Yes - Centrally managed MDM, disk encryption, EDR, and patch SLAs enforced
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:sec.02:q1:c2
+                value: Partial - Basic antivirus or inconsistent fleet management
+                add_score: 50
+                compute_result: true
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:sec.02:q1:c3
+                value: No - Unmanaged endpoints or no formal patching
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:sec.03
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:sec
+        ref_id: SEC.03
+        name: Corporate Security Monitoring (SOC) & Vulnerability Disclosure (PSIRT)
+        description: The vendor entity operates centralized corporate security monitoring/alerting (internal or managed SOC) and maintains a clear vulnerability disclosure channel (e.g., security.txt or PSIRT contact).
+        annotation: Unique to Entity assessment (AppSec saas_logging_and_incidents covers solution audit logs exported to client SIEM, not the vendor's corporate SOC or PSIRT/vulnerability disclosure channel).
+        typical_evidence: |
+          - Corporate SOC / SIEM operational attestation
+          - Published vulnerability disclosure policy or security.txt / PSIRT contact
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:weak_corporate_security_hygiene
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:enforce_corporate_security_hygiene
+        implementation_groups:
+          - critical_entity
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:sec.03:q1:
+            type: unique_choice
+            text: Does the vendor entity operate centralized corporate security monitoring (SOC/SIEM) and provide a dedicated security vulnerability reporting channel (PSIRT / security.txt)?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:sec.03:q1:c1
+                value: Yes - Active corporate SOC/SIEM monitoring and documented vulnerability reporting channel
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:sec.03:q1:c2
+                value: No - No centralized corporate security monitoring or disclosure channel
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      # ======================================================================
+      # CHAPTER 5: INCIDENT RESPONSE, RESILIENCE & EXIT READINESS (INC)
+      # ======================================================================
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc
+        assessable: false
+        depth: 1
+        ref_id: INC
+        name: Incident Response, Resilience & Exit Readiness
+        description: Verify the vendor entity's incident response readiness, crisis/RCA cooperation, organizational business continuity, and contractual reversibility/insolvency safeguards.
+        implementation_groups:
+          - info
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.01
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc
+        ref_id: INC.01
+        name: Corporate Incident Response Plan & 24/7 Escalation Contacts
+        description: The vendor entity maintains a formal, regularly tested corporate Incident Response Plan (IRP) with clear severity classification and dedicated 24/7 security escalation contacts.
+        annotation: Unique to Entity assessment (AppSec does not evaluate vendor IRP maturity, tabletop exercises, or 24/7 escalation contacts).
+        typical_evidence: |
+          - Incident Response Plan (IRP) summary and last tabletop exercise date
+          - 24/7 security incident contact email/phone
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:deficient_incident_notification
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:mandate_incident_notification_sla
+        implementation_groups:
+          - info
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:inc.01:q1:
+            type: unique_choice
+            text: Does the vendor entity maintain a documented, annually tested Incident Response Plan with dedicated 24/7 security escalation contacts?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.01:q1:c1
+                value: Yes - Formal IRP tested annually with dedicated 24/7 escalation contacts
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.01:q1:c2
+                value: Partial - Documented plan exists but has not been tested in the past 12 months
+                add_score: 50
+                compute_result: true
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.01:q1:c3
+                value: No - No formal Incident Response Plan
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.02
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc
+        ref_id: INC.02
+        name: Post-Incident Root Cause Analysis (RCA) & Crisis Cooperation
+        description: Following any security incident affecting customer engagements or vendor corporate systems, the vendor commits to timely Root Cause Analysis (RCA), forensic cooperation, and cross-engagement incident notification (covering non-SaaS and corporate breaches).
+        annotation: Complementary to AppSec (saas_data_hosting_and_residency:q4), which verifies the 24-48h GDPR breach notification clause for SaaS solutions. This adds mandatory RCA delivery, forensic cooperation, and entity-wide breach notification for corporate/non-SaaS incidents.
+        typical_evidence: |
+          - MSA / Security Exhibit RCA delivery and forensic cooperation commitment
+          - Corporate incident notification commitment covering all vendor engagements
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:deficient_incident_notification
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:mandate_incident_notification_sla
+        implementation_groups:
+          - info
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:inc.02:q1:
+            type: unique_choice
+            text: Does the vendor commit to timely Root Cause Analysis (RCA), forensic cooperation, and incident notification across all corporate and contracted engagements?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.02:q1:c1
+                value: Yes - Contractual RCA delivery, forensic cooperation, and entity-wide notification committed
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.02:q1:c2
+                value: Partial - Notification committed without formal RCA or forensic cooperation obligations
+                add_score: 50
+                compute_result: true
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.02:q1:c3
+                value: No - No RCA, forensic cooperation, or entity-wide notification commitment
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.03
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc
+        ref_id: INC.03
+        name: Corporate Business Continuity & Disaster Recovery (BCP / DRP)
+        description: The vendor entity maintains documented, annually tested corporate Business Continuity and Disaster Recovery plans ensuring continuity of vendor operations, support teams, and critical facilities.
+        annotation: Distinct from AppSec (backup_and_disaster_recovery for self-hosted infra; saas_backup_and_business_continuity only for uncertified SaaS). Evaluates organizational/corporate continuity (staff, support, operations) for all critical entities, including certified SaaS and non-SaaS suppliers.
+        typical_evidence: |
+          - Corporate BCP/DRP executive summary
+          - Annual corporate BCP/DR exercise report or attestation
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:untested_entity_resilience_and_exit
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:ensure_entity_continuity_and_exit_plan
+        implementation_groups:
+          - critical_entity
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:inc.03:q1:
+            type: unique_choice
+            text: Does the vendor entity maintain and annually test a corporate Business Continuity and Disaster Recovery Plan (BCP/DRP) covering its operations and support teams?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.03:q1:c1
+                value: Yes - Documented corporate BCP/DRP tested within the last 12 months
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.03:q1:c2
+                value: Partial - Plan documented but not tested in the last 12 months
+                add_score: 50
+                compute_result: true
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.03:q1:c3
+                value: No - No corporate BCP/DRP in place
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.04
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc
+        ref_id: INC.04
+        name: Contractual Reversibility, Transition Assistance & Insolvency Safeguards
+        description: The master contract defines structured transition/exit assistance, reversibility timelines, and continuity safeguards (such as source code escrow or step-in rights where critical) in the event of termination or vendor insolvency.
+        annotation: Distinct from AppSec (saas_data_hosting_and_residency:q5 covers solution-level DSR and data deletion/return; data_destruction covers self-hosted purging). Focuses on contractual transition assistance, reversibility, and vendor insolvency/escrow protection.
+        typical_evidence: |
+          - MSA reversibility and transition assistance clauses
+          - Software escrow agreement or insolvency continuity provisions (for critical software)
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:untested_entity_resilience_and_exit
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:ensure_entity_continuity_and_exit_plan
+        implementation_groups:
+          - critical_entity
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:inc.04:q1:
+            type: unique_choice
+            text: Does the master contract guarantee structured exit/transition assistance, reversibility timelines, and insolvency safeguards (e.g., escrow where applicable)?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.04:q1:c1
+                value: Yes - Contractual transition assistance, reversibility, and insolvency safeguards agreed
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.04:q1:c2
+                value: Partial - Basic termination clause without formal transition assistance or insolvency safeguards
+                add_score: 50
+                compute_result: true
+                color: '#fd7e14'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.04:q1:c3
+                value: No - No contractual exit, reversibility, or insolvency protections
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      # ======================================================================
+      # CHAPTER 6: FOURTH-PARTY & SUB-PROCESSOR GOVERNANCE (SCM)
+      # ======================================================================
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:scm
+        assessable: false
+        depth: 1
+        ref_id: SCM
+        name: Fourth-Party & Sub-processor Governance
+        description: Evaluate visibility into the vendor entity's sub-processor register and its corporate fourth-party due diligence program. SaaS-specific 30-day sub-processor change notice and AI training prohibitions are assessed in AppSec.
+        implementation_groups:
+          - subprocessors_used
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:scm.01
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:scm
+        ref_id: SCM.01
+        name: Authorized Sub-processor Register & Concentration Visibility
+        description: The vendor entity maintains and publishes an accurate, up-to-date register of all authorized sub-processors, including their processing purpose, service role, and geographic location.
+        annotation: Unique to Entity assessment (AppSec saas_data_hosting_and_residency:q3 checks prior change notice/objection rights, but does not require maintaining or reviewing the sub-processor register and geographic/concentration visibility).
+        typical_evidence: |
+          - Published sub-processor list / DPA annex with service role and country
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:uncontrolled_fourth_parties
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:govern_subprocessors_and_flowdown
+        implementation_groups:
+          - subprocessors_used
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:scm.01:q1:
+            type: unique_choice
+            text: Does the vendor entity maintain and share an up-to-date register of all sub-processors with their roles and geographic locations?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:scm.01:q1:c1
+                value: Yes - Complete, current sub-processor register provided
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:scm.01:q1:c2
+                value: No - Sub-processors are not disclosed or register is incomplete
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:scm.02
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:vendor-entity-assessment:scm
+        ref_id: SCM.02
+        name: Entity-Wide Fourth-Party Due Diligence & Contractual Flow-Down
+        description: The vendor entity operates a formal third-party risk management (TPRM) program to vet its own subcontractors and contractually flows down equivalent security and privacy obligations.
+        annotation: Distinct from AppSec (saas_subcontractor_management only runs for uncertified SaaS contracts). Here we verify the vendor entity's corporate fourth-party TPRM program across all vendor types, including certified SaaS and non-SaaS suppliers.
+        typical_evidence: |
+          - Vendor third-party risk management (TPRM) policy
+          - Contractual flow-down warranty in MSA / DPA
+        vulnerabilities:
+          - urn:intuitem:risk:vulnerability:vendor-entity-assessment:uncontrolled_fourth_parties
+        reference_controls:
+          - urn:intuitem:risk:control:vendor-entity-assessment:govern_subprocessors_and_flowdown
+        implementation_groups:
+          - subprocessors_used
+        questions:
+          urn:intuitem:risk:req_node:vendor-entity-assessment:scm.02:q1:
+            type: unique_choice
+            text: Does the vendor operate a formal fourth-party due diligence program and flow down equivalent contractual security obligations to its sub-processors?
+            choices:
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:scm.02:q1:c1
+                value: Yes - Formal sub-processor vetting and contractual flow-down enforced
+                add_score: 100
+                compute_result: true
+                color: '#33a745'
+              - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:scm.02:q1:c2
+                value: No - No formal fourth-party vetting or flow-down obligations
+                add_score: 0
+                compute_result: false
+                color: '#dc3545'
+
+      # === COMPLETION SPLASH SCREEN ===
+      - urn: urn:intuitem:risk:req_node:vendor-entity-assessment:thank_you_splash
+        assessable: false
+        display_mode: splash
+        depth: 1
+        ref_id: thank_you_splash
+        name: Assessment Completed - Next Steps
+        description: |
+          ### Thank you for completing the Vendor Entity Assessment!
+
+          #### Next Steps:
+          1. **Automated Entity Risk Scoring:** CISO Assistant will evaluate entity-level risk scenarios (governance, corporate security, legal/regulatory, incident response/RCA, continuity/exit, and fourth-party supply chain) based on your answers.
+          2. **Recurring Governance Controls:** Recommended applied controls and annual/biannual review tasks will be linked to this Entity.
+          3. **Solution Technical Review (AppSec):** For each specific product, application, or SaaS **Solution** provided by this Entity, run the **Application Security Assessment Framework (AppSec)** to evaluate technical and solution-contractual controls (SSO/SCIM, encryption, SDLC, pentesting, SaaS DPA/EU residency, audit rights, sub-processor change notice, and data deletion).
+        implementation_groups:
+          - info
+
+  # ==========================================================================
+  # RISK MATRIX (4x4 Entity Risk Matrix)
+  # ==========================================================================
+  risk_matrix:
+    - urn: urn:intuitem:risk:matrix:vendor-entity-assessment
+      ref_id: risk-matrix-4x4-vea
+      name: Vendor Entity Risk Matrix
+      description: 4x4 probability/impact matrix for third-party vendor entity risk assessment
+      probability:
+        - id: 0
+          abbreviation: '1'
+          name: 1 - unlikely
+          description: Very low likelihood of vendor entity governance, security, or operational failure
+        - id: 1
+          abbreviation: '2'
+          name: 2 - rather unlikely
+          description: Low likelihood of vendor entity failure
+        - id: 2
+          abbreviation: '3'
+          name: 3 - likely
+          description: Significant likelihood of vendor entity failure
+        - id: 3
+          abbreviation: '4'
+          name: 4 - very likely
+          description: High likelihood of vendor entity failure
+      impact:
+        - id: 0
+          abbreviation: '1'
+          name: 1 - minor
+          description: Negligible operational, financial, or regulatory impact
+        - id: 1
+          abbreviation: '2'
+          name: 2 - significant
+          description: Noticeable operational disruption or localized compliance gap
+        - id: 2
+          abbreviation: '3'
+          name: 3 - serious
+          description: Substantial business disruption, confidential data exposure, or contractual/regulatory penalty
+        - id: 3
+          abbreviation: '4'
+          name: 4 - critical
+          description: Severe business interruption, critical data breach, or major regulatory sanctions
+      risk:
+        - id: 0
+          abbreviation: '1'
+          name: 1 - very low
+          description: very low - acceptable risk
+          hexcolor: '#D3FF4E'
+        - id: 1
+          abbreviation: '2'
+          name: 2 - low
+          description: low - acceptable risk
+          hexcolor: '#02A45A'
+        - id: 2
+          abbreviation: '3'
+          name: 3 - medium
+          description: medium - tolerable risk
+          hexcolor: '#FFA600'
+        - id: 3
+          abbreviation: '4'
+          name: 4 - high
+          description: high - unacceptable risk
+          hexcolor: '#FF1A00'
+        - id: 4
+          abbreviation: '5'
+          name: 5 - very high
+          description: very high - unacceptable risk
+          hexcolor: '#C00000'
+      grid:
+        - [0, 0, 1, 1]
+        - [0, 1, 1, 2]
+        - [1, 1, 2, 3]
+        - [1, 2, 3, 4]
+
+  # ==========================================================================
+  # THREATS (Entity-level threats)
+  # ==========================================================================
+  threats:
+    - urn: urn:intuitem:risk:threat:vendor-entity-assessment:entity_governance_failure
+      ref_id: entity_governance_failure
+      name: Vendor organizational governance and assurance failure
+      description: Systemic failure in vendor security leadership, policies, or independent oversight leading to unmitigated organizational risk.
+    - urn: urn:intuitem:risk:threat:vendor-entity-assessment:corporate_compromise
+      ref_id: corporate_compromise
+      name: Compromise of vendor corporate IT or workforce credentials
+      description: Attackers compromise vendor employee accounts, privileged corporate credentials, or endpoints and pivot toward customer engagements or data.
+    - urn: urn:intuitem:risk:threat:vendor-entity-assessment:regulatory_privacy_violation
+      ref_id: regulatory_privacy_violation
+      name: Legal, privacy, or regulatory non-compliance
+      description: Vendor entity fails to comply with privacy governance, sanctions/jurisdiction rules, lawful cross-border transfers, or NIS2/DORA mandates, exposing the customer to legal liability and fines.
+    - urn: urn:intuitem:risk:threat:vendor-entity-assessment:delayed_breach_notification
+      ref_id: delayed_breach_notification
+      name: Undetected vendor incident or inadequate RCA cooperation
+      description: Vendor lacks a tested IRP, 24/7 escalation contacts, or RCA/forensic cooperation, impairing customer containment and regulatory reporting.
+    - urn: urn:intuitem:risk:threat:vendor-entity-assessment:vendor_insolvency_or_disruption
+      ref_id: vendor_insolvency_or_disruption
+      name: Vendor operational disruption, insolvency, or exit lock-in
+      description: Prolonged vendor corporate outage, bankruptcy, or lack of contractual reversibility disrupts business operations and hinders orderly transition.
+    - urn: urn:intuitem:risk:threat:vendor-entity-assessment:fourth_party_supply_chain_breach
+      ref_id: fourth_party_supply_chain_breach
+      name: Fourth-party sub-processor breach or unauthorized transfer
+      description: An unvetted or undisclosed downstream sub-processor suffers a security incident or processes customer data outside agreed terms.
+
+  # ==========================================================================
+  # REFERENCE CONTROLS (Entity-level recurring governance controls)
+  # ==========================================================================
+  reference_controls:
+    - urn: urn:intuitem:risk:control:vendor-entity-assessment:verify_entity_certifications_and_governance
+      ref_id: verify_entity_certifications_and_governance
+      name: Verify vendor security certifications, leadership, and insurance
+      description: Require and annually verify valid ISO/IEC 27001 or SOC 2 Type II attestations, designated security leadership, background screening, and cyber liability insurance.
+      annotation: Provides independent assurance of the vendor entity's foundational ISMS and financial backing.
+      typical_evidence: |
+        - Valid ISO/IEC 27001 certificate or SOC 2 Type II report (and bridge letter)
+        - Cyber liability insurance certificate
+        - Named CISO / Security Officer contact
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:entity_governance_failure
+        - urn:intuitem:risk:threat:vendor-entity-assessment:regulatory_privacy_violation
+      is_recurrent: true
+      cadence: annually
+      task:
+        name: Annual Vendor Entity Certification & Insurance Review
+        description: Collect and verify updated ISO 27001 / SOC 2 Type II reports, bridge letters, cyber insurance certificates, and security leadership contacts.
+        frequency: YEARLY
+        interval: 1
+
+    - urn: urn:intuitem:risk:control:vendor-entity-assessment:enforce_dpa_and_regulatory_compliance
+      ref_id: enforce_dpa_and_regulatory_compliance
+      name: Verify corporate privacy governance, sanctions status, and lawful transfers
+      description: Verify the vendor entity's DPO/privacy program, sanctions/jurisdiction clearance, lawful cross-border transfer safeguards (SCCs/TIAs), and NIS2/DORA regulatory alignment.
+      annotation: Complements solution-level DPA and EU hosting checks in AppSec with entity-level legal and regulatory assurance.
+      typical_evidence: |
+        - Named DPO contact and RoPA attestation
+        - Sanctions screening record and executed SCCs / TIA
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:regulatory_privacy_violation
+      is_recurrent: true
+      cadence: annually
+      task:
+        name: Annual Vendor Legal, Privacy & Regulatory Compliance Review
+        description: Verify vendor DPO contacts, sanctions/jurisdiction status, cross-border transfer safeguards (SCCs), and NIS2/DORA alignment.
+        frequency: YEARLY
+        interval: 1
+
+    - urn: urn:intuitem:risk:control:vendor-entity-assessment:enforce_corporate_security_hygiene
+      ref_id: enforce_corporate_security_hygiene
+      name: Require vendor corporate MFA, endpoint security, offboarding, and SOC
+      description: Require the vendor entity to enforce mandatory corporate MFA, managed EDR/disk encryption on corporate endpoints, 24h offboarding revocation, and corporate SOC/PSIRT capability.
+      annotation: Reduces the risk of vendor corporate compromise pivoting into customer environments across all vendor types.
+      typical_evidence: |
+        - Vendor corporate security attestation or SOC 2 CC6/CC7 coverage
+        - Offboarding SLA and PSIRT/security.txt reference
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:corporate_compromise
+      is_recurrent: true
+      cadence: annually
+      task:
+        name: Annual Vendor Corporate Security Hygiene Attestation
+        description: Confirm vendor corporate MFA, endpoint EDR/MDM compliance, 24h offboarding controls, and corporate SOC/PSIRT contacts.
+        frequency: YEARLY
+        interval: 1
+
+    - urn: urn:intuitem:risk:control:vendor-entity-assessment:mandate_incident_notification_sla
+      ref_id: mandate_incident_notification_sla
+      name: Verify vendor IRP readiness, 24/7 contacts, and RCA cooperation
+      description: Ensure the vendor maintains an annually tested corporate Incident Response Plan with 24/7 escalation contacts and commits to timely RCA, forensic cooperation, and cross-engagement incident notification.
+      annotation: Complements SaaS GDPR breach notification clauses in AppSec with operational IRP readiness and post-incident RCA cooperation.
+      typical_evidence: |
+        - Verified 24/7 vendor security escalation contact
+        - Annual IRP tabletop exercise attestation and RCA cooperation clause
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:delayed_breach_notification
+        - urn:intuitem:risk:threat:vendor-entity-assessment:regulatory_privacy_violation
+      is_recurrent: true
+      cadence: annually
+      task:
+        name: Annual Vendor Incident Contacts, IRP & RCA Cooperation Check
+        description: Verify vendor 24/7 incident escalation contacts, confirm IRP testing currency, and validate RCA/forensic cooperation commitments.
+        frequency: YEARLY
+        interval: 1
+
+    - urn: urn:intuitem:risk:control:vendor-entity-assessment:ensure_entity_continuity_and_exit_plan
+      ref_id: ensure_entity_continuity_and_exit_plan
+      name: Verify corporate BCP/DR testing and contractual reversibility/escrow
+      description: Validate annual vendor corporate BCP/DRP testing and maintain contractual transition assistance, reversibility timelines, and insolvency/escrow safeguards.
+      annotation: Protects operational continuity and prevents vendor lock-in during corporate outages, termination, or insolvency.
+      typical_evidence: |
+        - Annual corporate BCP/DR exercise summary
+        - Contractual reversibility, transition assistance, and escrow clauses
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:vendor_insolvency_or_disruption
+      is_recurrent: true
+      cadence: annually
+      task:
+        name: Annual Vendor Continuity & Exit Readiness Review
+        description: Review vendor corporate BCP/DR test results, financial stability indicators, and contractual reversibility/escrow provisions.
+        frequency: YEARLY
+        interval: 1
+
+    - urn: urn:intuitem:risk:control:vendor-entity-assessment:govern_subprocessors_and_flowdown
+      ref_id: govern_subprocessors_and_flowdown
+      name: Monitor sub-processor register and corporate fourth-party TPRM flow-down
+      description: Maintain visibility over the vendor's authorized sub-processor register (roles and locations) and verify corporate fourth-party vetting and contractual security flow-down.
+      annotation: Complements SaaS 30-day change notice clauses in AppSec with ongoing sub-processor register visibility and corporate TPRM verification.
+      typical_evidence: |
+        - Updated authorized sub-processor register with geographic locations
+        - Vendor TPRM policy and contractual flow-down warranty
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:fourth_party_supply_chain_breach
+        - urn:intuitem:risk:threat:vendor-entity-assessment:regulatory_privacy_violation
+      is_recurrent: true
+      cadence: biannually
+      task:
+        name: Biannual Sub-processor Register & Fourth-Party TPRM Review
+        description: Review the vendor's updated sub-processor register for new or high-risk fourth parties and verify downstream vetting and contractual flow-down.
+        frequency: MONTHLY
+        interval: 6
+
+  # ==========================================================================
+  # VULNERABILITIES (Entity-level vulnerabilities)
+  # ==========================================================================
+  vulnerabilities:
+    - urn: urn:intuitem:risk:vulnerability:vendor-entity-assessment:weak_entity_governance
+      ref_id: weak_entity_governance
+      name: Lack of independent security assurance and corporate governance
+      description: Absence of ISO 27001 or SOC 2 certification, unassigned security leadership, missing policies, or lack of personnel screening.
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:entity_governance_failure
+        - urn:intuitem:risk:threat:vendor-entity-assessment:regulatory_privacy_violation
+      associated_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:verify_entity_certifications_and_governance
+      reference_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:verify_entity_certifications_and_governance
+
+    - urn: urn:intuitem:risk:vulnerability:vendor-entity-assessment:legal_privacy_gaps
+      ref_id: legal_privacy_gaps
+      name: Corporate privacy, sanctions, transfer, or regulatory compliance gaps
+      description: Missing corporate privacy governance/DPO, sanctions or jurisdictional exposure, unlawful cross-border transfers, or NIS2/DORA misalignment.
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:regulatory_privacy_violation
+      associated_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:enforce_dpa_and_regulatory_compliance
+      reference_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:enforce_dpa_and_regulatory_compliance
+
+    - urn: urn:intuitem:risk:vulnerability:vendor-entity-assessment:weak_corporate_security_hygiene
+      ref_id: weak_corporate_security_hygiene
+      name: Weak vendor corporate IAM, endpoint, offboarding, and SOC hygiene
+      description: Lack of corporate MFA, unmanaged endpoints without EDR/patching, delayed offboarding revocation, or absent corporate SOC/PSIRT.
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:corporate_compromise
+      associated_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:enforce_corporate_security_hygiene
+      reference_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:enforce_corporate_security_hygiene
+
+    - urn: urn:intuitem:risk:vulnerability:vendor-entity-assessment:deficient_incident_notification
+      ref_id: deficient_incident_notification
+      name: Untested corporate IRP and missing RCA/crisis cooperation
+      description: Absence of a tested corporate IRP, missing 24/7 security contacts, or lack of RCA, forensic cooperation, and cross-engagement notification commitments.
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:delayed_breach_notification
+        - urn:intuitem:risk:threat:vendor-entity-assessment:regulatory_privacy_violation
+      associated_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:mandate_incident_notification_sla
+      reference_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:mandate_incident_notification_sla
+
+    - urn: urn:intuitem:risk:vulnerability:vendor-entity-assessment:untested_entity_resilience_and_exit
+      ref_id: untested_entity_resilience_and_exit
+      name: Untested corporate continuity and unclear contractual reversibility
+      description: Missing or untested corporate BCP/DRP, insufficient cyber insurance, or absence of contractual transition assistance and insolvency/escrow safeguards.
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:vendor_insolvency_or_disruption
+      associated_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:ensure_entity_continuity_and_exit_plan
+      reference_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:ensure_entity_continuity_and_exit_plan
+
+    - urn: urn:intuitem:risk:vulnerability:vendor-entity-assessment:uncontrolled_fourth_parties
+      ref_id: uncontrolled_fourth_parties
+      name: Uncontrolled fourth-party sub-processor chain
+      description: Undisclosed sub-processor register or absence of corporate fourth-party security vetting and contractual flow-down.
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:fourth_party_supply_chain_breach
+        - urn:intuitem:risk:threat:vendor-entity-assessment:regulatory_privacy_violation
+      associated_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:govern_subprocessors_and_flowdown
+      reference_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:govern_subprocessors_and_flowdown
+
+  # ==========================================================================
+  # RISK SCENARIOS (6 Entity-level risk scenarios)
+  # ==========================================================================
+  risk_scenarios:
+    - urn: urn:intuitem:risk:scenario:vendor-entity-assessment:entity_governance_and_assurance_failure
+      ref_id: entity_governance_and_assurance_failure
+      name: Vendor entity governance and assurance failure
+      description: The vendor organization lacks independent certifications (ISO 27001 / SOC 2) or designated security leadership, leading to systemic security and compliance failures.
+      likelihood: urn:intuitem:risk:req_node:vendor-entity-assessment:gov.01
+      impact: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_confidentiality
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:entity_governance_failure
+      vulnerabilities:
+        - urn:intuitem:risk:vulnerability:vendor-entity-assessment:weak_entity_governance
+      reference_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:verify_entity_certifications_and_governance
+
+    - urn: urn:intuitem:risk:scenario:vendor-entity-assessment:vendor_corporate_compromise
+      ref_id: vendor_corporate_compromise
+      name: Compromise of vendor corporate environment and workforce accounts
+      description: Weak corporate MFA, endpoint security, or offboarding allows attackers to compromise vendor personnel accounts and pivot into customer data or services.
+      likelihood: urn:intuitem:risk:req_node:vendor-entity-assessment:sec.01
+      impact: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_confidentiality
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:corporate_compromise
+      vulnerabilities:
+        - urn:intuitem:risk:vulnerability:vendor-entity-assessment:weak_corporate_security_hygiene
+      reference_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:enforce_corporate_security_hygiene
+
+    - urn: urn:intuitem:risk:scenario:vendor-entity-assessment:entity_legal_and_privacy_non_compliance
+      ref_id: entity_legal_and_privacy_non_compliance
+      name: Legal, privacy, or regulatory non-compliance by vendor entity
+      description: Missing corporate privacy governance, sanctions/jurisdictional risks, or unlawful cross-border transfers expose the organization to regulatory sanctions and legal liability.
+      likelihood: urn:intuitem:risk:req_node:vendor-entity-assessment:legal.01
+      impact: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_confidentiality
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:regulatory_privacy_violation
+      vulnerabilities:
+        - urn:intuitem:risk:vulnerability:vendor-entity-assessment:legal_privacy_gaps
+      reference_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:enforce_dpa_and_regulatory_compliance
+
+    - urn: urn:intuitem:risk:scenario:vendor-entity-assessment:delayed_vendor_breach_notification
+      ref_id: delayed_vendor_breach_notification
+      name: Inadequate vendor incident response and RCA cooperation
+      description: The vendor lacks a tested corporate IRP or fails to provide timely incident notification, RCA, and forensic cooperation, delaying containment and statutory reporting.
+      likelihood: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.02
+      impact: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_confidentiality
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:delayed_breach_notification
+        - urn:intuitem:risk:threat:vendor-entity-assessment:regulatory_privacy_violation
+      vulnerabilities:
+        - urn:intuitem:risk:vulnerability:vendor-entity-assessment:deficient_incident_notification
+      reference_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:mandate_incident_notification_sla
+
+    - urn: urn:intuitem:risk:scenario:vendor-entity-assessment:entity_disruption_or_exit_failure
+      ref_id: entity_disruption_or_exit_failure
+      name: Vendor corporate disruption, insolvency, or disorderly exit
+      description: A major vendor corporate failure, insolvency, or lack of contractual reversibility disrupts business operations and prevents an orderly transition.
+      likelihood: urn:intuitem:risk:req_node:vendor-entity-assessment:inc.03
+      impact: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_availability
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:vendor_insolvency_or_disruption
+      vulnerabilities:
+        - urn:intuitem:risk:vulnerability:vendor-entity-assessment:untested_entity_resilience_and_exit
+      reference_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:ensure_entity_continuity_and_exit_plan
+
+    - urn: urn:intuitem:risk:scenario:vendor-entity-assessment:fourth_party_subprocessor_breach
+      ref_id: fourth_party_subprocessor_breach
+      name: Fourth-party sub-processor security breach
+      description: An unvetted or undisclosed downstream sub-processor experiences a breach or processes customer data without equivalent security obligations.
+      likelihood: urn:intuitem:risk:req_node:vendor-entity-assessment:scm.02
+      impact: urn:intuitem:risk:req_node:vendor-entity-assessment:entity_confidentiality
+      threats:
+        - urn:intuitem:risk:threat:vendor-entity-assessment:fourth_party_supply_chain_breach
+        - urn:intuitem:risk:threat:vendor-entity-assessment:regulatory_privacy_violation
+      vulnerabilities:
+        - urn:intuitem:risk:vulnerability:vendor-entity-assessment:uncontrolled_fourth_parties
+      reference_controls:
+        - urn:intuitem:risk:control:vendor-entity-assessment:govern_subprocessors_and_flowdown
+
+# ============================================================================
+# AUDIT & CRITICALITY MAPPING CONFIGURATION
+# ============================================================================
+audit:
+  score_method: sum
+  score_visibility:
+    score:
+      auditor: edit
+      respondent: hidden
+    status:
+      auditor: edit
+      respondent: hidden
+    result:
+      auditor: edit
+      respondent: hidden
+    extended_result:
+      auditor: edit
+      respondent: hidden
+    applied_controls:
+      auditor: edit
+      respondent: hidden
+
+criticality_mapping:
+  confidentiality:
+    urn:intuitem:risk:req_node:vendor-entity-assessment:entity_confidentiality:q1:c1: 0
+    urn:intuitem:risk:req_node:vendor-entity-assessment:entity_confidentiality:q1:c2: 1
+    urn:intuitem:risk:req_node:vendor-entity-assessment:entity_confidentiality:q1:c3: 2
+    urn:intuitem:risk:req_node:vendor-entity-assessment:entity_confidentiality:q1:c4: 3
+  integrity: {}
+  availability:
+    urn:intuitem:risk:req_node:vendor-entity-assessment:entity_availability:q1:c1: 0
+    urn:intuitem:risk:req_node:vendor-entity-assessment:entity_availability:q1:c2: 1
+    urn:intuitem:risk:req_node:vendor-entity-assessment:entity_availability:q1:c3: 2
+    urn:intuitem:risk:req_node:vendor-entity-assessment:entity_availability:q1:c4: 3

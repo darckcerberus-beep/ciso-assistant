@@ -453,7 +453,13 @@ class EntityAssessment:
                 requirement_assessment_ids.append(str(requirement_assessment_id))
         return list(dict.fromkeys(requirement_assessment_ids))
 
-    def assign_requirements_to_representatives(self, representative_ids=None, first_only=False, compliance_assessment_id=None):
+    def assign_requirements_to_representatives(
+        self,
+        representative_ids=None,
+        first_only=False,
+        compliance_assessment_id=None,
+        folder_id=None,
+    ):
         """Assign requirement assessments to linked entity representatives."""
         if representative_ids is None:
             representative_ids = self.get_representative_ids()
@@ -470,21 +476,19 @@ class EntityAssessment:
 
         actor_ids = self.resolve_actor_ids(representative_ids) if representative_ids else []
         if not actor_ids:
-            actor_records = utils.get_all_results('/api/actors/', force_reload=True)
-            if actor_records and isinstance(actor_records[0], dict) and actor_records[0].get('id'):
-                fallback_actor_id = str(actor_records[0].get('id'))
-                actor_ids = [fallback_actor_id]
+            if representative_ids:
                 utils.log(
-                    f"No specific actor record for representative(s) {representative_ids}; using fallback actor {fallback_actor_id}",
-                    level=logging.INFO,
+                    f"Skipping representative assignment for entity assessment {self.get_id()}: "
+                    f"no Actor record found for representative(s) {representative_ids}. "
+                    f"Refusing to fall back to another user.",
+                    level=logging.ERROR,
                 )
-
-        if not actor_ids:
-            utils.log(
-                f"Skipping representative assignment for entity assessment {self.get_id()}: "
-                f"no assignment actor exists for representative(s) {representative_ids}",
-                level=logging.WARNING,
-            )
+            else:
+                utils.log(
+                    f"Skipping representative assignment for entity assessment {self.get_id()}: "
+                    f"no representatives linked to entity assessment.",
+                    level=logging.WARNING,
+                )
             return None
 
         requirement_assessment_ids = self._get_requirement_assessment_ids(compliance_assessment_id)
@@ -544,15 +548,25 @@ class EntityAssessment:
             'actor': actor_ids,
         }
 
-        entity = self.json_object.get('entity', {})
-        if isinstance(entity, dict):
-            folder = entity.get('folder', {})
+        def _extract_folder_id(container):
+            if not isinstance(container, dict):
+                return None
+            folder = container.get('folder')
             if isinstance(folder, dict):
-                folder_id = folder.get('id')
-            else:
-                folder_id = folder
-            if folder_id:
-                payload['folder'] = folder_id
+                return folder.get('id')
+            return folder or None
+
+        resolved_folder_id = (
+            folder_id
+            or _extract_folder_id(self.json_object)
+            or _extract_folder_id(self.json_object.get('entity'))
+        )
+        if not resolved_folder_id and compliance_assessment_id:
+            ca_data = utils.get_return(f'/api/compliance-assessments/{compliance_assessment_id}/', log_errors=False)
+            resolved_folder_id = _extract_folder_id(ca_data)
+
+        if resolved_folder_id:
+            payload['folder'] = resolved_folder_id
 
         response = create_requirement_assignment(payload)
         if response and (not isinstance(response, dict) or not response.get('error')):

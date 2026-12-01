@@ -310,29 +310,52 @@ class ExamplesManager:
 
         return None
 
-    def resolve_actor_id(self, user_id: str | None = None, user_email: str | None = None) -> str | None:
-        """Resolve an Actor UUID from a User UUID or email, falling back to default assignee."""
+    def resolve_actor_id(
+        self,
+        user_id: str | None = None,
+        user_email: str | None = None,
+        *,
+        folder_id: str | None = None,
+        allow_fallback: bool = False,
+    ) -> str | None:
+        """Resolve an Actor UUID from a User UUID or email.
+
+        When a specific ``user_id`` or ``user_email`` is provided and no Actor record
+        exists yet (for example because the user was created with ``is_third_party=True``),
+        this method configures the user as an assignable actor and re-checks ``/api/actors/``.
+
+        Unless ``allow_fallback=True`` or no target user was specified, this method returns
+        ``None`` rather than silently falling back to another user's actor.
+        """
         def _norm(val: Any) -> str:
             return str(val).replace("-", "").strip().lower() if val else ""
 
-        target_uid = _norm(user_id) if user_id else ""
+        raw_uid = str(user_id).strip() if user_id else ""
+        target_uid = _norm(raw_uid) if raw_uid else ""
         norm_email = str(user_email).strip().lower() if user_email else ""
+
+        user_dict = None
+        if hasattr(self, "data") and isinstance(self.data, dict):
+            user_dict = self.data.get("user_dict")
+        if user_dict is None and hasattr(self, "user_dict"):
+            user_dict = self.user_dict
 
         # If user_id wasn't provided, try looking it up by email
         if not target_uid and norm_email:
-            if hasattr(self, "user_dict") and self.user_dict and hasattr(self.user_dict, "get_id_from_email"):
-                uid = self.user_dict.get_id_from_email(norm_email)
+            if user_dict and hasattr(user_dict, "get_id_from_email"):
+                uid = user_dict.get_id_from_email(norm_email)
                 if uid:
-                    target_uid = _norm(uid)
+                    raw_uid = str(uid).strip()
+                    target_uid = _norm(raw_uid)
             if not target_uid:
                 users = utils.get_all_results("/api/users/", force_reload=False)
                 for u in (users or []):
                     if isinstance(u, dict) and str(u.get("email", "")).strip().lower() == norm_email:
-                        target_uid = _norm(u.get("id"))
+                        raw_uid = str(u.get("id") or "").strip()
+                        target_uid = _norm(raw_uid)
                         break
 
-        # Check actor records (try cached first, then reload if not found)
-        for force in (False, True):
+        def _find_in_actors(force: bool) -> str | None:
             actor_records = utils.get_all_results("/api/actors/", force_reload=force)
             if actor_records:
                 for actor in actor_records:
@@ -345,9 +368,34 @@ class ExamplesManager:
                             act_str = str(actor.get("str", "")).strip().lower()
                             if act_str == norm_email:
                                 return actor.get("id")
-            if not force and (target_uid or norm_email):
-                continue
-            break
+            return None
+
+        # Check actor records (try cached first, then reload if not found)
+        for force in (False, True):
+            found = _find_in_actors(force)
+            if found:
+                return found
+            if not (target_uid or norm_email):
+                break
+
+        # If a specific user was requested but has no Actor record yet, ensure the user
+        # is configured as an assignable actor (is_third_party=False + respondent group)
+        # and re-check /api/actors/.
+        if raw_uid:
+            ensurer = getattr(user_dict, "ensure_user_is_assignable_actor", None) if user_dict else None
+            if callable(ensurer):
+                ensurer(raw_uid, folder_id=folder_id)
+                found = _find_in_actors(True)
+                if found:
+                    return found
+
+        if (target_uid or norm_email) and not allow_fallback:
+            utils.log(
+                f"Could not resolve an Actor record for user '{user_email or user_id}'; "
+                f"refusing to silently fall back to default assignee.",
+                level=logging.ERROR,
+            )
+            return None
 
         return self.get_default_assignee_id()
 
@@ -1623,9 +1671,19 @@ class ExamplesManager:
                 user_id = user_res.get("id")
             if not user_id:
                 user_id = user_dict.get_id_from_email(user_email)
+            if user_id and hasattr(user_dict, "ensure_user_is_assignable_actor"):
+                user_dict.ensure_user_is_assignable_actor(
+                    user_id,
+                    folder_id=folder_id,
+                    prefer_third_party_group=True,
+                )
             utils.log(f"Third-party user '{user_email}' ready with ID: {user_id}", level=logging.INFO)
 
-        assignee_id = self.resolve_actor_id(user_id=user_id, user_email=user_email) if (user_id or user_email) else self.get_default_assignee_id()
+        assignee_id = (
+            self.resolve_actor_id(user_id=user_id, user_email=user_email, folder_id=folder_id)
+            if (user_id or user_email)
+            else self.get_default_assignee_id()
+        )
 
         # Step 1: Create External Entity for TPRM
         entity_dict: EntityDict = data["entity_dict"]
@@ -2046,8 +2104,20 @@ class ExamplesManager:
         else:
             utils.log(f"Found existing user '{user_email}' with ID: {user_id}", level=logging.INFO)
 
-        # Resolve assignee actor ID for this user (falling back to default assignee)
-        assignee_id = self.resolve_actor_id(user_id=user_id, user_email=user_email)
+        if user_id and hasattr(user_dict, "ensure_user_is_assignable_actor"):
+            user_dict.ensure_user_is_assignable_actor(
+                user_id,
+                folder_id=folder_id,
+                prefer_third_party_group=is_third_party,
+            )
+
+        # Resolve assignee actor ID for this user (do not silently fall back to another user)
+        assignee_id = self.resolve_actor_id(user_id=user_id, user_email=user_email, folder_id=folder_id)
+        if not assignee_id:
+            raise RuntimeError(
+                f"Could not resolve an Actor in CISO Assistant for user '{user_email}' (ID: {user_id}). "
+                f"Refusing to assign audit '{app_name}' to a fallback user."
+            )
         utils.log(f"Resolved assignee actor ID: {assignee_id} for user {user_email}", level=logging.INFO)
 
         # Step 2: Create External Entity for TPRM
@@ -2165,6 +2235,7 @@ class ExamplesManager:
                     ea.assign_requirements_to_representatives(
                         [user_id] if user_id else None,
                         compliance_assessment_id=ca_id,
+                        folder_id=folder_id,
                     )
                     break
             compliance_dict.requirement_assignments.reload()
@@ -2748,7 +2819,12 @@ class ExamplesManager:
         if not target_ra_ids:
             target_ra_ids = scoped_ids
 
-        # 4. Resolve Assignee
+        # 4. Resolve Folder
+        folder_id = None
+        if perimeter_dict and ca_obj.get_perimeter_id():
+            folder_id = perimeter_dict.get_folder_uuid_from_perimeter_id(ca_obj.get_perimeter_id())
+
+        # 5. Resolve Assignee
         target_email = (user_email or current_info.get("app_owner_email") or "").strip().lower()
         actor_id = None
         user_id = None
@@ -2763,17 +2839,24 @@ class ExamplesManager:
                     is_third_party=True,
                 )
                 user_id = user_dict.get_id_from_email(target_email)
-            actor_id = self.resolve_actor_id(user_id=user_id, user_email=target_email)
+            if user_id and hasattr(user_dict, "ensure_user_is_assignable_actor"):
+                user_dict.ensure_user_is_assignable_actor(
+                    user_id,
+                    folder_id=folder_id,
+                    prefer_third_party_group=True,
+                )
+            actor_id = self.resolve_actor_id(user_id=user_id, user_email=target_email, folder_id=folder_id)
         elif current_info.get("app_owner_email"):
-            actor_id = self.resolve_actor_id(user_email=current_info.get("app_owner_email"))
+            actor_id = self.resolve_actor_id(user_email=current_info.get("app_owner_email"), folder_id=folder_id)
+
+        if target_email and not actor_id:
+            raise RuntimeError(
+                f"Could not resolve an Actor in CISO Assistant for user '{target_email}'. "
+                f"Refusing to assign implementation groups {target_groups} to a fallback user."
+            )
 
         if not actor_id:
             actor_id = self.get_default_assignee_id()
-
-        # 5. Resolve Folder
-        folder_id = None
-        if perimeter_dict and ca_obj.get_perimeter_id():
-            folder_id = perimeter_dict.get_folder_uuid_from_perimeter_id(ca_obj.get_perimeter_id())
 
         # 6. Create Requirement Assignment and Start it
         payload = {

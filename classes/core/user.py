@@ -191,6 +191,119 @@ class UserDict:
             return res
         return None
 
+    def ensure_user_is_assignable_actor(
+        self,
+        user_id: str,
+        folder_id: str | None = None,
+        prefer_third_party_group: bool = True,
+    ) -> bool:
+        """Ensure a user has an Actor record in CISO Assistant and respondent group access.
+
+        In CISO Assistant, users with ``is_third_party=True`` are not exposed in ``/api/actors/``
+        and therefore cannot be assigned to requirement assignments or perimeters. This helper
+        ensures the user belongs to the target domain's respondent group (preferring
+        ``<Domain> - Third-party respondent`` when ``prefer_third_party_group=True``) and
+        clears ``is_third_party`` when needed so an Actor record is created.
+        """
+        if not user_id:
+            return False
+
+        user_data = utils.get_return(f"/api/users/{user_id}/", log_errors=False)
+        if not isinstance(user_data, dict) or user_data.get("error"):
+            cached_user = self.get_user_by_id(user_id)
+            user_data = cached_user.get_json() if cached_user else None
+        if not isinstance(user_data, dict):
+            return False
+
+        existing_group_ids: list[str] = []
+        for g in user_data.get("user_groups") or []:
+            gid = g.get("id") if isinstance(g, dict) else (str(g) if g else "")
+            if gid and gid not in existing_group_ids:
+                existing_group_ids.append(str(gid))
+
+        target_group_id = self._find_respondent_group_id(
+            folder_id=folder_id,
+            prefer_third_party=prefer_third_party_group,
+        )
+
+        patch_payload: dict[str, object] = {}
+        if target_group_id and target_group_id not in existing_group_ids:
+            patch_payload["user_groups"] = existing_group_ids + [target_group_id]
+        if user_data.get("is_third_party") is True:
+            patch_payload["is_third_party"] = False
+
+        if not patch_payload:
+            return True
+
+        res = utils.get_return(
+            f"/api/users/{user_id}/",
+            method="PATCH",
+            payload=patch_payload,
+            log_errors=False,
+        )
+        if res and (not isinstance(res, dict) or not res.get("error")):
+            self.reload()
+            return True
+        LOGGER.warning(
+            "Failed to configure user '%s' as assignable actor (payload=%s): %s",
+            user_id,
+            patch_payload,
+            res,
+        )
+        return False
+
+    @staticmethod
+    def _find_respondent_group_id(
+        folder_id: str | None = None,
+        prefer_third_party: bool = True,
+    ) -> str | None:
+        """Find the best matching respondent UserGroup UUID for a folder (or Global fallback)."""
+        user_groups = utils.get_all_results("/api/user-groups/", force_reload=False)
+        if not user_groups:
+            return None
+
+        def _folder_of(group: dict) -> str:
+            f = group.get("folder")
+            if isinstance(f, dict):
+                return str(f.get("id") or "")
+            return str(f or "")
+
+        def _folder_name_of(group: dict) -> str:
+            f = group.get("folder")
+            if isinstance(f, dict):
+                return str(f.get("str") or "").strip().lower()
+            return ""
+
+        def _pick_from(candidates: list[dict]) -> str | None:
+            tp_match = None
+            resp_match = None
+            for g in candidates:
+                name = str(g.get("name") or g.get("str") or "").strip().lower()
+                gid = g.get("id")
+                if not gid:
+                    continue
+                if "third-party respondent" in name:
+                    tp_match = tp_match or str(gid)
+                elif name.endswith("- respondent") or name == "respondent":
+                    resp_match = resp_match or str(gid)
+            if prefer_third_party:
+                return tp_match or resp_match
+            return resp_match or tp_match
+
+        valid_groups = [g for g in user_groups if isinstance(g, dict)]
+        if folder_id:
+            folder_groups = [g for g in valid_groups if _folder_of(g) == str(folder_id)]
+            picked = _pick_from(folder_groups)
+            if picked:
+                return picked
+
+        global_groups = [
+            g for g in valid_groups
+            if _folder_name_of(g) == "global"
+            or str(g.get("name") or "").strip().lower().startswith("global -")
+        ]
+        return _pick_from(global_groups)
+
     def delete_user_by_id(self, user_id, allow_admin=False):
         """Delete user account by ID.
         

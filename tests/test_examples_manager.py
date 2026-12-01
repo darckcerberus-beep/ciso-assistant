@@ -1069,6 +1069,7 @@ class TestExamplesManager(unittest.TestCase):
         self.manager.data = mock_data
         with patch.object(self.manager, "_init_data", return_value=mock_data), \
              patch.object(self.manager, "get_or_create_folder", return_value="folder-1"), \
+             patch.object(self.manager, "resolve_actor_id", return_value="assignee-1"), \
              patch.object(self.manager, "get_default_assignee_id", return_value="assignee-1"), \
              patch.object(self.manager, "find_target_framework", return_value=mock_fw), \
              patch.object(self.manager, "find_target_risk_matrix", return_value="matrix-1"), \
@@ -1180,6 +1181,7 @@ class TestExamplesManager(unittest.TestCase):
         self.manager.data = mock_data
         with patch.object(self.manager, "_init_data", return_value=mock_data), \
              patch.object(self.manager, "get_or_create_folder", return_value="folder-1"), \
+             patch.object(self.manager, "resolve_actor_id", return_value="assignee-1"), \
              patch.object(self.manager, "get_default_assignee_id", return_value="assignee-1"), \
              patch.object(self.manager, "find_target_framework", return_value=mock_fw), \
              patch.object(self.manager, "find_target_risk_matrix", return_value="matrix-1"), \
@@ -1551,6 +1553,7 @@ class TestFrameworkSelection(unittest.TestCase):
 
         with patch.object(self.manager, "_init_data", return_value=mock_data), \
              patch.object(self.manager, "get_or_create_folder", return_value="folder-1"), \
+             patch.object(self.manager, "resolve_actor_id", return_value="assignee-1"), \
              patch.object(self.manager, "get_default_assignee_id", return_value="assignee-1"), \
              patch.object(self.manager, "find_target_framework", return_value=mock_fw_vdd):
 
@@ -2116,6 +2119,7 @@ class TestAuditAssignmentAndOrchestration(unittest.TestCase):
         manager = ExamplesManager()
         with patch.object(manager, "_init_data", return_value=mock_data), \
              patch.object(manager, "get_or_create_folder", return_value="folder-uuid-3"), \
+             patch.object(manager, "resolve_actor_id", return_value="assignee-uuid-3"), \
              patch.object(manager, "get_default_assignee_id", return_value="assignee-uuid-3"), \
              patch.object(manager, "find_target_framework", return_value=mock_fw), \
              patch("time.sleep"):
@@ -2127,6 +2131,103 @@ class TestAuditAssignmentAndOrchestration(unittest.TestCase):
 
             mock_data["compliance_assessment_dict"].assign_requirements_to_perimeter_owner.assert_called_once()
             self.assertEqual(res["assignment_id"], "assign-fallback-3")
+
+    def test_ensure_user_is_assignable_actor_clears_third_party_and_adds_group(self):
+        """Verify ensure_user_is_assignable_actor clears is_third_party and adds domain Third-party respondent group."""
+        from classes.core.user import UserDict
+
+        with patch("classes.utils.get_all_results") as mock_get_all, \
+             patch("classes.utils.get_return") as mock_get_return:
+            mock_get_all.side_effect = [
+                # Initial UserDict() reload
+                [{"id": "u-1", "email": "vendor@example.com", "is_third_party": True, "user_groups": []}],
+                # /api/user-groups/
+                [
+                    {"id": "grp-resp", "name": "Example Applications - Respondent", "folder": {"id": "folder-1", "str": "Example Applications"}},
+                    {"id": "grp-tp", "name": "Example Applications - Third-party respondent", "folder": {"id": "folder-1", "str": "Example Applications"}},
+                ],
+                # reload() after PATCH
+                [{"id": "u-1", "email": "vendor@example.com", "is_third_party": False, "user_groups": [{"id": "grp-tp"}]}],
+            ]
+            mock_get_return.side_effect = [
+                # GET /api/users/u-1/
+                {"id": "u-1", "email": "vendor@example.com", "is_third_party": True, "user_groups": []},
+                # PATCH /api/users/u-1/
+                {"id": "u-1", "email": "vendor@example.com", "is_third_party": False, "user_groups": ["grp-tp"]},
+            ]
+
+            ud = UserDict()
+            ok = ud.ensure_user_is_assignable_actor("u-1", folder_id="folder-1", prefer_third_party_group=True)
+            self.assertTrue(ok)
+
+            patch_call = mock_get_return.call_args_list[1]
+            self.assertEqual(patch_call.args[0], "/api/users/u-1/")
+            self.assertEqual(patch_call.kwargs["method"], "PATCH")
+            self.assertEqual(
+                patch_call.kwargs["payload"],
+                {"user_groups": ["grp-tp"], "is_third_party": False},
+            )
+
+    def test_resolve_actor_id_refuses_wrong_user_fallback(self):
+        """Verify resolve_actor_id does not silently fall back to default assignee when a specific user has no actor."""
+        manager = ExamplesManager()
+        mock_user_dict = MagicMock()
+        mock_user_dict.get_id_from_email.return_value = "u-missing"
+        mock_user_dict.ensure_user_is_assignable_actor.return_value = False
+        manager.data = {"user_dict": mock_user_dict}
+
+        other_actor = [{"id": "actor-other", "str": "someone@example.com", "specific": {"id": "u-other"}}]
+        with patch("classes.utils.get_all_results", return_value=other_actor), \
+             patch.object(manager, "get_default_assignee_id", return_value="actor-other") as mock_default:
+            actor_id = manager.resolve_actor_id(user_id="u-missing", user_email="missing@example.com", folder_id="folder-1")
+            self.assertIsNone(actor_id)
+            mock_user_dict.ensure_user_is_assignable_actor.assert_called_once_with("u-missing", folder_id="folder-1")
+            mock_default.assert_not_called()
+
+    def test_assign_requirements_to_representatives_refuses_actor_zero_fallback(self):
+        """Verify assign_requirements_to_representatives does not fall back to actor_records[0] when representative has no actor."""
+        from classes.audits.entity_assessment import EntityAssessment
+
+        ea = EntityAssessment({
+            "id": "ea-1",
+            "entity": {"id": "ent-1", "folder": {"id": "folder-1"}},
+            "compliance_assessment": {"id": "ca-1"},
+            "representatives": [{"id": "u-missing", "str": "missing@example.com"}],
+        })
+
+        with patch.object(ea, "resolve_actor_ids", return_value=[]), \
+             patch("classes.audits.entity_assessment.create_requirement_assignment") as mock_create:
+            result = ea.assign_requirements_to_representatives(
+                representative_ids=["u-missing"],
+                compliance_assessment_id="ca-1",
+            )
+            self.assertIsNone(result)
+            mock_create.assert_not_called()
+
+    def test_assign_requirements_to_representatives_sets_folder_from_entity_assessment(self):
+        """Verify assign_requirements_to_representatives sets payload['folder'] from top-level folder (not missing entity.folder)."""
+        from classes.audits.entity_assessment import EntityAssessment
+
+        ea = EntityAssessment({
+            "id": "ea-1",
+            "folder": {"id": "folder-example-apps", "str": "Example Applications"},
+            "entity": {"id": "ent-1", "str": "Test-Romain"},
+            "compliance_assessment": None,
+            "representatives": [{"id": "u-1", "str": "Romain PIGNARD"}],
+        })
+
+        with patch.object(ea, "resolve_actor_ids", return_value=["actor-1"]), \
+             patch.object(ea, "_get_requirement_assessment_ids", return_value=["ra-1", "ra-2"]), \
+             patch.object(ea, "_find_matching_requirement_assignment", return_value=None), \
+             patch("classes.audits.entity_assessment.create_requirement_assignment", return_value={"id": "asgn-1"}) as mock_create:
+            ea.assign_requirements_to_representatives(
+                representative_ids=["u-1"],
+                compliance_assessment_id="ca-1",
+            )
+            mock_create.assert_called_once()
+            payload = mock_create.call_args.args[0]
+            self.assertEqual(payload["folder"], "folder-example-apps")
+            self.assertEqual(payload["actor"], ["actor-1"])
 
 
 if __name__ == "__main__":
