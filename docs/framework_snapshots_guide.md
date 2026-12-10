@@ -4,7 +4,7 @@
 
 When managing compliance assessments in CISO Assistant (e.g. `App-Audit-Demo-ThibaultR`, `Adobe Campaign`, `Ravelin`, `PIM`, `Stripe`), respondents provide extensive answers, compliance results, and observations.
 
-Updating a framework library (e.g. updating `appsec` from version 35 to 36 via `/api/loaded-libraries/{id}/update/`):
+Updating a framework library (e.g. updating `appsec` from version 64 to 65 via `/api/loaded-libraries/{id}/update/` or `python3 main.py --load-framework YML/appsec.yml --backup-before-load framework --force-reload`):
 - Modifies requirement nodes, question schemas, and choice URNs.
 - May add, reorder, rephrase, or remove questions (e.g., transitioning `data_classification` from a single classification question to a 4-question sensitivity model and removing `Aggregation & Scope`).
 - Risks orphaning or clearing answers submitted by respondents if question URNs change across framework versions.
@@ -114,10 +114,13 @@ Before activating a new framework version, create a snapshot of the current stat
 
 ```bash
 # Using the dedicated snapshot CLI:
-python3 manage_framework_snapshots.py snapshot --framework appsec --notes "Pre-v36 update snapshot"
+python3 manage_framework_snapshots.py snapshot --framework appsec --notes "Pre-v65 update snapshot"
 
 # Or using main.py:
-python3 main.py --backup framework --notes "Pre-v36 update snapshot"
+python3 main.py --backup framework --framework appsec --notes "Pre-v65 update snapshot"
+
+# Or automatically as part of framework loading:
+python3 main.py --load-framework YML/appsec.yml --backup-before-load framework --force-reload
 ```
 
 Verify that the snapshot was created and inspect its contents:

@@ -85,7 +85,22 @@ flowchart TD
 
 ---
 
-## 5. Loading into CISO Assistant
+## 5. Automated Quantitative Risk Scenarios (6 Scenarios)
+
+Responses to `vendor-entity-assessment` automatically drive 6 Entity-level risk scenarios across the $4 \times 4$ risk matrix:
+
+| Ref ID | Risk Scenario Name | Likelihood Driver | Impact Driver |
+| :--- | :--- | :--- | :--- |
+| `entity_governance_and_assurance_failure` | Vendor entity governance and assurance failure | `GOV.01` | `PROF.02` (Aggregate Confidentiality) |
+| `vendor_corporate_compromise` | Compromise of vendor corporate environment and workforce accounts | `SEC.01` | `PROF.02` (Aggregate Confidentiality) |
+| `entity_legal_and_privacy_non_compliance` | Legal, privacy, or regulatory non-compliance by vendor entity | `LEGAL.01` | `PROF.02` (Aggregate Confidentiality) |
+| `delayed_vendor_breach_notification` | Inadequate vendor incident response and RCA cooperation | `INC.02` | `PROF.02` (Aggregate Confidentiality) |
+| `entity_disruption_or_exit_failure` | Vendor corporate disruption, insolvency, or disorderly exit | `INC.03` | `PROF.03` (Strategic Dependency / Availability) |
+| `fourth_party_subprocessor_breach` | Fourth-party sub-processor security breach | `SCM.02` | `PROF.02` (Aggregate Confidentiality) |
+
+---
+
+## 6. Loading into CISO Assistant
 
 ```bash
 python3 main.py --load-framework YML/vendor-entity-assessment.yaml --backup-before-load snapshot

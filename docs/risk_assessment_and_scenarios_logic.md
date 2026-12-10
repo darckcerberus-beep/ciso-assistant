@@ -1,183 +1,103 @@
 # Risk Assessment and Scenarios Logic Documentation
 
-This document provides a comprehensive technical reference for the Risk Assessment and Risk Scenario modeling engine implemented across [`classes/core/risk.py`](file:///home/romain/ciso-assistant/classes/core/risk.py), [`classes/audits/compliance.py`](file:///home/romain/ciso-assistant/classes/audits/compliance.py), [`classes/controls/applied.py`](file:///home/romain/ciso-assistant/classes/controls/applied.py), and [`YML/newDPP.yml`](file:///home/romain/ciso-assistant/YML/newDPP.yml).
+This document provides a technical reference for the multi-framework Risk Assessment and Risk Scenario modeling engine implemented across [`classes/core/risk.py`](../classes/core/risk.py), [`classes/audits/compliance.py`](../classes/audits/compliance.py), [`classes/controls/applied.py`](../classes/controls/applied.py), and [`classes/examples_manager.py`](../classes/examples_manager.py).
 
 ---
 
 ## 1. Overview and Core Philosophy
 
-In CISO Assistant, risk assessments and scenarios are **dynamically derived from compliance audit results**:
-- A **Compliance Assessment** captures questionnaire responses against framework requirements.
-- The **Risk Engine** translates questionnaire scores (0–100%) and classification choices into quantitative **Likelihood** and **Impact** metrics.
-- Scenarios link directly to **Perimeter Assets**, **Asset Owners**, and **Applied Controls** (categorized into *existing/implemented* vs. *planned/mitigating*).
-- Scenario risk levels dynamically drive **Control Priorities** (Priority 1 = Urgent down to Priority 4 = Low).
+In this platform, risk assessments and risk scenarios are **dynamically derived from compliance audit results and design-phase control decisions** across all supported YAML frameworks (`YML/appsec.yml`, `YML/newDPP.yml`, `YML/vendor-due-diligence.yaml`, and `YML/vendor-entity-assessment.yaml`):
 
-```
-+--------------------------+
-|  Compliance Assessment   |
-|  (Audit Questionnaires)  |
-+------------+-------------+
-             |
-             v
-+--------------------------+       +-------------------------+
-|   Parent Risk Assess.    | <---> |   4x4 Risk Matrix       |
-|  (Tied to Perimeter/Lib) |       |  (Likelihood x Impact)  |
-+------------+-------------+       +-------------------------+
-             |
-             v
-+------------------------------------------------------------+
-|                       Risk Scenarios                       |
-|  - Likelihood Node: Evaluated from requirement score (0-100)|
-|  - Impact Node: Evaluated from data classification answer  |
-|  - Controls: Existing (Active) vs Planned (To Do)          |
-|  - Assets & Owners: Inherited from Perimeter               |
-+----------------------------+-------------------------------+
-                             |
-                             v
-+------------------------------------------------------------+
-|                 Applied Control Priority                   |
-|  Current Scenario Level (1-4) -> Control Priority (1-4)     |
-+------------------------------------------------------------+
+- A **Compliance Assessment** captures questionnaire responses against scoped framework requirements.
+- The **Risk Engine** translates compliance scores ($0$–$100\%$) into **Likelihood** ($1$–$4$) and evaluates single- or multi-dimensional Data Classification + GDPR answers into **Impact** ($1$–$4$).
+- For greenfield **Design-Phase (`To be built`)** applications, any control explicitly marked **`deprecated`** (*"will not be done"*) overrides missing answers and raises its linked Risk Scenario at maximum likelihood ($4$).
+- Scenarios bind directly to **Perimeter Assets**, **Asset Owners**, **Threats**, **Asset-Scoped Vulnerabilities**, and **Applied Controls** (`existing` vs. `planned`, excluding `deprecated`).
+- Scenario risk levels dynamically drive **Applied Control Priorities** (`P1` Urgent to `P4` Low).
+
+```mermaid
+flowchart TD
+    CA["Compliance Assessment<br/>(Questionnaire Answers + Selected IGs)"] --> RA["Parent Risk Assessment<br/>(Perimeter + 4x4 Risk Matrix)"]
+    SBD["Design-Phase Declined Controls<br/>(status == 'deprecated')"] --> RA
+    RA --> LH["Likelihood Calculation<br/>Score 0-100% -> 1-4<br/>(Declined control -> 4)"]
+    RA --> IMP["Impact Calculation<br/>2D Data Classification Matrix<br/>+ GDPR Volume Scaling (1-4)"]
+    LH & IMP --> SC["Risk Scenarios<br/>- Assets & Owners<br/>- Threats & Asset-Scoped Vulnerabilities<br/>- Existing (active) vs Planned (to_do/in_progress/on_hold)"]
+    SC --> PRIO["Applied Control Priority<br/>Level 4->P1, 3->P2, 2->P3, 1->P4"]
+    CA --> FIND["Audit Findings Assessment<br/>(Suppresses planned-only gaps on 'To be built' apps)"]
 ```
 
 ---
 
-## 2. Architecture & Data Structures
+## 2. Architecture & Data Structures (`classes/core/risk.py`)
 
-### 2.1 Core Classes (`classes/core/risk.py`)
-
-| Class | Description | Key Responsibilities |
-| :--- | :--- | :--- |
-| [`RiskAssessment`](file:///home/romain/ciso-assistant/classes/core/risk.py#L16) | High-level risk assessment container | Wraps single `/api/risk-assessments/{id}/` record tied to a domain, perimeter, and risk matrix. |
-| [`RiskAssessmentDict`](file:///home/romain/ciso-assistant/classes/core/risk.py#L48) | Collection & factory for risk assessments | Fetches all risk assessments; creates new ones idempotently if not already present. |
-| [`RiskScenario`](file:///home/romain/ciso-assistant/classes/core/risk.py#L97) | Concrete risk realization model | Stores probability, impact, residual risk, linked controls, assets, and owners; performs non-destructive relationship updates via `PATCH`. |
-| [`RiskScenarioDict`](file:///home/romain/ciso-assistant/classes/core/risk.py#L154) | Collection & scenario evaluation manager | Handles 0-based API conversion, scenario `POST`/`PATCH` updates, and cleanup of obsolete scenarios (`delete_risk_scenario`). |
-| [`RiskMatrix`](file:///home/romain/ciso-assistant/classes/core/risk.py#L273) | Risk matrix definition | Wraps 4x4 or custom probability/impact matrix structures and risk level color scales. |
-| [`RiskMatrixDict`](file:///home/romain/ciso-assistant/classes/core/risk.py#L288) | Collection of risk matrices | Resolves risk matrix IDs by framework library ID (`get_risk_matrix_id_by_library_id`). |
-| [`Vulnerability`](file:///home/romain/ciso-assistant/classes/core/risk.py#L316) | Threat vulnerability model | Wraps weaknesses defined in the library. |
-| [`VulnerabilityDict`](file:///home/romain/ciso-assistant/classes/core/risk.py#L337) | Collection of vulnerabilities | Fetches and manages vulnerability payloads from `/api/vulnerabilities/`. |
+| Class | Responsibilities |
+| :--- | :--- |
+| `RiskAssessment` / `RiskAssessmentDict` | Wraps `/api/risk-assessments/`; idempotently creates or retrieves risk assessments tied to a perimeter and resolved risk matrix. |
+| `RiskScenario` / `RiskScenarioDict` | Wraps `/api/risk-scenarios/`; converts 1-based likelihood/impact inputs to 0-based API indices, performs idempotent `POST`/`PATCH` updates, attaches assets/owners/controls/threats/vulnerabilities, and prunes obsolete scenarios (`delete_risk_scenario`). |
+| `RiskMatrix` / `RiskMatrixDict` | Wraps $4 \times 4$ (or custom) risk matrices and resolves matrix IDs by framework library ID. |
+| `Vulnerability` / `VulnerabilityDict` | Manages `/api/vulnerabilities/` and provisions asset-scoped vulnerabilities from framework YAML definitions. |
+| `Threat` / `ThreatDict` | Manages `/api/threats/` and idempotently provisions library threats before linking to scenarios and findings. |
 
 ---
 
-## 3. End-to-End Workflow
+## 3. Supported Frameworks & Scenario Counts
 
-The risk synchronization pipeline is executed during Step 7 of [`main.py`](file:///home/romain/ciso-assistant/main.py#L54-L64) via `ComplianceAssessmentDict.create_risk_assessments(...)`.
+| Framework File | `ref_id` | Version | Assessable Nodes | Risk Scenarios | Impact Driver(s) |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| [`YML/appsec.yml`](../YML/appsec.yml) | `appsec` | v65 | 48 | **45** | Multi-dimensional `data_classification` (`q1`–`q4`: 2D business matrix + GDPR volume scaling) |
+| [`YML/vendor-due-diligence.yaml`](../YML/vendor-due-diligence.yaml) | `vendor-due-diligence` | v5 | 80 | **10** | `PROF.01` (Data Confidentiality Tier) & `PROF.02` (Service Availability Tier) |
+| [`YML/vendor-entity-assessment.yaml`](../YML/vendor-entity-assessment.yaml) | `vendor-entity-assessment` | v2 | 19 | **6** | `PROF.02` (Aggregate Entity Confidentiality) & `PROF.03` (Strategic Dependency / Availability) |
+| [`YML/newDPP.yml`](../YML/newDPP.yml) | `mls` | v3 | 9 | **7** | `data_classification` (Public / Internal / Confidential / Secret) |
 
-### Step 1: Pre-Qualification (Answer Check)
-Before creating risk objects, the system checks whether the compliance assessment has at least one answered requirement:
-```python
-if not requirement_assessment_dict.has_answers_for_compliance_assessment(ca.get_id()):
-    utils.log(f"Skipping risk creation for compliance assessment {ca.get_name()}: no answered requirements", level=20)
-    continue
-```
-*Rationale: Prevents empty placeholder risk assessments for unassessed perimeters.*
+---
 
-### Step 2: Parent Risk Assessment Creation
-A parent `RiskAssessment` object is created or loaded for the compliance assessment:
-- **Name**: `"{Compliance Assessment Name} Risk Assessment"`
-- **Domain**: Domain / Framework ID (`ca.get_framework_id()`)
-- **Perimeter**: Perimeter UUID (`ca.get_perimeter_id()`)
-- **Risk Matrix**: Resolved from the framework library via `risk_matrix_dict.get_risk_matrix_id_by_library_id(...)`
+## 4. End-to-End Evaluation Workflow
 
-### Step 3: Scenario Evaluation & Stale Cleanup
-For each scenario defined under `objects.risk_scenarios` in [`YML/newDPP.yml`](file:///home/romain/ciso-assistant/YML/newDPP.yml):
-1. **Likelihood Node Resolution**: Finds the requirement assessment matching `risk_scenario.get("likelihood")`.
-2. **Answer Check**:
-   - If the likelihood requirement has **no selected answer** (`not likelihood_assessment.has_selected_answer()`):
-     - The scenario is considered non-applicable.
-     - Any previously created scenario under this assessment is deleted via `risk_scenario_dict.delete_risk_scenario(name, risk_assessment_id)`.
-     - Processing for this scenario stops.
+### Step 1: Pre-Qualification & Design-Phase Sync
+- In the full pipeline (`--pipeline` / `POST /api/pipeline`), `ComplianceAssessmentDict.provision_design_phase_controls_for_pre_production(...)` first ensures `To be built` assessments have their applicable `to_do` controls provisioned.
+- Assessments with neither answered requirements nor `deprecated` controls are skipped to prevent empty placeholder risk assessments.
 
-### Step 4: Likelihood and Impact Calculation
+### Step 2: Scenario Applicability & Stale Pruning
+For each scenario defined in `objects.risk_scenarios` of the resolved framework YAML:
+1. Resolves the `likelihood` and `impact` `RequirementAssessment` objects.
+2. Classifies linked applied controls via `applied_control_dict.get_control_ids_by_status_for_requirement_assessments(...)` into `existing`, `planned`, and `deprecated`.
+3. Checks `is_design_declined = bool(deprecated) and not existing and not planned`.
+4. If the requirement is unanswered (or `unassessed`) **and** `not is_design_declined`, any previously created scenario is deleted via `risk_scenario_dict.delete_risk_scenario(name, risk_assessment_id)` and skipped.
+
+### Step 3: Likelihood & Impact Mathematics
 
 #### Likelihood Calculation (Inverse Relationship)
-The compliance audit score is a percentage between $0$ and $100$ representing control implementation maturity.
-Because **higher compliance implies lower risk**, the likelihood scaling is inverted:
+Higher compliance maturity reduces risk likelihood:
 
 $$\text{scaled\_likelihood} = \min\left(4, \max\left(1, 4 - \left\lfloor\frac{\text{score} - 1}{25}\right\rfloor\right)\right)$$
 
-| Compliance Score (%) | Compliance State | Scaled Likelihood (1-based) | Likelihood Level Name | API Value (0-based) |
-| :---: | :---: | :---: | :---: | :---: |
+| Compliance Score (%) | Compliance State | Scaled Likelihood (1-based) | Level Name | API Value (0-based) |
+| :---: | :--- | :---: | :--- | :---: |
 | **76 – 100** | High Compliance / Implemented | **1** | Unlikely | `0` |
-| **51 – 75** | Moderate / In Progress | **2** | Rather unlikely | `1` |
-| **26 – 50** | Partial / Minor Implementation | **3** | Likely | `2` |
-| **0 – 25** | Non-compliant / Not started | **4** | Very likely | `3` |
+| **51 – 75** | Moderate / Planned (`c_planned`) | **2** | Rather unlikely | `1` |
+| **26 – 50** | Partial Implementation | **3** | Likely | `2` |
+| **0 – 25** | Non-Compliant / Declined (`deprecated`) | **4** | Very likely | `3` |
 
-#### Impact Calculation (Data Classification Mapping)
-Impact is determined by the classification level of data handled by the perimeter:
-1. Looks up the requirement assessment corresponding to `risk_scenario.get("impact")` (typically `urn:intuitem:risk:req_node:mls:data_classification`).
-2. Checks selected answers against `criticality_mapping.confidentiality` in `newDPP.yml`:
-   - `urn:intuitem:risk:choice:mls:public` $\to$ Level `0` ($+1 \to \mathbf{1}$ / Minor)
-   - `urn:intuitem:risk:choice:mls:internal` $\to$ Level `1` ($+1 \to \mathbf{2}$ / Significant)
-   - `urn:intuitem:risk:choice:mls:confidential` $\to$ Level `2` ($+1 \to \mathbf{3}$ / Serious)
-   - `urn:intuitem:risk:choice:mls:secret` $\to$ Level `3` ($+1 \to \mathbf{4}$ / Critical)
-3. **Fallback**: If no answer choice matches the map, the raw compliance score of the impact node is used (`max(1, int(impact))`).
+- **Declined Control Override**: When `is_design_declined` is `True` and the likelihood requirement is unanswered, `likelihood = 0` (`scaled_likelihood = 4`).
+
+#### Impact Calculation (Single-Choice & Multi-Dimensional GDPR Derivation)
+- **Single-Choice Frameworks (`newDPP.yml`, `vendor-due-diligence.yaml`, `vendor-entity-assessment.yaml`)**: Maps the selected choice URN through `criticality_mapping` (`0..3`) and adds `1` to yield `scaled_impact` (`1..4`).
+- **Multi-Dimensional AppSec (`YML/appsec.yml`)**: `derive_confidentiality_impact(answers, impact_mapping, quantity_multiplier_map)` evaluates:
+  1. `data_classification:q1` (Data category $D \in \{0..3\}$) $\times$ `data_classification:q2` (Adverse disclosure impact $I \in \{0..3\}$) through the 2D business classification matrix.
+  2. `data_classification:q3` (GDPR personal data category $G \in \{0..3\}$) scaled by `data_classification:q4` (volume multiplier $M \in \{1.0, 1.5\}$ for $>100{,}000$ data subjects).
+  3. Final level: $\max(\text{Business Score}, \text{GDPR Score}) + 1 \in \{1..4\}$.
+- **Fallback**: When `is_design_declined` is `True` and `data_classification` has not yet been answered, impact defaults to `2` (Significant).
 
 #### Residual Risk Formulation
-- **Residual Probability**: Initialized to `1` (Unlikely), representing the target risk state once planned controls are implemented.
-- **Residual Impact**: Maintained equal to `scaled_impact` (inherent impact remains consistent).
+- **Residual Probability**: `1` (Unlikely — target state after implementing planned controls).
+- **Residual Impact**: Maintained equal to `scaled_impact`.
 
-### Step 5: Mitigating Control Classification
-Applied controls linked to the scenario's likelihood requirement (the specific mitigating security controls) are segregated based on their `status`:
-```python
-# Identify requirement assessment IDs associated with this scenario's likelihood (mitigating controls)
-requirement_assessment_ids = [
-    requirement_assessment.get_id()
-    for requirement_assessment in requirement_assessments.values()
-    if requirement_assessment.get_compliance_assessment_id() == ca.get_id()
-    and requirement_assessment.get_urn() == risk_scenario.get('likelihood', '')
-]
+### Step 4: Controls, Assets, Threats & Vulnerabilities Binding
+- `existing_applied_controls`: `controls_by_status["existing"]` (`status == "active"`).
+- `applied_controls`: `controls_by_status["planned"]` (`status in {"to_do", "in_progress", "on_hold"}`).
+- `deprecated` controls are **never** linked as existing or planned mitigations.
+- Perimeter **Assets**, **Asset Owners**, framework **Threats**, and **Asset-Scoped Vulnerabilities** are resolved and attached on `POST`/`PATCH`.
+- `RiskScenarioDict.create_risk_scenario(...)` converts all 1-based probabilities and impacts to 0-based API indices (`value - 1`).
 
-controls_by_status = applied_control_dict.get_control_ids_by_status_for_requirement_assessments(
-    requirement_assessment_ids
-)
-```
-- `existing_applied_controls` (`status == "active"`): Controls currently in place.
-- `applied_controls` (`status == "to_do"`): Planned mitigating controls.
-
-*(Note: The impact node, such as `data_classification`, reflects asset sensitivity rather than a risk-reducing security control and is therefore excluded from scenario mitigating controls to avoid falsely attributing classification as a mitigation for unaddressed threats).*
-
-### Step 6: Asset and Owner Linkage
-- **Assets**: Extracted directly from the compliance assessment's perimeter (`ca.get_asset_id_list()`).
-- **Owners**: Resolved via `asset_dict.get_owner_ids_for_assets(asset_ids)` from the associated asset owner definitions.
-
-### Step 7: API Submission & Idempotency
-[`RiskScenarioDict.create_risk_scenario`](file:///home/romain/ciso-assistant/classes/core/risk.py#L188) automatically converts 1-based values to 0-based API values:
-- `current_proba = scaled_likelihood - 1`
-- `current_impact = scaled_impact - 1`
-- `residual_proba = residual_proba - 1`
-- `residual_impact = residual_impact - 1`
-
-If a scenario with the same name already exists under the parent `risk_assessment`, a `PATCH` request updates modified attributes. Otherwise, a `POST` creates the new scenario and registers it in memory.
-
----
-
-## 4. Scenario Definitions in `newDPP.yml`
-
-The 7 standard risk scenarios configured in [`YML/newDPP.yml`](file:///home/romain/ciso-assistant/YML/newDPP.yml) are:
-
-| Ref ID | Scenario Name | Likelihood Requirement Node | Impact Requirement Node |
-| :--- | :--- | :--- | :--- |
-| `unencrypted_data_in_transit` | Exposure of unencrypted data in transit | `data_in_transit` | `data_classification` |
-| `unencrypted_data_at_rest` | Exposure of unencrypted data at rest | `data_at_rest` | `data_classification` |
-| `nonprod_data_disclosure` | Disclosure of production data in non-production environments | `non_prod_data` | `data_classification` |
-| `third_party_data_leakage` | Third-party data leakage | `data_exchange` | `data_classification` |
-| `saas_provider_data_leakage` | SaaS provider data leakage | `saas_contract` | `data_classification` |
-| `missing_stakeholders` | Missing application stakeholders | `stakeholder_identification` | `data_classification` |
-| `improper_data_retention` | Excessive retention of sensitive data | `data_destruction` | `data_classification` |
-
----
-
-## 5. Downstream Applied Control Priority Derivation
-
-The calculated risk scenario level directly drives the priority of remediation controls via [`AppliedControlDict.get_priority_for_compliance_assessment_id`](file:///home/romain/ciso-assistant/classes/controls/applied.py#L161):
-
-```
-Risk Level 4 (Critical)  --->  Control Priority 1 (Urgent)
-Risk Level 3 (High)      --->  Control Priority 2 (High)
-Risk Level 2 (Medium)    --->  Control Priority 3 (Medium)
-Risk Level 1 (Low)       --->  Control Priority 4 (Low)
-```
-
-If any compliance assessment, risk assessment, or risk scenario is missing, execution halts with a descriptive `LookupError` or `ValueError`, preventing inconsistent states or invalid fallbacks.
-
+### Step 5: Downstream Applied Control Priority & Audit Findings
+- **Control Priority**: `AppliedControlDict.update_priority_for_requirement_assessment(...)` maps scenario `current_level` (`4..1`) to control `priority` (`1..4`). See [Control Priority Logic](control_priority_logic.md).
+- **Audit Findings (`create_findings_assessments`)**: Creates findings for gaps (`non_compliant`, `partially_compliant`, or score $<100\%$), while skipping planned-only (`c_planned`) gaps on pre-production (`To be built`) applications. See [Design-Phase Controls Guide](design_phase_controls_guide.md).

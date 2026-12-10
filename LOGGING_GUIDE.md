@@ -218,17 +218,18 @@ You can change the log level in several ways:
 ## Example Log Output
 
 ```
-2026-08-29 10:15:30,123 - classes.utils - INFO - Fetching all results from /api/compliance-assessments/
-2026-08-29 10:15:30,456 - classes.utils - DEBUG - API request: GET https://localhost:8443/api/compliance-assessments/ with params=None, payload=None
-2026-08-29 10:15:30,789 - classes.utils - DEBUG - API response: GET /api/compliance-assessments/ returned status 200
-2026-08-29 10:15:30,890 - classes.utils - DEBUG - Page 1: Retrieved 20 results from /api/compliance-assessments/
-2026-08-29 10:15:31,123 - classes.audit - INFO - Reload completed: 20 compliance assessments loaded
-2026-08-29 10:15:31,234 - classes.audit - INFO - ComplianceAssessmentDict initialized successfully
+2026-12-10 10:15:30,123 - classes.utils - INFO - Fetching all results from /api/compliance-assessments/
+2026-12-10 10:15:30,456 - classes.utils - DEBUG - API request: GET https://localhost:8443/api/compliance-assessments/ with params=None, payload=None
+2026-12-10 10:15:30,789 - classes.utils - DEBUG - API response: GET /api/compliance-assessments/ returned status 200
+2026-12-10 10:15:30,890 - classes.utils - DEBUG - Page 1: Retrieved 20 results from /api/compliance-assessments/
+2026-12-10 10:15:31,123 - classes.audits.compliance - INFO - Reload completed: 20 compliance assessments loaded
+2026-12-10 10:15:31,234 - classes.audits.compliance - INFO - ComplianceAssessmentDict initialized successfully
 ```
 
 ## Related Files
 
-- `classes/utils.py`: Logging implementation and utility functions
-- `classes/audit.py`: Example usage in compliance assessment classes
-- `classes/organization.py`: Example usage in organization classes
-- This guide: `LOGGING_GUIDE.md`
+- [`classes/utils.py`](classes/utils.py): Centralized logging implementation, level control (`set_log_level`), and REST utility functions
+- [`classes/audits/compliance.py`](classes/audits/compliance.py): Example usage across compliance assessment, risk, and findings workflows
+- [`classes/organization/`](classes/organization/): Example usage across domain, perimeter, asset, and entity classes
+- [`logging_examples.py`](logging_examples.py): Runnable demonstrations of log levels and filtering
+- This guide: [`LOGGING_GUIDE.md`](LOGGING_GUIDE.md)

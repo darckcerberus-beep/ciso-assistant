@@ -3,7 +3,7 @@
 > **Status**: Informative & Operational Reference Guide  
 > **Target Audience**: Application Owners, Data Stewards, Security Auditors, Compliance Teams, DevSecOps Engineers  
 > **Framework Alignment**: ISO/IEC 27001:2022 (A.5.12, A.5.13), NIST SP 800-53 (SC-13, MP-2), GDPR (Art. 32), PCI-DSS v4.0  
-> **CISO Assistant Integration**: Linked to requirement node `data_classification` (`urn:intuitem:risk:req_node:appsec:data_classification`, `urn:intuitem:risk:req_node:appsec_manual:data_classification`, `urn:intuitem:risk:req_node:mls:data_classification`)
+> **CISO Assistant Integration**: Linked to requirement node `data_classification` (`urn:intuitem:risk:req_node:appsec:data_classification`, `urn:intuitem:risk:req_node:mls:data_classification`)
 
 ---
 
@@ -14,8 +14,7 @@ Information is one of the organization's most critical assets. This document est
 Accurate data classification directly dictates:
 - **Baseline Technical Safeguards**: Encryption requirements (at-rest and in-transit), secret storage mechanisms, and key management.
 - **Access & Identity Governance**: RBAC enforcement, privileged access management (PAM), and mandatory multi-factor authentication (MFA).
-- **Audit Implementation Groups**: Automatic or manual scoping of high-assurance assessment tracks (e.g. `confidential_app`, `secret_app`).
-- **Risk Scenario Impact Evaluation**: Scoring of confidentiality breach severity across threat scenarios in CISO Assistant.
+- **Risk Scenario Impact Evaluation**: Scoring of confidentiality breach severity across threat scenarios in CISO Assistant (note: in `YML/appsec.yml`, data classification drives risk impact `1–4` rather than hiding security requirements; in `YML/vendor-due-diligence.yaml`, high tiers also activate `confidential_vendor` / `secret_vendor` tracks).
 
 ---
 
@@ -205,5 +204,5 @@ Applications handling `Secret` or `Confidential` data automatically escalate ris
 ## 7. Document Revision & Review Cycle
 - **Owner**: CISO & Enterprise Data Governance Office  
 - **Review Frequency**: Annually or upon significant regulatory/business model changes  
-- **Related Documents**: [AppSec Framework Improvement Plan](file:///home/python/ciso-assistant/docs/appsec_framework_improvement_plan.md), [AppSec Questions & Applicability Cases](file:///home/python/ciso-assistant/docs/appsec_questions_cases.md)
+- **Related Documents**: [AppSec Framework Improvement Plan](appsec_framework_improvement_plan.md), [AppSec Questions & Applicability Cases](appsec_questions_cases.md), [Risk Assessment & Scenarios Logic](risk_assessment_and_scenarios_logic.md)
 

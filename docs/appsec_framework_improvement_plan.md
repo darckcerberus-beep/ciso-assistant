@@ -1,27 +1,28 @@
-# AppSec Framework (`appsec_manual.yml` & `appsec.yml`) Questions & Risk Evaluation Improvement Plan
+# AppSec Framework (`YML/appsec.yml`) Questions & Risk Evaluation Improvement Plan
 
-**Date**: November 6, 2026  
-**Current Framework Versions**: `appsec_manual.yml` (v14), `appsec.yml` (v32), `appsec_objects.yml` (v2)  
-**Target Framework Versions**: `appsec_manual.yml` (v12), `appsec.yml` (v13), `appsec_objects.yml` (v3)  
+**Last Updated**: December 10, 2026  
+**Current Consolidated Framework Version**: [`YML/appsec.yml`](../YML/appsec.yml) (**v65**, self-contained — legacy `appsec_manual.yml` and `appsec_objects.yml` were merged and removed)  
+**Current Scope**: 61 requirement nodes (48 assessable), 115 questions, 8 Implementation Groups, 45 risk scenarios, 27 reference controls, 9 threats, 19 vulnerabilities  
 **Affected Files**:
-- [YML/appsec_manual.yml](file:///home/romain/ciso-assistant/YML/appsec_manual.yml) *(Reference Framework)*
-- [YML/appsec.yml](file:///home/romain/ciso-assistant/YML/appsec.yml) *(Dynamic IG Variant)*
-- [YML/appsec_objects.yml](file:///home/romain/ciso-assistant/YML/appsec_objects.yml) *(Shared Risk Scenarios, Matrix, Threats, Vulnerabilities & Controls)*
-- [docs/appsec_policy_applicability_matrix.md](file:///home/romain/ciso-assistant/docs/appsec_policy_applicability_matrix.md)
-- [docs/appsec_questions_cases.md](file:///home/romain/ciso-assistant/docs/appsec_questions_cases.md)
-- [test_data/app_appsec_*.yml](file:///home/romain/ciso-assistant/test_data/)
-- [tests/test_yaml_integrity.py](file:///home/romain/ciso-assistant/tests/test_yaml_integrity.py)
-- [tests/test_application_scenarios.py](file:///home/romain/ciso-assistant/tests/test_application_scenarios.py)
+- [YML/appsec.yml](../YML/appsec.yml) *(Self-Contained AppSec Framework & Risk Objects)*
+- [docs/design_phase_controls_guide.md](design_phase_controls_guide.md) *(Design-Phase `To be built` vs. `Existing app` Split)*
+- [docs/appsec_policy_applicability_matrix.md](appsec_policy_applicability_matrix.md)
+- [docs/appsec_manual_conditional_ig_graph.md](appsec_manual_conditional_ig_graph.md)
+- [docs/appsec_questions_cases.md](appsec_questions_cases.md)
+- [test_data/app_appsec_*.yml](../test_data/)
+- [tests/test_yaml_integrity.py](../tests/test_yaml_integrity.py)
+- [tests/test_design_phase_controls.py](../tests/test_design_phase_controls.py)
+- [tests/test_application_scenarios.py](../tests/test_application_scenarios.py)
 
 ---
 
 ## 1. Executive Summary
 
-Following the alignment of [YML/appsec_manual.yml](file:///home/romain/ciso-assistant/YML/appsec_manual.yml) and [YML/appsec.yml](file:///home/romain/ciso-assistant/YML/appsec.yml) (59 requirement nodes, 34 assessable requirements, 8 Implementation Groups, and 25 shared risk scenarios), a deep review of the **questionnaire design, conditional branching (`depends_on`), scoring mathematics, and risk scenario linkage** identified five high-impact areas for improvement:
+Following the alignment of the legacy `appsec_manual.yml` and `appsec.yml` variants (subsequently consolidated into the single self-contained [`YML/appsec.yml`](../YML/appsec.yml)), a deep review of the **questionnaire design, conditional branching (`depends_on`), scoring mathematics, and risk scenario linkage** identified five high-impact areas for improvement:
 
 1. **Scoring Math & Unreachable Risk Likelihoods**: Fix dead-weight question weights (such as `non_prod_data:q3` with `+10`, which can never alter risk likelihood under the `4 - ((score - 1) // 25)` formula) and eliminate binary `0 / 100` jumps that make Likelihood 2 (*Rather unlikely*) and Likelihood 3 (*Likely*) unreachable across 21 single-question requirements.
 2. **Missing Conditional (`depends_on`) Branching**: Prevent moot follow-up questions from being asked when a prerequisite control is absent (e.g., asking if vendor patches are applied within 14-day SLAs when the COTS software is End-of-Life (`cots_deployment_hardening:q2 == No`)).
-3. **Unlinked Requirements in Risk Evaluation**: Connect the 19 assessable requirement nodes that currently have no effect on any risk scenario in [YML/appsec_objects.yml](file:///home/romain/ciso-assistant/YML/appsec_objects.yml).
+3. **Unlinked Requirements in Risk Evaluation**: Connect the 19 assessable requirement nodes that previously had no effect on any risk scenario in `objects.risk_scenarios`.
 4. **Real-World Architecture & Profiling Gaps**: Account for hybrid authentication (Enterprise SSO + local break-glass admin accounts), machine-to-machine (mTLS/OAuth2) APIs, stateless token sessions, and **Application Availability / Business Criticality** profiling in Chapter 1.
 5. **Compound (Double-Barreled) Questions & UX Consistency**: Split multi-control Yes/No questions (such as `backup_and_disaster_recovery:q1` and `owasp_top_10_defenses:q1`) and standardize `Yes` (`c1`) vs. `No` (`c2`) choice ordering across all nodes.
 
@@ -132,10 +133,10 @@ Single Yes/No questions worth `100` points that bundle multiple independent cont
 
 | Requirement Node | Current Single Question (`100` pts) | Proposed Split (`50` + `50` pts or 3-Tier Maturity) |
 | :--- | :--- | :--- |
-| **[`backup_and_disaster_recovery`](file:///home/romain/ciso-assistant/YML/appsec_manual.yml#L1467-L1499)** | Bundles automated encrypted backups **and** annual restoration testing (unlike `saas_backup_and_business_continuity`, which splits them). | **`q1` (`+50`)**: Are automated and encrypted backups maintained for application state and databases?<br>**`q2` (`+50`, `depends_on: q1 == Yes`)**: Are backup restoration and disaster recovery drills tested at least annually against documented RTO/RPO targets? |
-| **[`owasp_top_10_defenses`](file:///home/romain/ciso-assistant/YML/appsec_manual.yml#L651-L686)** | Bundles input validation, parameterized queries, output encoding, and error handling into 1 question. | **`q1` (`+50`)**: Are server-side input validation and parameterized queries/ORMs enforced to prevent injection flaws (SQLi, command injection, SSRF)?<br>**`q2` (`+50`)**: Are context-aware output encoding, security headers (CSP), and generic production error handlers enforced to prevent XSS and stack-trace leakage? |
-| **[`code_review_and_ci_cd_integrity`](file:///home/romain/ciso-assistant/YML/appsec_manual.yml#L993-L1026)** | Bundles peer code review and repository branch protection rules. | **`q1` (`+50`)**: Are mandatory peer code reviews enforced prior to merging changes?<br>**`q2` (`+50`)**: Do repository branch protection rules block direct commits, force-pushes, and failing CI status checks on deployment branches? |
-| **[`api_security_and_rate_limiting`](file:///home/romain/ciso-assistant/YML/appsec_manual.yml#L1077-L1109)** | Bundles Edge WAF/bot protection and application/API rate limiting. | **`q1` (`+50`)**: Are internet-facing endpoints fronted by an Edge WAF and anti-DDoS / bot protection?<br>**`q2` (`+50`)**: Are API rate limiting, throttling, and payload size quotas enforced to prevent scraping and resource exhaustion? |
+| **`backup_and_disaster_recovery`** | Bundles automated encrypted backups **and** annual restoration testing (unlike `saas_backup_and_business_continuity`, which splits them). | **`q1` (`+50`)**: Are automated and encrypted backups maintained for application state and databases?<br>**`q2` (`+50`, `depends_on: q1 == Yes`)**: Are backup restoration and disaster recovery drills tested at least annually against documented RTO/RPO targets? |
+| **`owasp_top_10_defenses`** | Bundles input validation, parameterized queries, output encoding, and error handling into 1 question. | **`q1` (`+50`)**: Are server-side input validation and parameterized queries/ORMs enforced to prevent injection flaws (SQLi, command injection, SSRF)?<br>**`q2` (`+50`)**: Are context-aware output encoding, security headers (CSP), and generic production error handlers enforced to prevent XSS and stack-trace leakage? |
+| **`code_review_and_ci_cd_integrity`** | Bundles peer code review and repository branch protection rules. | **`q1` (`+50`)**: Are mandatory peer code reviews enforced prior to merging changes?<br>**`q2` (`+50`)**: Do repository branch protection rules block direct commits, force-pushes, and failing CI status checks on deployment branches? |
+| **`api_security_and_rate_limiting`** | Bundles Edge WAF/bot protection and application/API rate limiting. | **`q1` (`+50`)**: Are internet-facing endpoints fronted by an Edge WAF and anti-DDoS / bot protection?<br>**`q2` (`+50`)**: Are API rate limiting, throttling, and payload size quotas enforced to prevent scraping and resource exhaustion? |
 
 ---
 
@@ -143,7 +144,7 @@ Single Yes/No questions worth `100` points that bundle multiple independent cont
 
 ### 4.1 Add Availability / Business Criticality Profiling in Chapter 1
 - **Current Issue**:
-  - In [YML/appsec_manual.yml](file:///home/romain/ciso-assistant/YML/appsec_manual.yml#L2703-L2710), `criticality_mapping` only maps `confidentiality` (`data_classification:q1`), leaving `availability: {}` and `integrity: {}` empty.
+  - In [`YML/appsec.yml`](../YML/appsec.yml), `criticality_mapping` only maps `confidentiality` (`data_classification`), leaving `availability: {}` and `integrity: {}` empty.
   - Consequently, pure availability and business continuity scenarios — **Scenario 13** (*API abuse and denial of service*), **Scenario 15** (*Catastrophic data loss due to unverified backups*), and **Scenario 21** (*Host or OS compromise via unpatched system vulnerabilities*) — derive their impact solely from data confidentiality. A mission-critical public storefront or routing service processing `Public` data receives **Impact = 1 (Minor)** for a catastrophic outage.
 - **Planned Fix**:
   1. Add `availability_classification` (`ref_id: availability_classification`, `implementation_groups: ["info"]`) under Chapter 1 (`info`) with 4 RTO/MTD tiers (`Low / Non-Critical`, `Medium`, `High`, `Critical / Mission-Critical`).
@@ -151,7 +152,7 @@ Single Yes/No questions worth `100` points that bundle multiple independent cont
   3. Point the `impact` of availability-driven scenarios (`prolonged_outage_data_loss`, `api_abuse_and_denial_of_service`, and optionally `saas_backup_and_business_continuity`) to `availability_classification`.
 
 ### 4.2 Connect Unlinked Requirements to Risk Scenarios
-Currently, **19 out of 34 assessable requirements** are not referenced by any risk scenario's `likelihood` in [YML/appsec_objects.yml](file:///home/romain/ciso-assistant/YML/appsec_objects.yml):
+Previously, **19 out of 34 assessable requirements** were not referenced by any risk scenario's `likelihood` (now resolved with 45 linked scenarios in [`YML/appsec.yml`](../YML/appsec.yml)):
 
 | Track | Unlinked Requirement Node(s) | Recommended Risk Scenario Linkage |
 | :--- | :--- | :--- |
@@ -167,22 +168,17 @@ Currently, **19 out of 34 assessable requirements** are not referenced by any ri
 ## 5. Implementation Checklist & Verification Plan
 
 - [x] **Step 1 (Phase 1 — Scoring & `depends_on`) [COMPLETED]**:
-  - Update `non_prod_data` (`q2: 60`, `q3: 40`), `stakeholder_identification` weights, `cots_deployment_hardening:q3` `depends_on`, `access_control_and_rbac:q3` `depends_on`, and `security_event_logging:q2` rephrasing in both [YML/appsec_manual.yml](file:///home/romain/ciso-assistant/YML/appsec_manual.yml) and [YML/appsec.yml](file:///home/romain/ciso-assistant/YML/appsec.yml).
+  - Update `non_prod_data` (`q2: 60`, `q3: 40`), `stakeholder_identification` weights, `cots_deployment_hardening:q3` `depends_on`, `access_control_and_rbac:q3` `depends_on`, and `security_event_logging:q2` rephrasing in [`YML/appsec.yml`](../YML/appsec.yml).
   - Standardize `c1 = "Yes"` / `c2 = "No"` choice order in `non_prod_data:q3` and `data_destruction:q1`/`q2`.
 - [x] **Step 2 (Phase 2 — Question Granularity & Hybrid Auth) [COMPLETED]**:
   - Expand `authentication_and_mfa:q1` choices for hybrid SSO + local break-glass (`+40`) and machine-to-machine APIs (`+100`), re-weighting `q2` and `q3` to `+30` / `+30`.
   - Support stateless token architectures in `session_management:q1` (session identifiers and API bearer tokens).
   - Split compound questions into two 50+50 point questions in `backup_and_disaster_recovery` (`q2` depends on `q1:c1`), `owasp_top_10_defenses`, `code_review_and_ci_cd_integrity`, and `api_security_and_rate_limiting`.
   - Synchronize all 15 application profiles in `test_data/` and verify 100% automated test suite passing.
-- [ ] **Step 3 (Phase 3 — Availability & Risk Scenario Linkage)**:
-  - Add `availability_classification` to Chapter 1 and `criticality_mapping.availability` (Phase 3 Point 1).
-  - [x] **Add/link risk scenarios in [YML/appsec_objects.yml](file:///home/python/ciso-assistant/YML/appsec_objects.yml) for unlinked requirements and update `test_metadata` (Phase 3 Point 2) [COMPLETED]**:
-    - Created 19 new risk scenarios (scenarios 26 through 44) linking all previously unlinked assessable requirements: `session_management`, `code_review_and_ci_cd_integrity`, `automated_security_testing`, `vendor_secure_development`, `security_event_logging`, `saas_data_hosting_and_residency`, `saas_pci_dss`, `saas_non_conformity_remediation`, and all 11 `saas_uncertified` operational nodes (`saas_logging_and_incidents`, `saas_backup_and_business_continuity`, `saas_subcontractor_management`, `saas_secure_development`, `saas_web_app_security`, `saas_network_security`, `saas_workstation_security`, `saas_mobile_security`, `saas_governance_and_policy`, `saas_security_awareness`, `saas_physical_security`).
-    - Achieved 100% risk scenario coverage: exactly 44 assessable security requirements mapped 1-to-1 to 44 risk scenarios with zero orphaned requirements, reference controls, or vulnerabilities.
-    - Updated `expected_risk_scenarios_count: 44` in `test_metadata` for `appsec` (v34) and `appsec_manual` (v16).
-    - Synchronized all 15 application profiles in [test_data/](file:///home/python/ciso-assistant/test_data/) with verified scenario counts, scaled likelihoods, impacts, and matrix risk IDs.
-    - Added unit test `test_appsec_phase3_unlinked_requirements_risk_scenario_coverage` in [tests/test_yaml_integrity.py](file:///home/python/ciso-assistant/tests/test_yaml_integrity.py).
-    - Verified 100% pass across all 280 tests (`python3 -m unittest discover tests`).
-- [ ] **Step 4 (Sync Docs, Examples & Tests)**:
-  - Update [docs/appsec_questions_cases.md](file:///home/romain/ciso-assistant/docs/appsec_questions_cases.md) and [docs/appsec_policy_applicability_matrix.md](file:///home/romain/ciso-assistant/docs/appsec_policy_applicability_matrix.md).
-  - Update [test_data/app_appsec_*.yml](file:///home/romain/ciso-assistant/test_data/) and run `python3 -m unittest discover tests` to verify 100% test pass.
+- [x] **Step 3 (Phase 3 — Risk Scenario Linkage, Consolidation & Design-Phase Split) [COMPLETED — Availability Profiling Remains Optional Backlog]**:
+  - [ ] Add `availability_classification` to Chapter 1 and `criticality_mapping.availability` (Phase 3 Point 1 — open enhancement).
+  - [x] **100% Risk Scenario Linkage & Consolidation into Self-Contained `YML/appsec.yml` (v65) [COMPLETED]**:
+    - Consolidated `appsec_manual.yml` and `appsec_objects.yml` into a single self-contained [`YML/appsec.yml`](../YML/appsec.yml) (v65) with **48 assessable requirement nodes**, **115 questions**, and **45 risk scenarios** (including `software_patchability_and_obsolescence`, `saas_subcontractor_management:q2` AI training prohibition, `saas_pci_dss:q3`, and merged edge WAF/reverse proxy in `api_security_and_rate_limiting`).
+    - Added **Design-Phase (`To be built`) vs. Existing App (`Existing app`) split** via `application_description:q3`, 77 `c_planned` (*"Designed / Planned for Go-Live"*) choices, `--design-controls` / `--evaluate-design` CLI & Web UI endpoints, and reference profile `test_data/app_appsec_new_design.yml`.
+- [x] **Step 4 (Sync Docs & Examples) [COMPLETED]**:
+  - Synchronized [docs/appsec_questions_cases.md](appsec_questions_cases.md), [docs/appsec_policy_applicability_matrix.md](appsec_policy_applicability_matrix.md), [docs/appsec_manual_conditional_ig_graph.md](appsec_manual_conditional_ig_graph.md), and added [docs/design_phase_controls_guide.md](design_phase_controls_guide.md).
