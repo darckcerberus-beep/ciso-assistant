@@ -31,8 +31,8 @@ description: >
   applications and SaaS solutions whose security controls are defined with a contract
   and certified via third-party audit reports (SOC 2, ISO 27001).
 copyright: DCME Corp
-version: 65
-publication_date: 2026-11-25
+version: 66
+publication_date: 2026-12-10
 provider: DCME Corp
 packager: DCME Corp
 
@@ -54,6 +54,14 @@ objects:
         ref_id: "info"
         description: "Basic profiling and governance context of the application"
         default_selected: true
+      - urn: urn:intuitem:risk:ig:appsec:new_app
+        name: "New Application Profiling (To Be Built)"
+        ref_id: "new_app"
+        description: "Streamlined delivery, network exposure, and vendor certification profiling for new applications to be built (skips operational 'what is in place' questions and track delegation questions; drives design-phase 'to_do' control checklists)."
+      - urn: urn:intuitem:risk:ig:appsec:existing_app
+        name: "Existing Application Profiling & Track Assignment"
+        ref_id: "existing_app"
+        description: "Delivery, network exposure, and multi-respondent track assignment profiling for existing applications in production."
       - urn: urn:intuitem:risk:ig:appsec:custom_app
         name: "Custom Software Track (In-house Development)"
         ref_id: "custom_app"
@@ -201,8 +209,8 @@ objects:
 
           #### How to complete this assessment:
           1. **Answer accurately for your lifecycle stage:**
-             - **Existing applications (In Production):** Select **Yes** only where controls are implemented and verifiable, and **No** where gaps exist.
-             - **New applications (Design / Architecture phase):** Complete **Chapter 1** profiling (lifecycle stage, data classification, hosting model, and exposure) to scope your applicable security tracks. Instead of answering every operational question upfront, extract and provision the applicable security controls in **`to_do`** status as your design checklist, then mark each control as **will be done** (`to_do` / `in_progress` with target Go-Live ETA) or **will not be done** (`deprecated`, which automatically raises design-time risk scenarios). Complete the full evidence-based questionnaire at **Pre-Go-Live / Production** (using **Designed / Planned for Go-Live** only where a control is committed in backlog pending verification).
+             - **Existing applications (`Existing app`):** Complete Chapter 1 profiling and track assignment (`Q4–Q9`), then answer the triggered operational tracks (**Yes** only where controls are implemented and verifiable, and **No** where gaps exist).
+             - **New applications (`To be built`):** Complete **Chapter 1** profiling only (business purpose, stakeholders, data classification, and planned hosting/exposure). Operational "what is in place" questions and track-delegation ("who can answer") questions are **automatically skipped**—instead, applicable security controls are provisioned directly in **`to_do`** status as your pre-Go-Live design checklist, where each control is marked as **will be done** (`to_do` / `in_progress` with target Go-Live ETA) or **will not be done** (`deprecated`, which automatically raises design-time risk scenarios).
           2. **Tailored questions:** Initial questions in *Chapter 1* (lifecycle stage, data sensitivity, hosting model, and exposure) automatically customize the remaining sections.
           3. **Keep evidence handy:** Where applicable, have supporting documentation ready (such as architecture diagrams, threat models, CI/CD pipeline settings, or vendor SOC 2 / ISO 27001 reports).
           4. **Save as you go:** You can complete this questionnaire progressively at your own pace.
@@ -250,9 +258,11 @@ objects:
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:application_description:q3:c1
                 value: "To be built"
+                select_implementation_groups: ["new_app"]
                 color: "#17a2b8"
               - urn: urn:intuitem:risk:req_node:appsec:application_description:q3:c2
                 value: "Existing app"
+                select_implementation_groups: ["existing_app"]
                 color: "#33a745"
           urn:intuitem:risk:req_node:appsec:application_description:q1:
             type: unique_choice
@@ -521,7 +531,78 @@ objects:
                 multiplier: 1.5
 
 
-      # Requirement: Determine hosting model, network exposure & SaaS vendor certification
+      # Requirement: Streamlined delivery & exposure profiling for new applications (To be built)
+      - urn: urn:intuitem:risk:req_node:appsec:design_hosting
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:appsec:info
+        ref_id: design_hosting
+        name: Application Delivery & Network Exposure (New Application)
+        description: >
+          Determine the planned delivery and hosting model (Custom software, Bought COTS, or third-party SaaS),
+          planned network exposure (for self-hosted apps), and planned SaaS vendor certification status.
+          For new applications to be built, operational "what is in place" questions and track delegation ("who can answer")
+          questions are intentionally skipped; these answers scope the applicable security controls provisioned in 'to_do' status.
+        annotation: >
+          Streamlined profiling for greenfield / pre-build applications (`new_app` track).
+          Captures only the architectural context needed to derive the applicable Security by Design control checklist
+          without triggering operational compliance questionnaires or asking who can answer operational tracks.
+        typical_evidence: >
+          - Architecture design document (ADD) / System topology diagram
+          - Planned software procurement / build strategy or vendor shortlist
+          - Target network zoning diagram
+        implementation_groups: ["new_app"]
+        questions:
+          urn:intuitem:risk:req_node:appsec:design_hosting:q1:
+            type: unique_choice
+            text: "What is the planned delivery and hosting model of the application?"
+            choices:
+              - urn: urn:intuitem:risk:req_node:appsec:design_hosting:q1:c1
+                value: "Custom software created and deployed by my teams (In-house development)"
+                color: "#17a2b8"
+              - urn: urn:intuitem:risk:req_node:appsec:design_hosting:q1:c2
+                value: "Bought software deployed by my teams (COTS / Vendor package)"
+                color: "#17a2b8"
+              - urn: urn:intuitem:risk:req_node:appsec:design_hosting:q1:c3
+                value: "SaaS (Third-party software hosted and operated by a vendor)"
+                color: "#17a2b8"
+          urn:intuitem:risk:req_node:appsec:design_hosting:q2:
+            type: unique_choice
+            text: "What is the planned network exposure of the application?"
+            depends_on:
+              question: urn:intuitem:risk:req_node:appsec:design_hosting:q1
+              answers:
+                - urn:intuitem:risk:req_node:appsec:design_hosting:q1:c1
+                - urn:intuitem:risk:req_node:appsec:design_hosting:q1:c2
+              condition: any
+            choices:
+              - urn: urn:intuitem:risk:req_node:appsec:design_hosting:q2:c1
+                value: "Internal / Restricted Network only"
+                add_score: 100
+                compute_result: true
+                color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:design_hosting:q2:c2
+                value: "Internet-facing (Public Web / Mobile API)"
+                add_score: 100
+                compute_result: true
+                color: "#fd7e14"
+          urn:intuitem:risk:req_node:appsec:design_hosting:q3:
+            type: unique_choice
+            text: "Is the planned SaaS vendor ISO/IEC 27001 or SOC 2 Type II certified?"
+            depends_on:
+              question: urn:intuitem:risk:req_node:appsec:design_hosting:q1
+              answers:
+                - urn:intuitem:risk:req_node:appsec:design_hosting:q1:c3
+              condition: any
+            choices:
+              - urn: urn:intuitem:risk:req_node:appsec:design_hosting:q3:c1
+                value: "Yes - Certified under ISO/IEC 27001 or SOC 2 Type II"
+                color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:design_hosting:q3:c2
+                value: "No - Not certified (or certification status not yet confirmed)"
+                color: "#fd7e14"
+
+      # Requirement: Determine hosting model, network exposure & track assignment (Existing apps)
       - urn: urn:intuitem:risk:req_node:appsec:hosting
         assessable: true
         depth: 2
@@ -552,7 +633,7 @@ objects:
           - Architecture design document (ADD) / System topology diagram
           - Software procurement contract, vendor license, or Git repository metadata
           - Network zoning diagram showing DMZ, perimeter firewalls, and reverse proxies
-        implementation_groups: ["info"]
+        implementation_groups: ["existing_app"]
         questions:
           urn:intuitem:risk:req_node:appsec:hosting:q1:
             type: unique_choice
@@ -820,7 +901,7 @@ objects:
           >    - You can submit your responses now; the designated co-respondents will receive their own assignments to complete their portions.
         annotation: >
           Transition splash screen presenting dynamically triggered implementation groups based on Chapter 1 profiling (Custom, COTS, Infrastructure, SaaS, Internet-Facing), summarizing respondent readiness and delegation choices made in questions Q4–Q10, and detailing the multi-respondent orchestration workflow.
-        implementation_groups: ["info", "baseline"]
+        implementation_groups: ["existing_app", "baseline"]
 
       # === CHAPTER 2: IDENTITY, AUTHENTICATION & ACCESS CONTROL ===
       - urn: urn:intuitem:risk:req_node:appsec:iam_chapter
@@ -3583,14 +3664,13 @@ objects:
           Your responses have been successfully submitted and will serve as the baseline for evaluating application risk scenarios and governing cybersecurity controls.
 
           #### Next Steps:
-          1. **Automated Risk Modeling:** CISO Assistant will automatically calculate likelihood and impact across applicable threat scenarios based on your answers.
-          2. **Controls Verification:** Recommended and applied technical controls will be linked to mitigate identified risk scenarios.
-          3. **Governance & Follow-Up:** If any compliance gaps, findings, or security exceptions are required, the security team will reach out to coordinate remediation planning and stakeholder sign-offs.
+          1. **For New Applications (`To be built`):** Operational "what is in place" questions are skipped. Based on your Chapter 1 profiling (`data_classification` and `design_hosting`), applicable security controls will be provisioned in **`to_do`** status as your pre-Go-Live checklist—mark controls as accepted (`to_do`/`in_progress`/`active`) or declined (`deprecated`, which automatically raises design-time risk scenarios).
+          2. **For Existing Applications (`Existing app`):** CISO Assistant will automatically calculate likelihood and impact across applicable threat scenarios, link implemented/planned controls, and surface any compliance findings requiring remediation.
 
           > **Note:** If your application architecture, hosting model, or exposure profile changes in the future, please re-evaluate this assessment.
         annotation: >
-          Concluding splash screen expressing gratitude to the respondent and detailing subsequent compliance verification, risk assessment, and remediation workflows.
-        implementation_groups: ["info", "baseline", "custom_app", "cots_app", "saas_app", "saas_uncertified", "internet_facing", "infra"]
+          Concluding splash screen expressing gratitude to the respondent and detailing subsequent compliance verification, design-phase control checklist provisioning, risk assessment, and remediation workflows.
+        implementation_groups: ["info", "new_app", "existing_app", "baseline", "custom_app", "cots_app", "saas_app", "saas_uncertified", "internet_facing", "infra"]
 
 # ============================================================================
 # AUDIT CONFIGURATION
@@ -5421,7 +5501,7 @@ test_metadata:
   expected_threats_count: 9
   expected_vulnerabilities_count: 19
   expected_reference_controls_count: 27
-  expected_requirement_nodes_count: 61
+  expected_requirement_nodes_count: 62
   matrix_dimensions:
     likelihood_levels: 4
     impact_levels: 4

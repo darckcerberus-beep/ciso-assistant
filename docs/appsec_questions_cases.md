@@ -1,11 +1,11 @@
-# Application Security Assessment (`YML/appsec.yml` v65) — Questions & Applicability Cases
+# Application Security Assessment (`YML/appsec.yml` v66) — Questions & Applicability Cases
 
-> **Purpose**: Complete catalog of all **115 questions** across **48 assessable requirement nodes** defined in [`YML/appsec.yml`](../YML/appsec.yml) (v65), including Design-Phase (`To be built`) lifecycle profiling and `c_planned` (*Designed / Planned for Go-Live*) choices.
+> **Purpose**: Complete catalog of all **118 questions** across **49 assessable requirement nodes** defined in [`YML/appsec.yml`](../YML/appsec.yml) (v66), including the `new_app` (`design_hosting`, no operational or delegation questions) vs. `existing_app` (`hosting`) lifecycle split.
 > **Related Guides**: [Policy & Applicability Matrix](appsec_policy_applicability_matrix.md) | [Conditional IG Graph](appsec_manual_conditional_ig_graph.md) | [Design-Phase Controls Guide](design_phase_controls_guide.md) | [Data Classification Policy](data_classification_policy_guide.md)
 
 ## Table of Contents
 - [1. Situations & Cases Definitions](#1-situations--cases-definitions)
-- [2. Quick Reference Matrix (All 115 Questions)](#2-quick-reference-matrix)
+- [2. Quick Reference Matrix (All 118 Questions)](#2-quick-reference-matrix)
 - [3. Detailed Questions by Chapter](#3-detailed-questions-by-chapter)
   - [Application Information & Governance](#info)
   - [Identity, Authentication & Access Control](#iam_chapter)
@@ -24,13 +24,13 @@
 
 | Case ID | Situation / Case Name | Scope Description | Active IGs |
 | :--- | :--- | :--- | :--- |
-| **Case 1** | *In-House Custom Software (Internal)* | Internally developed software deployed on internal/restricted network | `info`, `baseline`, `custom_app`, `infra` |
-| **Case 2** | *In-House Custom Software (Internet-Facing)* | Internally developed software exposed directly to the public Internet | `info`, `baseline`, `custom_app`, `infra`, `internet_facing` |
-| **Case 3** | *COTS Software (Self-Hosted, Internal)* | Commercial off-the-shelf software deployed internally on restricted network | `info`, `baseline`, `cots_app`, `infra` |
-| **Case 4** | *COTS Software (Self-Hosted, Internet-Facing)* | Commercial off-the-shelf software exposed directly to the public Internet | `info`, `baseline`, `cots_app`, `infra`, `internet_facing` |
-| **Case 5** | *SaaS (Certified Vendor)* | Third-party SaaS whose vendor holds ISO/IEC 27001 or SOC 2 Type II | `info`, `baseline`, `saas_app` |
-| **Case 6** | *SaaS (Uncertified Vendor)* | Third-party SaaS without ISO/IEC 27001 or SOC 2 Type II certification | `info`, `baseline`, `saas_app`, `saas_uncertified` |
-| **Case 7** | *Design-Phase / Greenfield (`To be built`)* | New application prior to Go-Live using `to_do` control checklists, `c_planned` choices, and `deprecated` risk tracking | Determined by delivery/exposure + `application_description:q3 == To be built` |
+| **Case 1** | *Existing — In-House Custom Software (Internal)* | Internally developed software deployed on internal/restricted network | `info`, `existing_app`, `baseline`, `custom_app`, `infra` |
+| **Case 2** | *Existing — In-House Custom Software (Internet-Facing)* | Internally developed software exposed directly to the public Internet | `info`, `existing_app`, `baseline`, `custom_app`, `infra`, `internet_facing` |
+| **Case 3** | *Existing — COTS Software (Self-Hosted, Internal)* | Commercial off-the-shelf software deployed internally on restricted network | `info`, `existing_app`, `baseline`, `cots_app`, `infra` |
+| **Case 4** | *Existing — COTS Software (Self-Hosted, Internet-Facing)* | Commercial off-the-shelf software exposed directly to the public Internet | `info`, `existing_app`, `baseline`, `cots_app`, `infra`, `internet_facing` |
+| **Case 5** | *Existing — SaaS (Certified Vendor)* | Third-party SaaS whose vendor holds ISO/IEC 27001 or SOC 2 Type II | `info`, `existing_app`, `baseline`, `saas_app` |
+| **Case 6** | *Existing — SaaS (Uncertified Vendor)* | Third-party SaaS without ISO/IEC 27001 or SOC 2 Type II certification | `info`, `existing_app`, `baseline`, `saas_app`, `saas_uncertified` |
+| **Case 7** | *New Application (`To be built`)* | Streamlined Chapter 1 profiling only (`design_hosting`: no operational or delegation questions); drives `to_do` control checklist via `--design-controls` | `info`, `new_app` |
 
 ---
 
@@ -53,106 +53,109 @@
 | 13 | Application Information & Governance | `data_classification` | `q2` | `unique_choice` | `info` | — | What would be the estimated business, legal, or operational impact if the application's data were exposed, breached, ... |
 | 14 | Application Information & Governance | `data_classification` | `q3` | `unique_choice` | `info` | — | What category of personal data is processed by the application under GDPR? |
 | 15 | Application Information & Governance | `data_classification` | `q4` | `unique_choice` | `info` | `data_classification:q3` in `c2, c3, c4` | What is the volume of data subjects (individuals) whose personal data is processed? |
-| 16 | Application Information & Governance | `hosting` | `q1` | `unique_choice` | `info` | — | What is the delivery and hosting model of the application? |
-| 17 | Application Information & Governance | `hosting` | `q2` | `unique_choice` | `info` | `hosting:q1` in `c1, c2` | What is the network exposure of the application? |
-| 18 | Application Information & Governance | `hosting` | `q4` | `unique_choice` | `info` | `hosting:q1` in `c1, c2, c3` | Can you answer the Application Security Baseline track (SSO federation, administrative MFA, and Role-Based Access Con... |
-| 19 | Application Information & Governance | `hosting` | `q4_delegate` | `text` | `info` | `hosting:q4` in `c2` | Application Security Baseline track: please specify who can answer (name, email address, or team): |
-| 20 | Application Information & Governance | `hosting` | `q5` | `unique_choice` | `info` | `hosting:q1` in `c1` | Can you answer the Custom Software Track (code-level session management, input validation, output encoding, debug sup... |
-| 21 | Application Information & Governance | `hosting` | `q5_delegate` | `text` | `info` | `hosting:q5` in `c2` | Custom Software Track: please specify who can answer (name, email address, or team): |
-| 22 | Application Information & Governance | `hosting` | `q6` | `unique_choice` | `info` | `hosting:q1` in `c2` | Can you answer the Bought Software Track (COTS deployment configuration hardening, vendor maintenance/support contrac... |
-| 23 | Application Information & Governance | `hosting` | `q6_delegate` | `text` | `info` | `hosting:q6` in `c2` | Bought Software Track (COTS): please specify who can answer (name, email address, or team): |
-| 24 | Application Information & Governance | `hosting` | `q7` | `unique_choice` | `info` | `hosting:q1` in `c1, c2` | Can you answer the Infrastructure & Hosting Security Track (secrets vault management, encryption at rest/transit, SIE... |
-| 25 | Application Information & Governance | `hosting` | `q7_delegate` | `text` | `info` | `hosting:q7` in `c2` | Infrastructure & Hosting Security Track: please specify who can answer (name, email address, or team): |
-| 26 | Application Information & Governance | `hosting` | `q8` | `unique_choice` | `info` | `hosting:q2` in `c2` | Can you answer the Internet-Facing Application Track (edge Web Application Firewall [WAF], anti-DDoS, API rate limiti... |
-| 27 | Application Information & Governance | `hosting` | `q8_delegate` | `text` | `info` | `hosting:q8` in `c2` | Internet-Facing Application Track: please specify who can answer (name, email address, or team): |
-| 28 | Application Information & Governance | `hosting` | `q9` | `unique_choice` | `info` | `hosting:q1` in `c3` | Can you answer the SaaS Application Track (Master SaaS Agreement, confidentiality & encryption clauses, tenant admin ... |
-| 29 | Application Information & Governance | `hosting` | `q9_delegate` | `text` | `info` | `hosting:q9` in `c2` | SaaS Application Track: please specify who can answer (name, email address, or team): |
-| 30 | Identity, Authentication & Access Control | `authentication_and_mfa` | `q1` | `unique_choice` | `baseline` | — | How do users authenticate to the application? |
-| 31 | Identity, Authentication & Access Control | `authentication_and_mfa` | `q2` | `unique_choice` | `baseline` | `authentication_and_mfa:q1` in `c2, c3` | If direct or hybrid authentication is used, are strong password policies and brute-force lockout protections implemen... |
-| 32 | Identity, Authentication & Access Control | `authentication_and_mfa` | `q3` | `unique_choice` | `baseline` | `authentication_and_mfa:q1` in `c2, c3` | If direct or hybrid authentication is used, is Multi-Factor Authentication (MFA) enforced for all administrative, pri... |
-| 33 | Identity, Authentication & Access Control | `access_control_and_rbac` | `q1` | `unique_choice` | `baseline` | — | Have you defined roles and permissions for the application? (Is access controlled via granular roles (RBAC/ABAC) enfo... |
-| 34 | Identity, Authentication & Access Control | `access_control_and_rbac` | `q2` | `unique_choice` | `baseline` | — | Is the application integrated with the enterprise Identity Governance and Administration (IGA) solution (such as Sail... |
-| 35 | Identity, Authentication & Access Control | `access_control_and_rbac` | `q3` | `unique_choice` | `baseline` | `access_control_and_rbac:q1` in `c1` | Are user entitlements and privileged permissions reviewed and recertified on a periodic basis via formal recertificat... |
-| 36 | Identity, Authentication & Access Control | `session_management` | `q1` | `unique_choice` | `custom_app` | — | Are session identifiers and API bearer tokens cryptographically secure, protected in transit/storage (e.g. HttpOnly, ... |
-| 37 | Application Vulnerability Defense & Code Hygiene | `owasp_top_10_defenses` | `q1` | `unique_choice` | `custom_app` | — | Are server-side input validation and parameterized queries/ORMs enforced to prevent injection flaws (SQLi, command in... |
-| 38 | Application Vulnerability Defense & Code Hygiene | `owasp_top_10_defenses` | `q2` | `unique_choice` | `custom_app` | — | Are context-aware output encoding, security headers (CSP), and generic production error handlers enforced to prevent ... |
-| 39 | Application Vulnerability Defense & Code Hygiene | `file_upload_security` | `q1` | `unique_choice` | `custom_app` | — | Can files be uploaded to the application? (e.g., user attachments, documents, images, media, or data imports) |
-| 40 | Application Vulnerability Defense & Code Hygiene | `file_upload_security` | `q2` | `unique_choice` | `custom_app` | `file_upload_security:q1` in `c2` | Are uploaded files validated via server-side magic byte inspection, assigned randomized filenames (UUIDs), and stripp... |
-| 41 | Application Vulnerability Defense & Code Hygiene | `file_upload_security` | `q3` | `unique_choice` | `custom_app` | `file_upload_security:q1` in `c2` | Are uploaded files scanned for malware and stored exclusively in dedicated, non-executable private object storage (e.... |
-| 42 | Cryptography & Secrets Management | `secrets_management` | `q1` | `unique_choice` | `infra` | — | Are application credentials, API keys, and cryptographic secrets stored exclusively in a dedicated secrets manager ra... |
-| 43 | Cryptography & Secrets Management | `data_in_transit` | `q1` | `unique_choice` | `infra` | — | Is data encrypted during transit across external and internal network boundaries? (Specify protocols, algorithms and ... |
-| 44 | Cryptography & Secrets Management | `data_at_rest` | `q1` | `unique_choice` | `infra` | — | Is data encrypted at rest? (Specify algorithms and key management: e.g., AES-256 / AES-GCM across databases, object s... |
-| 45 | Secure SDLC & DevSecOps Automation | `automated_security_testing` | `q1` | `unique_choice` | `custom_app` | — | Is automated Static Application Security Testing (SAST) integrated into the CI/CD pipeline with blocking quality gates? |
-| 46 | Secure SDLC & DevSecOps Automation | `automated_security_testing` | `q2` | `unique_choice` | `custom_app` | — | Is Dynamic Application Security Testing (DAST) or API security scanning performed automatically prior to release? |
-| 47 | Secure SDLC & DevSecOps Automation | `supply_chain_and_dependencies` | `q1` | `unique_choice` | `custom_app` | — | Is Software Composition Analysis (SCA) automated in the CI/CD pipeline to detect known vulnerabilities in open-source... |
-| 48 | Secure SDLC & DevSecOps Automation | `supply_chain_and_dependencies` | `q2` | `unique_choice` | `custom_app` | — | Is an accurate Software Bill of Materials (SBOM) maintained and audited for all released application artifacts? |
-| 49 | Secure SDLC & DevSecOps Automation | `code_review_and_ci_cd_integrity` | `q1` | `unique_choice` | `custom_app` | — | Are mandatory peer code reviews enforced prior to merging changes into deployment branches? |
-| 50 | Secure SDLC & DevSecOps Automation | `code_review_and_ci_cd_integrity` | `q2` | `unique_choice` | `custom_app` | — | Do repository branch protection rules block direct commits, force-pushes, and failing CI status checks on deployment ... |
-| 51 | Secure SDLC & DevSecOps Automation | `vendor_secure_development` | `q1` | `unique_choice` | `cots_app` | — | Does the third-party COTS software vendor adhere to recognized secure coding standards and software development secur... |
-| 52 | API Security & Edge Protections | `api_security_and_rate_limiting` | `q1` | `unique_choice` | `internet_facing` | — | Is inbound HTTP/HTTPS traffic routed through an edge reverse proxy with Edge WAF, anti-DDoS, and bot protection (e.g.... |
-| 53 | API Security & Edge Protections | `api_security_and_rate_limiting` | `q2` | `unique_choice` | `internet_facing` | — | Are API rate limiting, throttling, and payload size quotas enforced to prevent scraping and resource exhaustion? |
-| 54 | Data Protection & Lifecycle Governance | `data_exchange` | `q1` | `unique_choice` | `custom_app`, `cots_app` | — | Does the application exchange data externally? (e.g., B2B transfers, automated API integrations, webhooks, or network... |
-| 55 | Data Protection & Lifecycle Governance | `data_exchange` | `q2` | `unique_choice` | `custom_app`, `cots_app` | `data_exchange:q1` in `c2` | Is there a data exchange contract with the appropriate confidentiality clauses? (e.g., formal Data Processing Agreeme... |
-| 56 | Data Protection & Lifecycle Governance | `non_prod_data` | `q1` | `unique_choice` | `custom_app`, `cots_app` | — | Are real production data records, live customer databases, or personal data utilized in non-production environments? ... |
-| 57 | Data Protection & Lifecycle Governance | `non_prod_data` | `q2` | `unique_choice` | `custom_app`, `cots_app` | `non_prod_data:q1` in `c2` | How do you protect them? (Which sanitization or protection method is applied: cryptographic hashing, pseudonymisation... |
-| 58 | Data Protection & Lifecycle Governance | `non_prod_data` | `q3` | `unique_choice` | `custom_app`, `cots_app` | `non_prod_data:q1` in `c2` | Do you clean the prod data after use in non-prod? (e.g., securely purging, sanitizing, or deleting production data on... |
-| 59 | Data Protection & Lifecycle Governance | `data_destruction` | `q1` | `unique_choice` | `custom_app`, `cots_app` | — | Is there a data destruction process for this application? (e.g., documented data retention schedule and end-of-life p... |
-| 60 | Data Protection & Lifecycle Governance | `data_destruction` | `q2` | `unique_choice` | `custom_app`, `cots_app` | `data_destruction:q1` in `c1` | Is the process compliant with the policy (responsibilities, methods, reporting)? (e.g., defined stakeholder roles, ap... |
-| 61 | Security Logging & Monitoring | `security_event_logging` | `q1` | `unique_choice` | `infra` | — | Does the application log key security events (failed logins, privilege escalation, administrative changes, access to ... |
-| 62 | Security Logging & Monitoring | `security_event_logging` | `q2` | `unique_choice` | `infra` | — | Are sensitive data fields (passwords, payment cards, tokens, PII) systematically sanitized/masked from application, d... |
-| 63 | Security Logging & Monitoring | `centralized_monitoring_and_alerting` | `q1` | `unique_choice` | `infra` | — | Are application logs forwarded in near-real-time to a central SIEM/SOC platform with alerting rules for suspicious ac... |
-| 64 | Penetration Testing & Resilience | `penetration_testing_and_vulnerability_management` | `q1` | `unique_choice` | `internet_facing` | — | Is independent penetration testing conducted on the application and underlying infrastructure at least annually by qu... |
-| 65 | Penetration Testing & Resilience | `backup_and_disaster_recovery` | `q1` | `unique_choice` | `infra` | — | Are automated and encrypted backups maintained for application state and databases? |
-| 66 | Penetration Testing & Resilience | `backup_and_disaster_recovery` | `q2` | `unique_choice` | `infra` | `backup_and_disaster_recovery:q1` in `c1` | Are backup restoration and disaster recovery drills tested at least annually against documented RTO/RPO targets? |
-| 67 | Penetration Testing & Resilience | `os_patching` | `q1` | `unique_choice` | `infra` | — | Are operating system (OS) security patches, kernel updates, and host/container security updates applied automatically... |
-| 68 | Penetration Testing & Resilience | `os_patching` | `q2` | `unique_choice` | `infra` | `os_patching:q1` in `c2` | If OS patching is not automatic, is there a formal patching schedule compliant with requirements? (e.g. documented re... |
-| 69 | Penetration Testing & Resilience | `os_patching` | `q3` | `unique_choice` | `infra` | — | Does the application and infrastructure architecture allow no-downtime patching from a business perspective? (e.g., h... |
-| 70 | Penetration Testing & Resilience | `cots_deployment_hardening` | `q1` | `unique_choice` | `cots_app` | — | Are default vendor credentials changed, sample modules removed, and configuration hardened against vendor or CIS benc... |
-| 71 | Penetration Testing & Resilience | `cots_deployment_hardening` | `q2` | `unique_choice` | `cots_app` | — | Does the COTS software actively receive security patches and vulnerability updates from the vendor (under an active m... |
-| 72 | Penetration Testing & Resilience | `cots_deployment_hardening` | `q3` | `unique_choice` | `cots_app` | `cots_deployment_hardening:q2` in `c1` | Are published vendor security patches, hotfixes, and critical vulnerability updates deployed within formal SLAs (Crit... |
-| 73 | Penetration Testing & Resilience | `software_patchability_and_obsolescence` | `q1` | `unique_choice` | `custom_app`, `cots_app` | — | Are all core software components of the application (frameworks, programming language runtimes, libraries, databases,... |
-| 74 | Penetration Testing & Resilience | `software_patchability_and_obsolescence` | `q2` | `unique_choice` | `custom_app`, `cots_app` | — | Is the software technically patchable and upgradable without prohibitive refactoring or breaking changes? (e.g., repe... |
-| 75 | Penetration Testing & Resilience | `software_patchability_and_obsolescence` | `q3` | `unique_choice` | `custom_app`, `cots_app` | — | Does the product and engineering team have dedicated capacity, budget, and backlog prioritization allocated to apply ... |
-| 76 | Penetration Testing & Resilience | `software_patchability_and_obsolescence` | `q4` | `unique_choice` | `custom_app`, `cots_app` | — | Is software obsolescence tracked against vendor or community End-of-Life (EOL) dates with a funded upgrade, migration... |
-| 77 | SaaS Requirements & Vendor Security Exhibit | `saas_contract_compliance` | `q1` | `unique_choice` | `saas_app` | — | Is there a signed SaaS contract and binding Security Schedule? (e.g., legally executed Master Services Agreement / MS... |
-| 78 | SaaS Requirements & Vendor Security Exhibit | `saas_contract_compliance` | `q2` | `unique_choice` | `saas_app` | — | Is the SaaS vendor ISO/IEC 27001 or SOC 2 Type II certified? |
-| 79 | SaaS Requirements & Vendor Security Exhibit | `saas_contract_compliance` | `q3` | `unique_choice` | `saas_app` | `saas_contract_compliance:q2` in `c2` | Can you answer the Uncertified SaaS Vendor Track (detailed vendor security assessment: ISMS, awareness, workstation/m... |
-| 80 | SaaS Requirements & Vendor Security Exhibit | `saas_contract_compliance` | `q3_delegate` | `text` | `saas_app` | `saas_contract_compliance:q3` in `c2` | Uncertified SaaS Vendor Track: please specify who can answer (name, email address, or team): |
-| 81 | SaaS Requirements & Vendor Security Exhibit | `saas_governance_and_policy` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require the provider to maintain an Information Security Policy based on a recognized framework (su... |
-| 82 | SaaS Requirements & Vendor Security Exhibit | `saas_governance_and_policy` | `q2` | `unique_choice` | `saas_uncertified` | — | Does the contract require the provider to maintain an active Information Security Management System (ISMS) and perfor... |
-| 83 | SaaS Requirements & Vendor Security Exhibit | `saas_confidentiality_and_data_protection` | `q1` | `unique_choice` | `saas_app` | — | Does the contract require vendor personnel to sign confidentiality agreements (NDAs) and restrict access to customer ... |
-| 84 | SaaS Requirements & Vendor Security Exhibit | `saas_confidentiality_and_data_protection` | `q2` | `unique_choice` | `saas_app` | — | Does the contract mandate data encryption for all customer data, both in transit (TLS 1.2+ / HTTPS) and at rest (e.g.... |
-| 85 | SaaS Requirements & Vendor Security Exhibit | `saas_security_awareness` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require vendor personnel to be trained and sensitized to cybersecurity risks, data breaches, and no... |
-| 86 | SaaS Requirements & Vendor Security Exhibit | `saas_security_awareness` | `q2` | `unique_choice` | `saas_uncertified` | — | Does the contract require formal security incident reporting procedures to be disseminated and maintained accessible ... |
-| 87 | SaaS Requirements & Vendor Security Exhibit | `saas_iam` | `q1` | `unique_choice` | `saas_app` | — | Even when enterprise SSO is enabled, do local root, tenant-admin, and break-glass accounts on the SaaS management con... |
-| 88 | SaaS Requirements & Vendor Security Exhibit | `saas_entitlements_and_privileges` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require the provider to apply least privilege and Role-Based Access Control (RBAC), restricting adm... |
-| 89 | SaaS Requirements & Vendor Security Exhibit | `saas_entitlements_and_privileges` | `q2` | `unique_choice` | `saas_uncertified` | — | Does the contract require the provider to conduct periodic access reviews and recertifications of its internal person... |
-| 90 | SaaS Requirements & Vendor Security Exhibit | `saas_logging_and_incidents` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require the SaaS solution to record tamper-resistant logs of logins, logouts, access, and administr... |
-| 91 | SaaS Requirements & Vendor Security Exhibit | `saas_workstation_security` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require provider workstations to be protected by session auto-lock after inactivity, active local f... |
-| 92 | SaaS Requirements & Vendor Security Exhibit | `saas_workstation_security` | `q2` | `unique_choice` | `saas_uncertified` | — | Does the contract require all workstations and removable media to be fully encrypted, governed by patch management an... |
-| 93 | SaaS Requirements & Vendor Security Exhibit | `saas_mobile_security` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require mobile devices accessing the service to be governed by a formal MDM policy with mandatory d... |
-| 94 | SaaS Requirements & Vendor Security Exhibit | `saas_network_security` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require the provider to enforce a formal network security policy with strict ingress/egress filteri... |
-| 95 | SaaS Requirements & Vendor Security Exhibit | `saas_environment_isolation` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require the SaaS architecture to enforce robust logical or physical client environment isolation, t... |
-| 96 | SaaS Requirements & Vendor Security Exhibit | `saas_secure_development` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require source code to be stored in secure repositories with mandatory peer reviews and strict segr... |
-| 97 | SaaS Requirements & Vendor Security Exhibit | `saas_secure_development` | `q2` | `unique_choice` | `saas_uncertified` | — | Does the contract mandate that the provider adheres to formal secure SDLC standards (e.g., OWASP SAMM, ISO/IEC 27034)... |
-| 98 | SaaS Requirements & Vendor Security Exhibit | `saas_web_app_security` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require exposed network ports and web services to be restricted to the strict minimum, with adminis... |
-| 99 | SaaS Requirements & Vendor Security Exhibit | `saas_vulnerability_remediation_sla` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the SaaS contract commit the provider to formal vulnerability remediation SLAs (e.g. Critical within 7 days, Hig... |
-| 100 | SaaS Requirements & Vendor Security Exhibit | `saas_data_hosting_and_residency` | `q1` | `unique_choice` | `saas_app` | — | Does the contract mandate that all customer data (including primary databases, processing pipelines, and backups) be ... |
-| 101 | SaaS Requirements & Vendor Security Exhibit | `saas_data_hosting_and_residency` | `q2` | `unique_choice` | `saas_app` | — | Is a formal Data Processing Agreement (DPA) executed with the vendor that incorporates all mandatory GDPR Article 28 ... |
-| 102 | SaaS Requirements & Vendor Security Exhibit | `saas_data_hosting_and_residency` | `q3` | `unique_choice` | `saas_app` | — | Does the contract mandate prior written authorization or advance notice before engaging or replacing sub-processors, ... |
-| 103 | SaaS Requirements & Vendor Security Exhibit | `saas_data_hosting_and_residency` | `q4` | `unique_choice` | `saas_app` | — | Does the contract or DPA establish a binding obligation for the vendor to notify the customer without undue delay (wi... |
-| 104 | SaaS Requirements & Vendor Security Exhibit | `saas_data_hosting_and_residency` | `q5` | `unique_choice` | `saas_app` | — | Does the vendor provide technical mechanisms or contractual commitments to assist the customer in fulfilling Data Sub... |
-| 105 | SaaS Requirements & Vendor Security Exhibit | `saas_physical_security` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require provider facilities and datacenters to be secured with badge access controls, sensitive zon... |
-| 106 | SaaS Requirements & Vendor Security Exhibit | `saas_backup_and_business_continuity` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require automated backups to be encrypted, immutable, and verified through regular documented resto... |
-| 107 | SaaS Requirements & Vendor Security Exhibit | `saas_backup_and_business_continuity` | `q2` | `unique_choice` | `saas_uncertified` | — | Does the contract require the provider to maintain documented BCP/DRP plans tested at least annually, with contractua... |
-| 108 | SaaS Requirements & Vendor Security Exhibit | `saas_subcontractor_management` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require the vendor to perform formal security due diligence on subcontractors, enforce back-to-back... |
-| 109 | SaaS Requirements & Vendor Security Exhibit | `saas_subcontractor_management` | `q2` | `unique_choice` | `saas_uncertified` | — | Does the contract explicitly prohibit the provider and its sub-processors from using customer data to train or fine-t... |
-| 110 | SaaS Requirements & Vendor Security Exhibit | `saas_audit_and_compliance` | `q1` | `unique_choice` | `saas_app` | — | Does the contract legally grant the client (or an authorized independent third party) the right to audit the provider... |
-| 111 | SaaS Requirements & Vendor Security Exhibit | `saas_audit_and_compliance` | `q2` | `unique_choice` | `saas_app` | — | How is independent penetration testing governed and performed on the SaaS platform? |
-| 112 | SaaS Requirements & Vendor Security Exhibit | `saas_pci_dss` | `q1` | `unique_choice` | `saas_app` | — | Is the application or service in scope for PCI DSS? (e.g., processes, stores, or transmits cardholder data, connects ... |
-| 113 | SaaS Requirements & Vendor Security Exhibit | `saas_pci_dss` | `q2` | `unique_choice` | `saas_app` | `saas_pci_dss:q1` in `c2` | If in scope for PCI DSS, is the SaaS vendor PCI DSS certified (with a valid annual Attestation of Compliance / AOC co... |
-| 114 | SaaS Requirements & Vendor Security Exhibit | `saas_pci_dss` | `q3` | `unique_choice` | `saas_app` | `saas_pci_dss:q1` in `c2` | If in scope for PCI DSS, does the contract require the provider to maintain active PCI DSS certification, provide an ... |
-| 115 | SaaS Requirements & Vendor Security Exhibit | `saas_non_conformity_remediation` | `q1` | `unique_choice` | `saas_app` | — | Does the contract mandate formal remediation plans and compensatory measures for identified security gaps, with expli... |
+| 16 | Application Information & Governance | `design_hosting` | `q1` | `unique_choice` | `new_app` | — | What is the planned delivery and hosting model of the application? |
+| 17 | Application Information & Governance | `design_hosting` | `q2` | `unique_choice` | `new_app` | `design_hosting:q1` in `c1, c2` | What is the planned network exposure of the application? |
+| 18 | Application Information & Governance | `design_hosting` | `q3` | `unique_choice` | `new_app` | `design_hosting:q1` in `c3` | Is the planned SaaS vendor ISO/IEC 27001 or SOC 2 Type II certified? |
+| 19 | Application Information & Governance | `hosting` | `q1` | `unique_choice` | `existing_app` | — | What is the delivery and hosting model of the application? |
+| 20 | Application Information & Governance | `hosting` | `q2` | `unique_choice` | `existing_app` | `hosting:q1` in `c1, c2` | What is the network exposure of the application? |
+| 21 | Application Information & Governance | `hosting` | `q4` | `unique_choice` | `existing_app` | `hosting:q1` in `c1, c2, c3` | Can you answer the Application Security Baseline track (SSO federation, administrative MFA, and Role-Based Access Con... |
+| 22 | Application Information & Governance | `hosting` | `q4_delegate` | `text` | `existing_app` | `hosting:q4` in `c2` | Application Security Baseline track: please specify who can answer (name, email address, or team): |
+| 23 | Application Information & Governance | `hosting` | `q5` | `unique_choice` | `existing_app` | `hosting:q1` in `c1` | Can you answer the Custom Software Track (code-level session management, input validation, output encoding, debug sup... |
+| 24 | Application Information & Governance | `hosting` | `q5_delegate` | `text` | `existing_app` | `hosting:q5` in `c2` | Custom Software Track: please specify who can answer (name, email address, or team): |
+| 25 | Application Information & Governance | `hosting` | `q6` | `unique_choice` | `existing_app` | `hosting:q1` in `c2` | Can you answer the Bought Software Track (COTS deployment configuration hardening, vendor maintenance/support contrac... |
+| 26 | Application Information & Governance | `hosting` | `q6_delegate` | `text` | `existing_app` | `hosting:q6` in `c2` | Bought Software Track (COTS): please specify who can answer (name, email address, or team): |
+| 27 | Application Information & Governance | `hosting` | `q7` | `unique_choice` | `existing_app` | `hosting:q1` in `c1, c2` | Can you answer the Infrastructure & Hosting Security Track (secrets vault management, encryption at rest/transit, SIE... |
+| 28 | Application Information & Governance | `hosting` | `q7_delegate` | `text` | `existing_app` | `hosting:q7` in `c2` | Infrastructure & Hosting Security Track: please specify who can answer (name, email address, or team): |
+| 29 | Application Information & Governance | `hosting` | `q8` | `unique_choice` | `existing_app` | `hosting:q2` in `c2` | Can you answer the Internet-Facing Application Track (edge Web Application Firewall [WAF], anti-DDoS, API rate limiti... |
+| 30 | Application Information & Governance | `hosting` | `q8_delegate` | `text` | `existing_app` | `hosting:q8` in `c2` | Internet-Facing Application Track: please specify who can answer (name, email address, or team): |
+| 31 | Application Information & Governance | `hosting` | `q9` | `unique_choice` | `existing_app` | `hosting:q1` in `c3` | Can you answer the SaaS Application Track (Master SaaS Agreement, confidentiality & encryption clauses, tenant admin ... |
+| 32 | Application Information & Governance | `hosting` | `q9_delegate` | `text` | `existing_app` | `hosting:q9` in `c2` | SaaS Application Track: please specify who can answer (name, email address, or team): |
+| 33 | Identity, Authentication & Access Control | `authentication_and_mfa` | `q1` | `unique_choice` | `baseline` | — | How do users authenticate to the application? |
+| 34 | Identity, Authentication & Access Control | `authentication_and_mfa` | `q2` | `unique_choice` | `baseline` | `authentication_and_mfa:q1` in `c2, c3` | If direct or hybrid authentication is used, are strong password policies and brute-force lockout protections implemen... |
+| 35 | Identity, Authentication & Access Control | `authentication_and_mfa` | `q3` | `unique_choice` | `baseline` | `authentication_and_mfa:q1` in `c2, c3` | If direct or hybrid authentication is used, is Multi-Factor Authentication (MFA) enforced for all administrative, pri... |
+| 36 | Identity, Authentication & Access Control | `access_control_and_rbac` | `q1` | `unique_choice` | `baseline` | — | Have you defined roles and permissions for the application? (Is access controlled via granular roles (RBAC/ABAC) enfo... |
+| 37 | Identity, Authentication & Access Control | `access_control_and_rbac` | `q2` | `unique_choice` | `baseline` | — | Is the application integrated with the enterprise Identity Governance and Administration (IGA) solution (such as Sail... |
+| 38 | Identity, Authentication & Access Control | `access_control_and_rbac` | `q3` | `unique_choice` | `baseline` | `access_control_and_rbac:q1` in `c1` | Are user entitlements and privileged permissions reviewed and recertified on a periodic basis via formal recertificat... |
+| 39 | Identity, Authentication & Access Control | `session_management` | `q1` | `unique_choice` | `custom_app` | — | Are session identifiers and API bearer tokens cryptographically secure, protected in transit/storage (e.g. HttpOnly, ... |
+| 40 | Application Vulnerability Defense & Code Hygiene | `owasp_top_10_defenses` | `q1` | `unique_choice` | `custom_app` | — | Are server-side input validation and parameterized queries/ORMs enforced to prevent injection flaws (SQLi, command in... |
+| 41 | Application Vulnerability Defense & Code Hygiene | `owasp_top_10_defenses` | `q2` | `unique_choice` | `custom_app` | — | Are context-aware output encoding, security headers (CSP), and generic production error handlers enforced to prevent ... |
+| 42 | Application Vulnerability Defense & Code Hygiene | `file_upload_security` | `q1` | `unique_choice` | `custom_app` | — | Can files be uploaded to the application? (e.g., user attachments, documents, images, media, or data imports) |
+| 43 | Application Vulnerability Defense & Code Hygiene | `file_upload_security` | `q2` | `unique_choice` | `custom_app` | `file_upload_security:q1` in `c2` | Are uploaded files validated via server-side magic byte inspection, assigned randomized filenames (UUIDs), and stripp... |
+| 44 | Application Vulnerability Defense & Code Hygiene | `file_upload_security` | `q3` | `unique_choice` | `custom_app` | `file_upload_security:q1` in `c2` | Are uploaded files scanned for malware and stored exclusively in dedicated, non-executable private object storage (e.... |
+| 45 | Cryptography & Secrets Management | `secrets_management` | `q1` | `unique_choice` | `infra` | — | Are application credentials, API keys, and cryptographic secrets stored exclusively in a dedicated secrets manager ra... |
+| 46 | Cryptography & Secrets Management | `data_in_transit` | `q1` | `unique_choice` | `infra` | — | Is data encrypted during transit across external and internal network boundaries? (Specify protocols, algorithms and ... |
+| 47 | Cryptography & Secrets Management | `data_at_rest` | `q1` | `unique_choice` | `infra` | — | Is data encrypted at rest? (Specify algorithms and key management: e.g., AES-256 / AES-GCM across databases, object s... |
+| 48 | Secure SDLC & DevSecOps Automation | `automated_security_testing` | `q1` | `unique_choice` | `custom_app` | — | Is automated Static Application Security Testing (SAST) integrated into the CI/CD pipeline with blocking quality gates? |
+| 49 | Secure SDLC & DevSecOps Automation | `automated_security_testing` | `q2` | `unique_choice` | `custom_app` | — | Is Dynamic Application Security Testing (DAST) or API security scanning performed automatically prior to release? |
+| 50 | Secure SDLC & DevSecOps Automation | `supply_chain_and_dependencies` | `q1` | `unique_choice` | `custom_app` | — | Is Software Composition Analysis (SCA) automated in the CI/CD pipeline to detect known vulnerabilities in open-source... |
+| 51 | Secure SDLC & DevSecOps Automation | `supply_chain_and_dependencies` | `q2` | `unique_choice` | `custom_app` | — | Is an accurate Software Bill of Materials (SBOM) maintained and audited for all released application artifacts? |
+| 52 | Secure SDLC & DevSecOps Automation | `code_review_and_ci_cd_integrity` | `q1` | `unique_choice` | `custom_app` | — | Are mandatory peer code reviews enforced prior to merging changes into deployment branches? |
+| 53 | Secure SDLC & DevSecOps Automation | `code_review_and_ci_cd_integrity` | `q2` | `unique_choice` | `custom_app` | — | Do repository branch protection rules block direct commits, force-pushes, and failing CI status checks on deployment ... |
+| 54 | Secure SDLC & DevSecOps Automation | `vendor_secure_development` | `q1` | `unique_choice` | `cots_app` | — | Does the third-party COTS software vendor adhere to recognized secure coding standards and software development secur... |
+| 55 | API Security & Edge Protections | `api_security_and_rate_limiting` | `q1` | `unique_choice` | `internet_facing` | — | Is inbound HTTP/HTTPS traffic routed through an edge reverse proxy with Edge WAF, anti-DDoS, and bot protection (e.g.... |
+| 56 | API Security & Edge Protections | `api_security_and_rate_limiting` | `q2` | `unique_choice` | `internet_facing` | — | Are API rate limiting, throttling, and payload size quotas enforced to prevent scraping and resource exhaustion? |
+| 57 | Data Protection & Lifecycle Governance | `data_exchange` | `q1` | `unique_choice` | `custom_app`, `cots_app` | — | Does the application exchange data externally? (e.g., B2B transfers, automated API integrations, webhooks, or network... |
+| 58 | Data Protection & Lifecycle Governance | `data_exchange` | `q2` | `unique_choice` | `custom_app`, `cots_app` | `data_exchange:q1` in `c2` | Is there a data exchange contract with the appropriate confidentiality clauses? (e.g., formal Data Processing Agreeme... |
+| 59 | Data Protection & Lifecycle Governance | `non_prod_data` | `q1` | `unique_choice` | `custom_app`, `cots_app` | — | Are real production data records, live customer databases, or personal data utilized in non-production environments? ... |
+| 60 | Data Protection & Lifecycle Governance | `non_prod_data` | `q2` | `unique_choice` | `custom_app`, `cots_app` | `non_prod_data:q1` in `c2` | How do you protect them? (Which sanitization or protection method is applied: cryptographic hashing, pseudonymisation... |
+| 61 | Data Protection & Lifecycle Governance | `non_prod_data` | `q3` | `unique_choice` | `custom_app`, `cots_app` | `non_prod_data:q1` in `c2` | Do you clean the prod data after use in non-prod? (e.g., securely purging, sanitizing, or deleting production data on... |
+| 62 | Data Protection & Lifecycle Governance | `data_destruction` | `q1` | `unique_choice` | `custom_app`, `cots_app` | — | Is there a data destruction process for this application? (e.g., documented data retention schedule and end-of-life p... |
+| 63 | Data Protection & Lifecycle Governance | `data_destruction` | `q2` | `unique_choice` | `custom_app`, `cots_app` | `data_destruction:q1` in `c1` | Is the process compliant with the policy (responsibilities, methods, reporting)? (e.g., defined stakeholder roles, ap... |
+| 64 | Security Logging & Monitoring | `security_event_logging` | `q1` | `unique_choice` | `infra` | — | Does the application log key security events (failed logins, privilege escalation, administrative changes, access to ... |
+| 65 | Security Logging & Monitoring | `security_event_logging` | `q2` | `unique_choice` | `infra` | — | Are sensitive data fields (passwords, payment cards, tokens, PII) systematically sanitized/masked from application, d... |
+| 66 | Security Logging & Monitoring | `centralized_monitoring_and_alerting` | `q1` | `unique_choice` | `infra` | — | Are application logs forwarded in near-real-time to a central SIEM/SOC platform with alerting rules for suspicious ac... |
+| 67 | Penetration Testing & Resilience | `penetration_testing_and_vulnerability_management` | `q1` | `unique_choice` | `internet_facing` | — | Is independent penetration testing conducted on the application and underlying infrastructure at least annually by qu... |
+| 68 | Penetration Testing & Resilience | `backup_and_disaster_recovery` | `q1` | `unique_choice` | `infra` | — | Are automated and encrypted backups maintained for application state and databases? |
+| 69 | Penetration Testing & Resilience | `backup_and_disaster_recovery` | `q2` | `unique_choice` | `infra` | `backup_and_disaster_recovery:q1` in `c1` | Are backup restoration and disaster recovery drills tested at least annually against documented RTO/RPO targets? |
+| 70 | Penetration Testing & Resilience | `os_patching` | `q1` | `unique_choice` | `infra` | — | Are operating system (OS) security patches, kernel updates, and host/container security updates applied automatically... |
+| 71 | Penetration Testing & Resilience | `os_patching` | `q2` | `unique_choice` | `infra` | `os_patching:q1` in `c2` | If OS patching is not automatic, is there a formal patching schedule compliant with requirements? (e.g. documented re... |
+| 72 | Penetration Testing & Resilience | `os_patching` | `q3` | `unique_choice` | `infra` | — | Does the application and infrastructure architecture allow no-downtime patching from a business perspective? (e.g., h... |
+| 73 | Penetration Testing & Resilience | `cots_deployment_hardening` | `q1` | `unique_choice` | `cots_app` | — | Are default vendor credentials changed, sample modules removed, and configuration hardened against vendor or CIS benc... |
+| 74 | Penetration Testing & Resilience | `cots_deployment_hardening` | `q2` | `unique_choice` | `cots_app` | — | Does the COTS software actively receive security patches and vulnerability updates from the vendor (under an active m... |
+| 75 | Penetration Testing & Resilience | `cots_deployment_hardening` | `q3` | `unique_choice` | `cots_app` | `cots_deployment_hardening:q2` in `c1` | Are published vendor security patches, hotfixes, and critical vulnerability updates deployed within formal SLAs (Crit... |
+| 76 | Penetration Testing & Resilience | `software_patchability_and_obsolescence` | `q1` | `unique_choice` | `custom_app`, `cots_app` | — | Are all core software components of the application (frameworks, programming language runtimes, libraries, databases,... |
+| 77 | Penetration Testing & Resilience | `software_patchability_and_obsolescence` | `q2` | `unique_choice` | `custom_app`, `cots_app` | — | Is the software technically patchable and upgradable without prohibitive refactoring or breaking changes? (e.g., repe... |
+| 78 | Penetration Testing & Resilience | `software_patchability_and_obsolescence` | `q3` | `unique_choice` | `custom_app`, `cots_app` | — | Does the product and engineering team have dedicated capacity, budget, and backlog prioritization allocated to apply ... |
+| 79 | Penetration Testing & Resilience | `software_patchability_and_obsolescence` | `q4` | `unique_choice` | `custom_app`, `cots_app` | — | Is software obsolescence tracked against vendor or community End-of-Life (EOL) dates with a funded upgrade, migration... |
+| 80 | SaaS Requirements & Vendor Security Exhibit | `saas_contract_compliance` | `q1` | `unique_choice` | `saas_app` | — | Is there a signed SaaS contract and binding Security Schedule? (e.g., legally executed Master Services Agreement / MS... |
+| 81 | SaaS Requirements & Vendor Security Exhibit | `saas_contract_compliance` | `q2` | `unique_choice` | `saas_app` | — | Is the SaaS vendor ISO/IEC 27001 or SOC 2 Type II certified? |
+| 82 | SaaS Requirements & Vendor Security Exhibit | `saas_contract_compliance` | `q3` | `unique_choice` | `saas_app` | `saas_contract_compliance:q2` in `c2` | Can you answer the Uncertified SaaS Vendor Track (detailed vendor security assessment: ISMS, awareness, workstation/m... |
+| 83 | SaaS Requirements & Vendor Security Exhibit | `saas_contract_compliance` | `q3_delegate` | `text` | `saas_app` | `saas_contract_compliance:q3` in `c2` | Uncertified SaaS Vendor Track: please specify who can answer (name, email address, or team): |
+| 84 | SaaS Requirements & Vendor Security Exhibit | `saas_governance_and_policy` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require the provider to maintain an Information Security Policy based on a recognized framework (su... |
+| 85 | SaaS Requirements & Vendor Security Exhibit | `saas_governance_and_policy` | `q2` | `unique_choice` | `saas_uncertified` | — | Does the contract require the provider to maintain an active Information Security Management System (ISMS) and perfor... |
+| 86 | SaaS Requirements & Vendor Security Exhibit | `saas_confidentiality_and_data_protection` | `q1` | `unique_choice` | `saas_app` | — | Does the contract require vendor personnel to sign confidentiality agreements (NDAs) and restrict access to customer ... |
+| 87 | SaaS Requirements & Vendor Security Exhibit | `saas_confidentiality_and_data_protection` | `q2` | `unique_choice` | `saas_app` | — | Does the contract mandate data encryption for all customer data, both in transit (TLS 1.2+ / HTTPS) and at rest (e.g.... |
+| 88 | SaaS Requirements & Vendor Security Exhibit | `saas_security_awareness` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require vendor personnel to be trained and sensitized to cybersecurity risks, data breaches, and no... |
+| 89 | SaaS Requirements & Vendor Security Exhibit | `saas_security_awareness` | `q2` | `unique_choice` | `saas_uncertified` | — | Does the contract require formal security incident reporting procedures to be disseminated and maintained accessible ... |
+| 90 | SaaS Requirements & Vendor Security Exhibit | `saas_iam` | `q1` | `unique_choice` | `saas_app` | — | Even when enterprise SSO is enabled, do local root, tenant-admin, and break-glass accounts on the SaaS management con... |
+| 91 | SaaS Requirements & Vendor Security Exhibit | `saas_entitlements_and_privileges` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require the provider to apply least privilege and Role-Based Access Control (RBAC), restricting adm... |
+| 92 | SaaS Requirements & Vendor Security Exhibit | `saas_entitlements_and_privileges` | `q2` | `unique_choice` | `saas_uncertified` | — | Does the contract require the provider to conduct periodic access reviews and recertifications of its internal person... |
+| 93 | SaaS Requirements & Vendor Security Exhibit | `saas_logging_and_incidents` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require the SaaS solution to record tamper-resistant logs of logins, logouts, access, and administr... |
+| 94 | SaaS Requirements & Vendor Security Exhibit | `saas_workstation_security` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require provider workstations to be protected by session auto-lock after inactivity, active local f... |
+| 95 | SaaS Requirements & Vendor Security Exhibit | `saas_workstation_security` | `q2` | `unique_choice` | `saas_uncertified` | — | Does the contract require all workstations and removable media to be fully encrypted, governed by patch management an... |
+| 96 | SaaS Requirements & Vendor Security Exhibit | `saas_mobile_security` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require mobile devices accessing the service to be governed by a formal MDM policy with mandatory d... |
+| 97 | SaaS Requirements & Vendor Security Exhibit | `saas_network_security` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require the provider to enforce a formal network security policy with strict ingress/egress filteri... |
+| 98 | SaaS Requirements & Vendor Security Exhibit | `saas_environment_isolation` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require the SaaS architecture to enforce robust logical or physical client environment isolation, t... |
+| 99 | SaaS Requirements & Vendor Security Exhibit | `saas_secure_development` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require source code to be stored in secure repositories with mandatory peer reviews and strict segr... |
+| 100 | SaaS Requirements & Vendor Security Exhibit | `saas_secure_development` | `q2` | `unique_choice` | `saas_uncertified` | — | Does the contract mandate that the provider adheres to formal secure SDLC standards (e.g., OWASP SAMM, ISO/IEC 27034)... |
+| 101 | SaaS Requirements & Vendor Security Exhibit | `saas_web_app_security` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require exposed network ports and web services to be restricted to the strict minimum, with adminis... |
+| 102 | SaaS Requirements & Vendor Security Exhibit | `saas_vulnerability_remediation_sla` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the SaaS contract commit the provider to formal vulnerability remediation SLAs (e.g. Critical within 7 days, Hig... |
+| 103 | SaaS Requirements & Vendor Security Exhibit | `saas_data_hosting_and_residency` | `q1` | `unique_choice` | `saas_app` | — | Does the contract mandate that all customer data (including primary databases, processing pipelines, and backups) be ... |
+| 104 | SaaS Requirements & Vendor Security Exhibit | `saas_data_hosting_and_residency` | `q2` | `unique_choice` | `saas_app` | — | Is a formal Data Processing Agreement (DPA) executed with the vendor that incorporates all mandatory GDPR Article 28 ... |
+| 105 | SaaS Requirements & Vendor Security Exhibit | `saas_data_hosting_and_residency` | `q3` | `unique_choice` | `saas_app` | — | Does the contract mandate prior written authorization or advance notice before engaging or replacing sub-processors, ... |
+| 106 | SaaS Requirements & Vendor Security Exhibit | `saas_data_hosting_and_residency` | `q4` | `unique_choice` | `saas_app` | — | Does the contract or DPA establish a binding obligation for the vendor to notify the customer without undue delay (wi... |
+| 107 | SaaS Requirements & Vendor Security Exhibit | `saas_data_hosting_and_residency` | `q5` | `unique_choice` | `saas_app` | — | Does the vendor provide technical mechanisms or contractual commitments to assist the customer in fulfilling Data Sub... |
+| 108 | SaaS Requirements & Vendor Security Exhibit | `saas_physical_security` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require provider facilities and datacenters to be secured with badge access controls, sensitive zon... |
+| 109 | SaaS Requirements & Vendor Security Exhibit | `saas_backup_and_business_continuity` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require automated backups to be encrypted, immutable, and verified through regular documented resto... |
+| 110 | SaaS Requirements & Vendor Security Exhibit | `saas_backup_and_business_continuity` | `q2` | `unique_choice` | `saas_uncertified` | — | Does the contract require the provider to maintain documented BCP/DRP plans tested at least annually, with contractua... |
+| 111 | SaaS Requirements & Vendor Security Exhibit | `saas_subcontractor_management` | `q1` | `unique_choice` | `saas_uncertified` | — | Does the contract require the vendor to perform formal security due diligence on subcontractors, enforce back-to-back... |
+| 112 | SaaS Requirements & Vendor Security Exhibit | `saas_subcontractor_management` | `q2` | `unique_choice` | `saas_uncertified` | — | Does the contract explicitly prohibit the provider and its sub-processors from using customer data to train or fine-t... |
+| 113 | SaaS Requirements & Vendor Security Exhibit | `saas_audit_and_compliance` | `q1` | `unique_choice` | `saas_app` | — | Does the contract legally grant the client (or an authorized independent third party) the right to audit the provider... |
+| 114 | SaaS Requirements & Vendor Security Exhibit | `saas_audit_and_compliance` | `q2` | `unique_choice` | `saas_app` | — | How is independent penetration testing governed and performed on the SaaS platform? |
+| 115 | SaaS Requirements & Vendor Security Exhibit | `saas_pci_dss` | `q1` | `unique_choice` | `saas_app` | — | Is the application or service in scope for PCI DSS? (e.g., processes, stores, or transmits cardholder data, connects ... |
+| 116 | SaaS Requirements & Vendor Security Exhibit | `saas_pci_dss` | `q2` | `unique_choice` | `saas_app` | `saas_pci_dss:q1` in `c2` | If in scope for PCI DSS, is the SaaS vendor PCI DSS certified (with a valid annual Attestation of Compliance / AOC co... |
+| 117 | SaaS Requirements & Vendor Security Exhibit | `saas_pci_dss` | `q3` | `unique_choice` | `saas_app` | `saas_pci_dss:q1` in `c2` | If in scope for PCI DSS, does the contract require the provider to maintain active PCI DSS certification, provide an ... |
+| 118 | SaaS Requirements & Vendor Security Exhibit | `saas_non_conformity_remediation` | `q1` | `unique_choice` | `saas_app` | — | Does the contract mandate formal remediation plans and compensatory measures for identified security gaps, with expli... |
 
 ---
 
@@ -173,8 +176,8 @@
 - **Question**: What is the current lifecycle stage of the application?
 - **Type**: `unique_choice`
 - **Choices**:
-  - `c1`: To be built
-  - `c2`: Existing app
+  - `c1`: To be built *(selects IG: new_app)*
+  - `c2`: Existing app *(selects IG: existing_app)*
 
 ##### Q2. `application_description:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:application_description:q1`
@@ -305,12 +308,44 @@
   - `c2`: Medium volume (1,000 to 100,000 individuals / data subjects)
   - `c3`: High volume / Large scale processing under GDPR (More than 100,000 individuals, or systemic nationwide monitoring)
 
+#### Node: Application Delivery & Network Exposure (New Application) (`design_hosting`)
+- **URN**: `urn:intuitem:risk:req_node:appsec:design_hosting`
+- **Implementation Groups**: `new_app`
+- **Description**: Determine the planned delivery and hosting model (Custom software, Bought COTS, or third-party SaaS), planned network exposure (for self-hosted apps), and planned SaaS vendor certification status. For new applications to be built, operational "what is in place" questions and track delegation ("who can answer") questions are intentionally skipped; these answers scope the applicable security controls provisioned in 'to_do' status.
+
+##### Q16. `design_hosting:q1`
+- **URN**: `urn:intuitem:risk:req_node:appsec:design_hosting:q1`
+- **Question**: What is the planned delivery and hosting model of the application?
+- **Type**: `unique_choice`
+- **Choices**:
+  - `c1`: Custom software created and deployed by my teams (In-house development)
+  - `c2`: Bought software deployed by my teams (COTS / Vendor package)
+  - `c3`: SaaS (Third-party software hosted and operated by a vendor)
+
+##### Q17. `design_hosting:q2`
+- **URN**: `urn:intuitem:risk:req_node:appsec:design_hosting:q2`
+- **Question**: What is the planned network exposure of the application?
+- **Type**: `unique_choice`
+- **Depends On**: `design_hosting:q1` (any of: `c1`, `c2`)
+- **Choices**:
+  - `c1`: Internal / Restricted Network only *(100 pts; compute_result: true)*
+  - `c2`: Internet-facing (Public Web / Mobile API) *(100 pts; compute_result: true)*
+
+##### Q18. `design_hosting:q3`
+- **URN**: `urn:intuitem:risk:req_node:appsec:design_hosting:q3`
+- **Question**: Is the planned SaaS vendor ISO/IEC 27001 or SOC 2 Type II certified?
+- **Type**: `unique_choice`
+- **Depends On**: `design_hosting:q1` (any of: `c3`)
+- **Choices**:
+  - `c1`: Yes - Certified under ISO/IEC 27001 or SOC 2 Type II
+  - `c2`: No - Not certified (or certification status not yet confirmed)
+
 #### Node: Application Delivery & Network Exposure (`hosting`)
 - **URN**: `urn:intuitem:risk:req_node:appsec:hosting`
-- **Implementation Groups**: `info`
+- **Implementation Groups**: `existing_app`
 - **Description**: Determine the application delivery and hosting model (Custom software, Bought COTS, or third-party SaaS), its network exposure (for self-hosted apps), and designate whether the initial respondent can answer each triggered implementation track or specify who can answer. Recommended respondents: Lead Application Architect or Technical Lead (delivery model), Cloud / Network Security Engineer (network exposure), and Application Custodian / Audit Admin (track routing).
 
-##### Q16. `hosting:q1`
+##### Q19. `hosting:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:hosting:q1`
 - **Question**: What is the delivery and hosting model of the application?
 - **Type**: `unique_choice`
@@ -319,7 +354,7 @@
   - `c2`: Bought software deployed by my teams (COTS / Vendor package)
   - `c3`: SaaS (Third-party software hosted and operated by a vendor)
 
-##### Q17. `hosting:q2`
+##### Q20. `hosting:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:hosting:q2`
 - **Question**: What is the network exposure of the application?
 - **Type**: `unique_choice`
@@ -328,7 +363,7 @@
   - `c1`: Internal / Restricted Network only *(100 pts; compute_result: true)*
   - `c2`: Internet-facing (Public Web / Mobile API) *(100 pts; compute_result: true)*
 
-##### Q18. `hosting:q4`
+##### Q21. `hosting:q4`
 - **URN**: `urn:intuitem:risk:req_node:appsec:hosting:q4`
 - **Question**: Can you answer the Application Security Baseline track (SSO federation, administrative MFA, and Role-Based Access Control [RBAC]), or does somebody else have to?
 - **Type**: `unique_choice`
@@ -337,13 +372,13 @@
   - `c1`: I can answer this track *(selects IG: baseline)*
   - `c2`: Somebody else has to answer this track
 
-##### Q19. `hosting:q4_delegate`
+##### Q22. `hosting:q4_delegate`
 - **URN**: `urn:intuitem:risk:req_node:appsec:hosting:q4_delegate`
 - **Question**: Application Security Baseline track: please specify who can answer (name, email address, or team):
 - **Type**: `text`
 - **Depends On**: `hosting:q4` (any of: `c2`)
 
-##### Q20. `hosting:q5`
+##### Q23. `hosting:q5`
 - **URN**: `urn:intuitem:risk:req_node:appsec:hosting:q5`
 - **Question**: Can you answer the Custom Software Track (code-level session management, input validation, output encoding, debug suppression, and CI/CD SAST/DAST/SCA pipelines), or does somebody else have to?
 - **Type**: `unique_choice`
@@ -352,13 +387,13 @@
   - `c1`: I can answer this track *(selects IG: custom_app)*
   - `c2`: Somebody else has to answer this track
 
-##### Q21. `hosting:q5_delegate`
+##### Q24. `hosting:q5_delegate`
 - **URN**: `urn:intuitem:risk:req_node:appsec:hosting:q5_delegate`
 - **Question**: Custom Software Track: please specify who can answer (name, email address, or team):
 - **Type**: `text`
 - **Depends On**: `hosting:q5` (any of: `c2`)
 
-##### Q22. `hosting:q6`
+##### Q25. `hosting:q6`
 - **URN**: `urn:intuitem:risk:req_node:appsec:hosting:q6`
 - **Question**: Can you answer the Bought Software Track (COTS deployment configuration hardening, vendor maintenance/support contracts, and patch SLAs), or does somebody else have to?
 - **Type**: `unique_choice`
@@ -367,13 +402,13 @@
   - `c1`: I can answer this track *(selects IG: cots_app)*
   - `c2`: Somebody else has to answer this track
 
-##### Q23. `hosting:q6_delegate`
+##### Q26. `hosting:q6_delegate`
 - **URN**: `urn:intuitem:risk:req_node:appsec:hosting:q6_delegate`
 - **Question**: Bought Software Track (COTS): please specify who can answer (name, email address, or team):
 - **Type**: `text`
 - **Depends On**: `hosting:q6` (any of: `c2`)
 
-##### Q24. `hosting:q7`
+##### Q27. `hosting:q7`
 - **URN**: `urn:intuitem:risk:req_node:appsec:hosting:q7`
 - **Question**: Can you answer the Infrastructure & Hosting Security Track (secrets vault management, encryption at rest/transit, SIEM logging, backup & DR, and host OS patching), or does somebody else have to?
 - **Type**: `unique_choice`
@@ -382,13 +417,13 @@
   - `c1`: I can answer this track *(selects IG: infra)*
   - `c2`: Somebody else has to answer this track
 
-##### Q25. `hosting:q7_delegate`
+##### Q28. `hosting:q7_delegate`
 - **URN**: `urn:intuitem:risk:req_node:appsec:hosting:q7_delegate`
 - **Question**: Infrastructure & Hosting Security Track: please specify who can answer (name, email address, or team):
 - **Type**: `text`
 - **Depends On**: `hosting:q7` (any of: `c2`)
 
-##### Q26. `hosting:q8`
+##### Q29. `hosting:q8`
 - **URN**: `urn:intuitem:risk:req_node:appsec:hosting:q8`
 - **Question**: Can you answer the Internet-Facing Application Track (edge Web Application Firewall [WAF], anti-DDoS, API rate limiting, and external penetration testing), or does somebody else have to?
 - **Type**: `unique_choice`
@@ -397,13 +432,13 @@
   - `c1`: I can answer this track *(selects IG: internet_facing)*
   - `c2`: Somebody else has to answer this track
 
-##### Q27. `hosting:q8_delegate`
+##### Q30. `hosting:q8_delegate`
 - **URN**: `urn:intuitem:risk:req_node:appsec:hosting:q8_delegate`
 - **Question**: Internet-Facing Application Track: please specify who can answer (name, email address, or team):
 - **Type**: `text`
 - **Depends On**: `hosting:q8` (any of: `c2`)
 
-##### Q28. `hosting:q9`
+##### Q31. `hosting:q9`
 - **URN**: `urn:intuitem:risk:req_node:appsec:hosting:q9`
 - **Question**: Can you answer the SaaS Application Track (Master SaaS Agreement, confidentiality & encryption clauses, tenant admin MFA, EU data residency, audit rights, and non-conformity remedies), or does somebody else have to?
 - **Type**: `unique_choice`
@@ -412,7 +447,7 @@
   - `c1`: I can answer this track *(selects IG: saas_app)*
   - `c2`: Somebody else has to answer this track
 
-##### Q29. `hosting:q9_delegate`
+##### Q32. `hosting:q9_delegate`
 - **URN**: `urn:intuitem:risk:req_node:appsec:hosting:q9_delegate`
 - **Question**: SaaS Application Track: please specify who can answer (name, email address, or team):
 - **Type**: `text`
@@ -428,7 +463,7 @@
 - **Implementation Groups**: `baseline`
 - **Description**: Enforce centralized enterprise Identity Provider (SSO), strong credential hygiene, and Multi-Factor Authentication (MFA) for administrative and privileged access.
 
-##### Q30. `authentication_and_mfa:q1`
+##### Q33. `authentication_and_mfa:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q1`
 - **Question**: How do users authenticate to the application?
 - **Type**: `unique_choice`
@@ -439,7 +474,7 @@
   - `c4`: Machine-to-Machine / API only (mTLS, OAuth2 Client Credentials, or signed tokens; no interactive user login) *(100 pts; compute_result: true)*
   - `c_planned`: Designed / Planned for Go-Live: Enterprise SSO federation (SAML 2.0 / OIDC) or M2M authentication planned prior to launch *(50 pts; compute_result: true)*
 
-##### Q31. `authentication_and_mfa:q2`
+##### Q34. `authentication_and_mfa:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q2`
 - **Question**: If direct or hybrid authentication is used, are strong password policies and brute-force lockout protections implemented for local accounts?
 - **Type**: `unique_choice`
@@ -449,7 +484,7 @@
   - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(15 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q32. `authentication_and_mfa:q3`
+##### Q35. `authentication_and_mfa:q3`
 - **URN**: `urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q3`
 - **Question**: If direct or hybrid authentication is used, is Multi-Factor Authentication (MFA) enforced for all administrative, privileged, and break-glass access?
 - **Type**: `unique_choice`
@@ -464,7 +499,7 @@
 - **Implementation Groups**: `baseline`
 - **Description**: Enforce least privilege via granular RBAC/ABAC, integrate with enterprise Identity Governance & Administration (SailPoint), and perform periodic access recertifications.
 
-##### Q33. `access_control_and_rbac:q1`
+##### Q36. `access_control_and_rbac:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q1`
 - **Question**: Have you defined roles and permissions for the application? (Is access controlled via granular roles (RBAC/ABAC) enforcing least privilege across all business functions and APIs?)
 - **Type**: `unique_choice`
@@ -473,7 +508,7 @@
   - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q34. `access_control_and_rbac:q2`
+##### Q37. `access_control_and_rbac:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q2`
 - **Question**: Is the application integrated with the enterprise Identity Governance and Administration (IGA) solution (such as SailPoint) for centralized user lifecycle, role management, and automated provisioning/deprovisioning?
 - **Type**: `unique_choice`
@@ -482,7 +517,7 @@
   - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(12 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q35. `access_control_and_rbac:q3`
+##### Q38. `access_control_and_rbac:q3`
 - **URN**: `urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q3`
 - **Question**: Are user entitlements and privileged permissions reviewed and recertified on a periodic basis via formal recertification campaigns (e.g., SailPoint certification campaigns at least annually for standard users, biannually for privileged accounts)?
 - **Type**: `unique_choice`
@@ -497,7 +532,7 @@
 - **Implementation Groups**: `custom_app`
 - **Description**: Enforce cryptographically secure session identifiers and API bearer tokens, idle timeouts, secure cookie flags (HttpOnly, Secure, SameSite), and token invalidation on logout.
 
-##### Q36. `session_management:q1`
+##### Q39. `session_management:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:session_management:q1`
 - **Question**: Are session identifiers and API bearer tokens cryptographically secure, protected in transit/storage (e.g. HttpOnly, Secure, SameSite cookie flags or secure token storage), and invalidated upon logout, expiration, or inactivity?
 - **Type**: `unique_choice`
@@ -516,7 +551,7 @@
 - **Implementation Groups**: `custom_app`
 - **Description**: Enforce secure coding guidelines and defenses against OWASP Top 10 vulnerabilities, including input validation, parameterized queries, context-aware output encoding, and secure error handling.
 
-##### Q37. `owasp_top_10_defenses:q1`
+##### Q40. `owasp_top_10_defenses:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:owasp_top_10_defenses:q1`
 - **Question**: Are server-side input validation and parameterized queries/ORMs enforced to prevent injection flaws (SQLi, command injection, SSRF)?
 - **Type**: `unique_choice`
@@ -525,7 +560,7 @@
   - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q38. `owasp_top_10_defenses:q2`
+##### Q41. `owasp_top_10_defenses:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:owasp_top_10_defenses:q2`
 - **Question**: Are context-aware output encoding, security headers (CSP), and generic production error handlers enforced to prevent XSS and stack-trace leakage?
 - **Type**: `unique_choice`
@@ -539,7 +574,7 @@
 - **Implementation Groups**: `custom_app`
 - **Description**: Enforce strict file upload validation (magic bytes, path isolation, randomized filenames) and segregated storage with automated malware scanning.
 
-##### Q39. `file_upload_security:q1`
+##### Q42. `file_upload_security:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:file_upload_security:q1`
 - **Question**: Can files be uploaded to the application? (e.g., user attachments, documents, images, media, or data imports)
 - **Type**: `unique_choice`
@@ -547,7 +582,7 @@
   - `c1`: No *(100 pts; compute_result: true)*
   - `c2`: Yes *(0 pts)*
 
-##### Q40. `file_upload_security:q2`
+##### Q43. `file_upload_security:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:file_upload_security:q2`
 - **Question**: Are uploaded files validated via server-side magic byte inspection, assigned randomized filenames (UUIDs), and stripped of path traversal characters?
 - **Type**: `unique_choice`
@@ -557,7 +592,7 @@
   - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q41. `file_upload_security:q3`
+##### Q44. `file_upload_security:q3`
 - **URN**: `urn:intuitem:risk:req_node:appsec:file_upload_security:q3`
 - **Question**: Are uploaded files scanned for malware and stored exclusively in dedicated, non-executable private object storage (e.g. private S3 with presigned URLs)?
 - **Type**: `unique_choice`
@@ -577,7 +612,7 @@
 - **Implementation Groups**: `infra`
 - **Description**: Eliminate hardcoded credentials and store all API keys, database tokens, and certificates in dedicated secrets vaults.
 
-##### Q42. `secrets_management:q1`
+##### Q45. `secrets_management:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:secrets_management:q1`
 - **Question**: Are application credentials, API keys, and cryptographic secrets stored exclusively in a dedicated secrets manager rather than in code or configuration files?
 - **Type**: `unique_choice`
@@ -591,7 +626,7 @@
 - **Implementation Groups**: `infra`
 - **Description**: Enforce strong cryptographic transport protocols (TLS 1.2+, TLS 1.3, mTLS) across all external and internal network communications.
 
-##### Q43. `data_in_transit:q1`
+##### Q46. `data_in_transit:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:data_in_transit:q1`
 - **Question**: Is data encrypted during transit across external and internal network boundaries? (Specify protocols, algorithms and methods: e.g., TLS 1.2 / TLS 1.3 with AES-GCM or ChaCha20, HTTPS with HSTS, mTLS for service APIs, SSHv2, or IPsec)
 - **Type**: `unique_choice`
@@ -605,7 +640,7 @@
 - **Implementation Groups**: `infra`
 - **Description**: Encrypt data at rest in databases, file systems, and backups.
 
-##### Q44. `data_at_rest:q1`
+##### Q47. `data_at_rest:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:data_at_rest:q1`
 - **Question**: Is data encrypted at rest? (Specify algorithms and key management: e.g., AES-256 / AES-GCM across databases, object storage, file systems, disk volumes, and backups with centralized KMS, HSM, or TDE)
 - **Type**: `unique_choice`
@@ -624,7 +659,7 @@
 - **Implementation Groups**: `custom_app`
 - **Description**: Integrate automated Static Application Security Testing (SAST) and Dynamic Application Security Testing (DAST) into CI/CD build pipelines.
 
-##### Q45. `automated_security_testing:q1`
+##### Q48. `automated_security_testing:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:automated_security_testing:q1`
 - **Question**: Is automated Static Application Security Testing (SAST) integrated into the CI/CD pipeline with blocking quality gates?
 - **Type**: `unique_choice`
@@ -633,7 +668,7 @@
   - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q46. `automated_security_testing:q2`
+##### Q49. `automated_security_testing:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:automated_security_testing:q2`
 - **Question**: Is Dynamic Application Security Testing (DAST) or API security scanning performed automatically prior to release?
 - **Type**: `unique_choice`
@@ -647,7 +682,7 @@
 - **Implementation Groups**: `custom_app`
 - **Description**: Continuously scan open-source dependencies (SCA) and maintain an auditable Software Bill of Materials (SBOM).
 
-##### Q47. `supply_chain_and_dependencies:q1`
+##### Q50. `supply_chain_and_dependencies:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:supply_chain_and_dependencies:q1`
 - **Question**: Is Software Composition Analysis (SCA) automated in the CI/CD pipeline to detect known vulnerabilities in open-source dependencies?
 - **Type**: `unique_choice`
@@ -656,7 +691,7 @@
   - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q48. `supply_chain_and_dependencies:q2`
+##### Q51. `supply_chain_and_dependencies:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:supply_chain_and_dependencies:q2`
 - **Question**: Is an accurate Software Bill of Materials (SBOM) maintained and audited for all released application artifacts?
 - **Type**: `unique_choice`
@@ -670,7 +705,7 @@
 - **Implementation Groups**: `custom_app`
 - **Description**: Enforce mandatory peer code reviews and protected branch policies before merging into deployment branches.
 
-##### Q49. `code_review_and_ci_cd_integrity:q1`
+##### Q52. `code_review_and_ci_cd_integrity:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:code_review_and_ci_cd_integrity:q1`
 - **Question**: Are mandatory peer code reviews enforced prior to merging changes into deployment branches?
 - **Type**: `unique_choice`
@@ -679,7 +714,7 @@
   - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q50. `code_review_and_ci_cd_integrity:q2`
+##### Q53. `code_review_and_ci_cd_integrity:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:code_review_and_ci_cd_integrity:q2`
 - **Question**: Do repository branch protection rules block direct commits, force-pushes, and failing CI status checks on deployment branches?
 - **Type**: `unique_choice`
@@ -693,7 +728,7 @@
 - **Implementation Groups**: `cots_app`
 - **Description**: Verify that third-party COTS software vendors adhere to recognized secure coding standards and development guidelines.
 
-##### Q51. `vendor_secure_development:q1`
+##### Q54. `vendor_secure_development:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:vendor_secure_development:q1`
 - **Question**: Does the third-party COTS software vendor adhere to recognized secure coding standards and software development security guidelines (e.g., OWASP, ISO/IEC 27034, NIST SSDF)?
 - **Type**: `unique_choice`
@@ -712,7 +747,7 @@
 - **Implementation Groups**: `internet_facing`
 - **Description**: Route inbound HTTP/HTTPS traffic through an edge reverse proxy with Edge WAF, anti-DDoS, and bot protection (e.g. Cloudflare, AWS WAF & Shield), and enforce API rate limiting and throttling controls. (Applicable to self-hosted internet-facing apps; SaaS providers implicitly manage edge and rate limiting protections).
 
-##### Q52. `api_security_and_rate_limiting:q1`
+##### Q55. `api_security_and_rate_limiting:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q1`
 - **Question**: Is inbound HTTP/HTTPS traffic routed through an edge reverse proxy with Edge WAF, anti-DDoS, and bot protection (e.g. Cloudflare, AWS WAF & Shield)?
 - **Type**: `unique_choice`
@@ -721,7 +756,7 @@
   - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q53. `api_security_and_rate_limiting:q2`
+##### Q56. `api_security_and_rate_limiting:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q2`
 - **Question**: Are API rate limiting, throttling, and payload size quotas enforced to prevent scraping and resource exhaustion?
 - **Type**: `unique_choice`
@@ -740,7 +775,7 @@
 - **Implementation Groups**: `custom_app`, `cots_app`
 - **Description**: Govern external B2B data exchanges, API integrations, webhooks, and third-party data flows via formal data sharing and confidentiality agreements (DPA/DTA/NDA) for self-hosted applications (excluding B2C interactions, as customers do not receive data the same way B2B partners do).
 
-##### Q54. `data_exchange:q1`
+##### Q57. `data_exchange:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:data_exchange:q1`
 - **Question**: Does the application exchange data externally? (e.g., B2B transfers, automated API integrations, webhooks, or network communications with external partners, third-party vendors, or external services; Note: this excludes B2C interactions, as customers do not receive data the same way B2B partners do)
 - **Type**: `unique_choice`
@@ -748,7 +783,7 @@
   - `c1`: No *(100 pts; compute_result: true)*
   - `c2`: Yes *(0 pts)*
 
-##### Q55. `data_exchange:q2`
+##### Q58. `data_exchange:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:data_exchange:q2`
 - **Question**: Is there a data exchange contract with the appropriate confidentiality clauses? (e.g., formal Data Processing Agreement / DPA, Data Transfer Agreement / DTA, or NDA)
 - **Type**: `unique_choice`
@@ -763,7 +798,7 @@
 - **Implementation Groups**: `custom_app`, `cots_app`
 - **Description**: Enforce strict governance over the use of production customer data in non-production environments (development, staging, QA) and mandate data sanitization and post-test purging for self-hosted applications.
 
-##### Q56. `non_prod_data:q1`
+##### Q59. `non_prod_data:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:non_prod_data:q1`
 - **Question**: Are real production data records, live customer databases, or personal data utilized in non-production environments? (e.g., development/staging environments or QA databases)
 - **Type**: `unique_choice`
@@ -771,7 +806,7 @@
   - `c1`: No - Synthetic, generated, or mock test data is used exclusively *(100 pts; compute_result: true)*
   - `c2`: Yes - Production data is copied or utilized for testing/staging *(0 pts)*
 
-##### Q57. `non_prod_data:q2`
+##### Q60. `non_prod_data:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:non_prod_data:q2`
 - **Question**: How do you protect them? (Which sanitization or protection method is applied: cryptographic hashing, pseudonymisation, data masking / anonymization, or field-level encryption prior to ingestion)
 - **Type**: `unique_choice`
@@ -783,7 +818,7 @@
   - `c4`: Encryption *(60 pts; compute_result: true)*
   - `c5`: Masking / Anonymization *(60 pts; compute_result: true)*
 
-##### Q58. `non_prod_data:q3`
+##### Q61. `non_prod_data:q3`
 - **URN**: `urn:intuitem:risk:req_node:appsec:non_prod_data:q3`
 - **Question**: Do you clean the prod data after use in non-prod? (e.g., securely purging, sanitizing, or deleting production data once testing or troubleshooting activities conclude in non-production environments)
 - **Type**: `unique_choice`
@@ -798,7 +833,7 @@
 - **Implementation Groups**: `custom_app`, `cots_app`
 - **Description**: Enforce compliant data retention schedules, end-of-life purging, and certified cryptographic erasure for self-hosted applications.
 
-##### Q59. `data_destruction:q1`
+##### Q62. `data_destruction:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:data_destruction:q1`
 - **Question**: Is there a data destruction process for this application? (e.g., documented data retention schedule and end-of-life purging procedures for self-hosted systems)
 - **Type**: `unique_choice`
@@ -807,7 +842,7 @@
   - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q60. `data_destruction:q2`
+##### Q63. `data_destruction:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:data_destruction:q2`
 - **Question**: Is the process compliant with the policy (responsibilities, methods, reporting)? (e.g., defined stakeholder roles, approved cryptographic erasure or disposal methods, and verification certificates)
 - **Type**: `unique_choice`
@@ -827,7 +862,7 @@
 - **Implementation Groups**: `infra`
 - **Description**: Log authentication, authorization, and administrative events while systematically masking sensitive fields.
 
-##### Q61. `security_event_logging:q1`
+##### Q64. `security_event_logging:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:security_event_logging:q1`
 - **Question**: Does the application log key security events (failed logins, privilege escalation, administrative changes, access to sensitive assets)?
 - **Type**: `unique_choice`
@@ -836,7 +871,7 @@
   - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q62. `security_event_logging:q2`
+##### Q65. `security_event_logging:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:security_event_logging:q2`
 - **Question**: Are sensitive data fields (passwords, payment cards, tokens, PII) systematically sanitized/masked from application, diagnostic, and error log outputs?
 - **Type**: `unique_choice`
@@ -850,7 +885,7 @@
 - **Implementation Groups**: `infra`
 - **Description**: Stream application logs in real-time to a centralized SIEM/SOC with anomaly detection and automated alerting.
 
-##### Q63. `centralized_monitoring_and_alerting:q1`
+##### Q66. `centralized_monitoring_and_alerting:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:centralized_monitoring_and_alerting:q1`
 - **Question**: Are application logs forwarded in near-real-time to a central SIEM/SOC platform with alerting rules for suspicious activities?
 - **Type**: `unique_choice`
@@ -869,7 +904,7 @@
 - **Implementation Groups**: `internet_facing`
 - **Description**: Conduct independent penetration tests at least annually or maintain an active bug bounty program on self-hosted applications and infrastructure. (Applicable to self-hosted apps; excluded for SaaS where penetration testing is under the choice and operational purview of the vendor).
 
-##### Q64. `penetration_testing_and_vulnerability_management:q1`
+##### Q67. `penetration_testing_and_vulnerability_management:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:penetration_testing_and_vulnerability_management:q1`
 - **Question**: Is independent penetration testing conducted on the application and underlying infrastructure at least annually by qualified internal or external penetration testers, or is the application covered by an active bug bounty / vulnerability disclosure program (VDP)?
 - **Type**: `unique_choice`
@@ -883,7 +918,7 @@
 - **Implementation Groups**: `infra`
 - **Description**: Maintain automated encrypted backups and test restoration drills against documented RTO and RPO targets.
 
-##### Q65. `backup_and_disaster_recovery:q1`
+##### Q68. `backup_and_disaster_recovery:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q1`
 - **Question**: Are automated and encrypted backups maintained for application state and databases?
 - **Type**: `unique_choice`
@@ -892,7 +927,7 @@
   - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q66. `backup_and_disaster_recovery:q2`
+##### Q69. `backup_and_disaster_recovery:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q2`
 - **Question**: Are backup restoration and disaster recovery drills tested at least annually against documented RTO/RPO targets?
 - **Type**: `unique_choice`
@@ -907,7 +942,7 @@
 - **Implementation Groups**: `infra`
 - **Description**: Maintain operating system and platform patch hygiene within defined SLAs, and ensure system architecture allows no-downtime patching from a business perspective.
 
-##### Q67. `os_patching:q1`
+##### Q70. `os_patching:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:os_patching:q1`
 - **Question**: Are operating system (OS) security patches, kernel updates, and host/container security updates applied automatically within formal SLAs? (e.g. Critical <= 14 days, High <= 30 days)
 - **Type**: `unique_choice`
@@ -916,7 +951,7 @@
   - `c_planned`: Pre-production – Process/SLA defined and scheduled for Go-Live *(25 pts; compute_result: true)*
   - `c2`: No - OS patching is not automatic *(0 pts)*
 
-##### Q68. `os_patching:q2`
+##### Q71. `os_patching:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:os_patching:q2`
 - **Question**: If OS patching is not automatic, is there a formal patching schedule compliant with requirements? (e.g. documented recurring maintenance windows adhering to Critical <= 14 days, High <= 30 days)
 - **Type**: `unique_choice`
@@ -926,7 +961,7 @@
   - `c_planned`: Pre-production – Process/SLA defined and scheduled for Go-Live *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q69. `os_patching:q3`
+##### Q72. `os_patching:q3`
 - **URN**: `urn:intuitem:risk:req_node:appsec:os_patching:q3`
 - **Question**: Does the application and infrastructure architecture allow no-downtime patching from a business perspective? (e.g., high-availability clusters, rolling updates, or blue-green deployments preventing business downtime during maintenance)
 - **Type**: `unique_choice`
@@ -940,7 +975,7 @@
 - **Implementation Groups**: `cots_app`
 - **Description**: Enforce vendor hardening benchmarks, verify that COTS software actively receives vendor security patches (not End-of-Life / EOL), and deploy updates within strict patch SLAs.
 
-##### Q70. `cots_deployment_hardening:q1`
+##### Q73. `cots_deployment_hardening:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q1`
 - **Question**: Are default vendor credentials changed, sample modules removed, and configuration hardened against vendor or CIS benchmarks?
 - **Type**: `unique_choice`
@@ -949,7 +984,7 @@
   - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(20 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q71. `cots_deployment_hardening:q2`
+##### Q74. `cots_deployment_hardening:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q2`
 - **Question**: Does the COTS software actively receive security patches and vulnerability updates from the vendor (under an active maintenance/support contract, not End-of-Life / EOL or End-of-Support / EOS)?
 - **Type**: `unique_choice`
@@ -958,7 +993,7 @@
   - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(15 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q72. `cots_deployment_hardening:q3`
+##### Q75. `cots_deployment_hardening:q3`
 - **URN**: `urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q3`
 - **Question**: Are published vendor security patches, hotfixes, and critical vulnerability updates deployed within formal SLAs (Critical <= 14 days)?
 - **Type**: `unique_choice`
@@ -973,7 +1008,7 @@
 - **Implementation Groups**: `custom_app`, `cots_app`
 - **Description**: Ensure application software components remain actively supported (not End-of-Life / obsolete), technically patchable without prohibitive refactoring, backed by dedicated team capacity to patch within SLAs, and governed by a proactive obsolescence roadmap.
 
-##### Q73. `software_patchability_and_obsolescence:q1`
+##### Q76. `software_patchability_and_obsolescence:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q1`
 - **Question**: Are all core software components of the application (frameworks, programming language runtimes, libraries, databases, and middleware) on actively supported release versions (not End-of-Life / EOL, End-of-Support / EOS, or unmaintained)?
 - **Type**: `unique_choice`
@@ -982,7 +1017,7 @@
   - `c_planned`: Pre-production – Process/SLA defined and scheduled for Go-Live *(12 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q74. `software_patchability_and_obsolescence:q2`
+##### Q77. `software_patchability_and_obsolescence:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q2`
 - **Question**: Is the software technically patchable and upgradable without prohibitive refactoring or breaking changes? (e.g., repeatable build/deployment pipeline, non-production test environment and regression testing, no blocking custom forks or unmaintained legacy dependencies)
 - **Type**: `unique_choice`
@@ -991,7 +1026,7 @@
   - `c_planned`: Pre-production – Process/SLA defined and scheduled for Go-Live *(12 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q75. `software_patchability_and_obsolescence:q3`
+##### Q78. `software_patchability_and_obsolescence:q3`
 - **URN**: `urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q3`
 - **Question**: Does the product and engineering team have dedicated capacity, budget, and backlog prioritization allocated to apply security patches and dependency upgrades within formal SLAs (Critical <= 14 days, High <= 30 days)?
 - **Type**: `unique_choice`
@@ -1000,7 +1035,7 @@
   - `c_planned`: Pre-production – Process/SLA defined and scheduled for Go-Live *(12 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q76. `software_patchability_and_obsolescence:q4`
+##### Q79. `software_patchability_and_obsolescence:q4`
 - **URN**: `urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q4`
 - **Question**: Is software obsolescence tracked against vendor or community End-of-Life (EOL) dates with a funded upgrade, migration, or decommissioning roadmap initiated ahead of End-of-Support?
 - **Type**: `unique_choice`
@@ -1019,7 +1054,7 @@
 - **Implementation Groups**: `saas_app`
 - **Description**: Ensure a signed Master Services Agreement (MSA) and binding Security Exhibit govern the SaaS service, and verify vendor third-party security certifications (ISO/IEC 27001, SOC 2 Type II).
 
-##### Q77. `saas_contract_compliance:q1`
+##### Q80. `saas_contract_compliance:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_contract_compliance:q1`
 - **Question**: Is there a signed SaaS contract and binding Security Schedule? (e.g., legally executed Master Services Agreement / MSA and Security Exhibit with the provider)
 - **Type**: `unique_choice`
@@ -1028,7 +1063,7 @@
   - `c_planned`: In negotiation / Planned prior to Go-Live *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q78. `saas_contract_compliance:q2`
+##### Q81. `saas_contract_compliance:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_contract_compliance:q2`
 - **Question**: Is the SaaS vendor ISO/IEC 27001 or SOC 2 Type II certified?
 - **Type**: `unique_choice`
@@ -1036,7 +1071,7 @@
   - `c1`: Yes - The SaaS vendor holds an active ISO/IEC 27001 certification or SOC 2 Type II report
   - `c2`: No - The SaaS vendor is not ISO/IEC 27001 or SOC 2 Type II certified
 
-##### Q79. `saas_contract_compliance:q3`
+##### Q82. `saas_contract_compliance:q3`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_contract_compliance:q3`
 - **Question**: Can you answer the Uncertified SaaS Vendor Track (detailed vendor security assessment: ISMS, awareness, workstation/mobile security, network isolation, secure development, penetration testing, physical security, and subcontractor governance), or does somebody else have to?
 - **Type**: `unique_choice`
@@ -1045,7 +1080,7 @@
   - `c1`: I can answer this track *(selects IG: saas_uncertified)*
   - `c2`: Somebody else has to answer this track
 
-##### Q80. `saas_contract_compliance:q3_delegate`
+##### Q83. `saas_contract_compliance:q3_delegate`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_contract_compliance:q3_delegate`
 - **Question**: Uncertified SaaS Vendor Track: please specify who can answer (name, email address, or team):
 - **Type**: `text`
@@ -1056,7 +1091,7 @@
 - **Implementation Groups**: `saas_uncertified`
 - **Description**: Maintain an ISO 27001-based security policy, an active ISMS, and conduct annual risk analyses and policy updates.
 
-##### Q81. `saas_governance_and_policy:q1`
+##### Q84. `saas_governance_and_policy:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_governance_and_policy:q1`
 - **Question**: Does the contract require the provider to maintain an Information Security Policy based on a recognized framework (such as ISO 27001), updated at least annually?
 - **Type**: `unique_choice`
@@ -1065,7 +1100,7 @@
   - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q82. `saas_governance_and_policy:q2`
+##### Q85. `saas_governance_and_policy:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_governance_and_policy:q2`
 - **Question**: Does the contract require the provider to maintain an active Information Security Management System (ISMS) and perform risk analyses at least annually?
 - **Type**: `unique_choice`
@@ -1079,7 +1114,7 @@
 - **Implementation Groups**: `saas_app`
 - **Description**: Enforce vendor personnel confidentiality (NDAs), customer data access controls, and data encryption mandated in the contract (in transit and at rest).
 
-##### Q83. `saas_confidentiality_and_data_protection:q1`
+##### Q86. `saas_confidentiality_and_data_protection:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_confidentiality_and_data_protection:q1`
 - **Question**: Does the contract require vendor personnel to sign confidentiality agreements (NDAs) and restrict access to customer data (e.g. requiring client approval before vendor support or engineering can access tenant data)?
 - **Type**: `unique_choice`
@@ -1088,7 +1123,7 @@
   - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q84. `saas_confidentiality_and_data_protection:q2`
+##### Q87. `saas_confidentiality_and_data_protection:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_confidentiality_and_data_protection:q2`
 - **Question**: Does the contract mandate data encryption for all customer data, both in transit (TLS 1.2+ / HTTPS) and at rest (e.g. AES-256)?
 - **Type**: `unique_choice`
@@ -1102,7 +1137,7 @@
 - **Implementation Groups**: `saas_uncertified`
 - **Description**: Conduct annual cybersecurity training for all personnel, covering risks, data breaches, and incident escalation procedures.
 
-##### Q85. `saas_security_awareness:q1`
+##### Q88. `saas_security_awareness:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_security_awareness:q1`
 - **Question**: Does the contract require vendor personnel to be trained and sensitized to cybersecurity risks, data breaches, and non-compliance consequences at least annually?
 - **Type**: `unique_choice`
@@ -1111,7 +1146,7 @@
   - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q86. `saas_security_awareness:q2`
+##### Q89. `saas_security_awareness:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_security_awareness:q2`
 - **Question**: Does the contract require formal security incident reporting procedures to be disseminated and maintained accessible to all staff?
 - **Type**: `unique_choice`
@@ -1125,7 +1160,7 @@
 - **Implementation Groups**: `saas_app`
 - **Description**: Enforce Multi-Factor Authentication (MFA) for administrative and privileged access to the SaaS management console and tenant platform.
 
-##### Q87. `saas_iam:q1`
+##### Q90. `saas_iam:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_iam:q1`
 - **Question**: Even when enterprise SSO is enabled, do local root, tenant-admin, and break-glass accounts on the SaaS management console strictly enforce Multi-Factor Authentication (MFA) independently of SSO?
 - **Type**: `unique_choice`
@@ -1139,7 +1174,7 @@
 - **Implementation Groups**: `saas_uncertified`
 - **Description**: Apply least privilege, restrict administrator rights, and conduct periodic access reviews for provider personnel accessing tenant infrastructure.
 
-##### Q88. `saas_entitlements_and_privileges:q1`
+##### Q91. `saas_entitlements_and_privileges:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_entitlements_and_privileges:q1`
 - **Question**: Does the contract require the provider to apply least privilege and Role-Based Access Control (RBAC), restricting admin rights and maintaining an inventory of privileged accounts across its internal personnel?
 - **Type**: `unique_choice`
@@ -1148,7 +1183,7 @@
   - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q89. `saas_entitlements_and_privileges:q2`
+##### Q92. `saas_entitlements_and_privileges:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_entitlements_and_privileges:q2`
 - **Question**: Does the contract require the provider to conduct periodic access reviews and recertifications of its internal personnel granted privileged or operational access to tenant data and infrastructure?
 - **Type**: `unique_choice`
@@ -1162,7 +1197,7 @@
 - **Implementation Groups**: `saas_uncertified`
 - **Description**: Log user and admin actions, ensure log tamper-resistance, continuously monitor security events, and export audit telemetry to the client SIEM.
 
-##### Q90. `saas_logging_and_incidents:q1`
+##### Q93. `saas_logging_and_incidents:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_logging_and_incidents:q1`
 - **Question**: Does the contract require the SaaS solution to record tamper-resistant logs of logins, logouts, access, and administrative actions, with continuous monitoring and audit telemetry export into the client SIEM?
 - **Type**: `unique_choice`
@@ -1176,7 +1211,7 @@
 - **Implementation Groups**: `saas_uncertified`
 - **Description**: Enforce auto-lock, local firewalls, EDR/antivirus, secure system configuration, vulnerability/patch management, full-disk encryption, and lost equipment procedures.
 
-##### Q91. `saas_workstation_security:q1`
+##### Q94. `saas_workstation_security:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_workstation_security:q1`
 - **Question**: Does the contract require provider workstations to be protected by session auto-lock after inactivity, active local firewalls, hardened configurations, and updated EDR/antivirus?
 - **Type**: `unique_choice`
@@ -1185,7 +1220,7 @@
   - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q92. `saas_workstation_security:q2`
+##### Q95. `saas_workstation_security:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_workstation_security:q2`
 - **Question**: Does the contract require all workstations and removable media to be fully encrypted, governed by patch management and a formal lost/compromised equipment procedure?
 - **Type**: `unique_choice`
@@ -1199,7 +1234,7 @@
 - **Implementation Groups**: `saas_uncertified`
 - **Description**: Govern mobile devices via a formal policy, MDM solution, remote wipe capability, mobile data encryption, and controlled synchronization.
 
-##### Q93. `saas_mobile_security:q1`
+##### Q96. `saas_mobile_security:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_mobile_security:q1`
 - **Question**: Does the contract require mobile devices accessing the service to be governed by a formal MDM policy with mandatory device encryption, remote wipe capabilities, and controlled data synchronization?
 - **Type**: `unique_choice`
@@ -1213,7 +1248,7 @@
 - **Implementation Groups**: `saas_uncertified`
 - **Description**: Enforce formalized network security policy, control inbound/outbound traffic, secure Wi-Fi, and protect remote access connections.
 
-##### Q94. `saas_network_security:q1`
+##### Q97. `saas_network_security:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_network_security:q1`
 - **Question**: Does the contract require the provider to enforce a formal network security policy with strict ingress/egress filtering, anti-DDoS and WAF protections (e.g. Cloudflare, or competitor services such as AWS WAF & Shield, Google Cloud Armor, Azure WAF, Akamai, Fastly, Imperva), secure Wi-Fi, and protected remote access (VPN/ZTNA)?
 - **Type**: `unique_choice`
@@ -1227,7 +1262,7 @@
 - **Implementation Groups**: `saas_uncertified`
 - **Description**: Ensure multi-tenant environment isolation, logical data segregation, and network traffic filtering.
 
-##### Q95. `saas_environment_isolation:q1`
+##### Q98. `saas_environment_isolation:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_environment_isolation:q1`
 - **Question**: Does the contract require the SaaS architecture to enforce robust logical or physical client environment isolation, traffic filtering, and antimalware defenses?
 - **Type**: `unique_choice`
@@ -1241,7 +1276,7 @@
 - **Implementation Groups**: `saas_uncertified`
 - **Description**: Manage source code in secure repositories, mandate peer code reviews, separate dev/test/prod, and enforce secure SDLC and supply chain gates.
 
-##### Q96. `saas_secure_development:q1`
+##### Q99. `saas_secure_development:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_secure_development:q1`
 - **Question**: Does the contract require source code to be stored in secure repositories with mandatory peer reviews and strict segregation between development, test, and production environments?
 - **Type**: `unique_choice`
@@ -1250,7 +1285,7 @@
   - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q97. `saas_secure_development:q2`
+##### Q100. `saas_secure_development:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_secure_development:q2`
 - **Question**: Does the contract mandate that the provider adheres to formal secure SDLC standards (e.g., OWASP SAMM, ISO/IEC 27034), with mandatory developer secure coding training, automated pipeline security gates (SAST/SCA), and software supply chain integrity controls?
 - **Type**: `unique_choice`
@@ -1264,7 +1299,7 @@
 - **Implementation Groups**: `saas_uncertified`
 - **Description**: Restrict exposed network ports and web services to the strict minimum and enforce strict access controls on administrative interfaces.
 
-##### Q98. `saas_web_app_security:q1`
+##### Q101. `saas_web_app_security:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_web_app_security:q1`
 - **Question**: Does the contract require exposed network ports and web services to be restricted to the strict minimum, with administrative interfaces segregated and strictly access-controlled?
 - **Type**: `unique_choice`
@@ -1278,7 +1313,7 @@
 - **Implementation Groups**: `saas_uncertified`
 - **Description**: Enforce contractually binding vulnerability remediation SLAs for security flaws discovered in the SaaS platform.
 
-##### Q99. `saas_vulnerability_remediation_sla:q1`
+##### Q102. `saas_vulnerability_remediation_sla:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_vulnerability_remediation_sla:q1`
 - **Question**: Does the SaaS contract commit the provider to formal vulnerability remediation SLAs (e.g. Critical within 7 days, High within 30 days)?
 - **Type**: `unique_choice`
@@ -1292,7 +1327,7 @@
 - **Implementation Groups**: `saas_app`
 - **Description**: Host data primarily within the European Union (EU) or European Economic Area (EEA) and ensure comprehensive contractual GDPR compliance under Article 28.
 
-##### Q100. `saas_data_hosting_and_residency:q1`
+##### Q103. `saas_data_hosting_and_residency:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q1`
 - **Question**: Does the contract mandate that all customer data (including primary databases, processing pipelines, and backups) be hosted primarily within the European Union (EU) or European Economic Area (EEA)?
 - **Type**: `unique_choice`
@@ -1301,7 +1336,7 @@
   - `c_planned`: In negotiation / Planned prior to Go-Live *(10 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q101. `saas_data_hosting_and_residency:q2`
+##### Q104. `saas_data_hosting_and_residency:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q2`
 - **Question**: Is a formal Data Processing Agreement (DPA) executed with the vendor that incorporates all mandatory GDPR Article 28 clauses (processing only on documented instructions, personnel confidentiality commitments, and statutory security measures)?
 - **Type**: `unique_choice`
@@ -1310,7 +1345,7 @@
   - `c_planned`: In negotiation / Planned prior to Go-Live *(10 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q102. `saas_data_hosting_and_residency:q3`
+##### Q105. `saas_data_hosting_and_residency:q3`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q3`
 - **Question**: Does the contract mandate prior written authorization or advance notice before engaging or replacing sub-processors, granting the customer a legally enforceable right to object or terminate?
 - **Type**: `unique_choice`
@@ -1319,7 +1354,7 @@
   - `c_planned`: In negotiation / Planned prior to Go-Live *(10 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q103. `saas_data_hosting_and_residency:q4`
+##### Q106. `saas_data_hosting_and_residency:q4`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q4`
 - **Question**: Does the contract or DPA establish a binding obligation for the vendor to notify the customer without undue delay (within 24 to 48 hours maximum) following the discovery of any suspected or confirmed security incident or personal data breach?
 - **Type**: `unique_choice`
@@ -1328,7 +1363,7 @@
   - `c_planned`: In negotiation / Planned prior to Go-Live *(10 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q104. `saas_data_hosting_and_residency:q5`
+##### Q107. `saas_data_hosting_and_residency:q5`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q5`
 - **Question**: Does the vendor provide technical mechanisms or contractual commitments to assist the customer in fulfilling Data Subject Rights (access, rectification, erasure, portability) and ensure complete data deletion or return upon contract termination?
 - **Type**: `unique_choice`
@@ -1342,7 +1377,7 @@
 - **Implementation Groups**: `saas_uncertified`
 - **Description**: Control physical access to premises, protect sensitive zones, retain access traces, protect IT equipment, and regularly review authorizations.
 
-##### Q105. `saas_physical_security:q1`
+##### Q108. `saas_physical_security:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_physical_security:q1`
 - **Question**: Does the contract require provider facilities and datacenters to be secured with badge access controls, sensitive zone restrictions, trace logging, and regular physical access reviews?
 - **Type**: `unique_choice`
@@ -1356,7 +1391,7 @@
 - **Implementation Groups**: `saas_uncertified`
 - **Description**: Maintain regular backups with verified restore tests, immutable/encrypted storage, documented and annually tested BCP/DRP plans, and defined RTO/RPO.
 
-##### Q106. `saas_backup_and_business_continuity:q1`
+##### Q109. `saas_backup_and_business_continuity:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_backup_and_business_continuity:q1`
 - **Question**: Does the contract require automated backups to be encrypted, immutable, and verified through regular documented restoration tests?
 - **Type**: `unique_choice`
@@ -1365,7 +1400,7 @@
   - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q107. `saas_backup_and_business_continuity:q2`
+##### Q110. `saas_backup_and_business_continuity:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_backup_and_business_continuity:q2`
 - **Question**: Does the contract require the provider to maintain documented BCP/DRP plans tested at least annually, with contractually defined RTO and RPO targets?
 - **Type**: `unique_choice`
@@ -1379,7 +1414,7 @@
 - **Implementation Groups**: `saas_uncertified`
 - **Description**: Select subcontractors with sufficient security guarantees, provide prior notice of sub-processor changes with a right to object, prohibit unauthorized AI model training on customer data, and preserve full vendor liability.
 
-##### Q108. `saas_subcontractor_management:q1`
+##### Q111. `saas_subcontractor_management:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_subcontractor_management:q1`
 - **Question**: Does the contract require the vendor to perform formal security due diligence on subcontractors, enforce back-to-back security clauses, and assume full liability for all downstream subcontractors?
 - **Type**: `unique_choice`
@@ -1388,7 +1423,7 @@
   - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q109. `saas_subcontractor_management:q2`
+##### Q112. `saas_subcontractor_management:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_subcontractor_management:q2`
 - **Question**: Does the contract explicitly prohibit the provider and its sub-processors from using customer data to train or fine-tune AI/ML models without prior written customer authorization?
 - **Type**: `unique_choice`
@@ -1402,7 +1437,7 @@
 - **Implementation Groups**: `saas_app`
 - **Description**: Verify SaaS contractual right to audit and independent penetration testing governance.
 
-##### Q110. `saas_audit_and_compliance:q1`
+##### Q113. `saas_audit_and_compliance:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_audit_and_compliance:q1`
 - **Question**: Does the contract legally grant the client (or an authorized independent third party) the right to audit the provider and obtain compliance evidence to verify adherence to contractual security obligations?
 - **Type**: `unique_choice`
@@ -1411,7 +1446,7 @@
   - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q111. `saas_audit_and_compliance:q2`
+##### Q114. `saas_audit_and_compliance:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_audit_and_compliance:q2`
 - **Question**: How is independent penetration testing governed and performed on the SaaS platform?
 - **Type**: `unique_choice`
@@ -1425,7 +1460,7 @@
 - **Implementation Groups**: `saas_app`
 - **Description**: Maintain PCI DSS certification for in-scope payment environments, provide annual AOCs, implement dedicated cardholder incident procedures, and immediately notify payment incidents.
 
-##### Q112. `saas_pci_dss:q1`
+##### Q115. `saas_pci_dss:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_pci_dss:q1`
 - **Question**: Is the application or service in scope for PCI DSS? (e.g., processes, stores, or transmits cardholder data, connects to the Cardholder Data Environment, or can impact the security of the CDE)
 - **Type**: `unique_choice`
@@ -1433,7 +1468,7 @@
   - `c1`: No - Out of scope / Not applicable *(100 pts; compute_result: true)*
   - `c2`: Yes - In scope for PCI DSS *(0 pts)*
 
-##### Q113. `saas_pci_dss:q2`
+##### Q116. `saas_pci_dss:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_pci_dss:q2`
 - **Question**: If in scope for PCI DSS, is the SaaS vendor PCI DSS certified (with a valid annual Attestation of Compliance / AOC covering the service)?
 - **Type**: `unique_choice`
@@ -1443,7 +1478,7 @@
   - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
-##### Q114. `saas_pci_dss:q3`
+##### Q117. `saas_pci_dss:q3`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_pci_dss:q3`
 - **Question**: If in scope for PCI DSS, does the contract require the provider to maintain active PCI DSS certification, provide an annual AOC, and enforce dedicated payment incident procedures with immediate notification?
 - **Type**: `unique_choice`
@@ -1458,7 +1493,7 @@
 - **Implementation Groups**: `saas_app`
 - **Description**: Implement corrective actions for breaches, deliver documented remediation plans, establish compensatory controls, and grant rights of access suspension or contract termination for severe breaches.
 
-##### Q115. `saas_non_conformity_remediation:q1`
+##### Q118. `saas_non_conformity_remediation:q1`
 - **URN**: `urn:intuitem:risk:req_node:appsec:saas_non_conformity_remediation:q1`
 - **Question**: Does the contract mandate formal remediation plans and compensatory measures for identified security gaps, with explicit rights to suspend access or terminate for repeated breaches?
 - **Type**: `unique_choice`

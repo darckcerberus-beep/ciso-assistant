@@ -12,13 +12,13 @@
 
 The **CISO Assistant Automation & Orchestration Platform** is an enterprise-grade Governance, Risk, and Compliance (GRC) automation engine. It bridges the gap between static compliance audits and operational risk management by establishing a **continuous, automated, and mathematically rigorous workflow**:
 
-1. **Intake & Contextual Assessment:** Ingests audit questionnaires, third-party vendor reviews, and compliance answers via REST API, YAML application profiles, and self-contained library frameworks (`YML/appsec.yml`, `YML/vendor-entity-assessment.yaml`, `YML/vendor-due-diligence.yaml`, `YML/newDPP.yml`, `YML/recyf.yml`, `YML/nist-cst-2.0.yaml`).
+1. **Intake & Contextual Assessment:** Ingests audit questionnaires, third-party vendor reviews, and compliance answers via REST API, YAML application profiles, and self-contained library frameworks (`YML/appsec.yml`, `YML/vendor-due-diligence.yaml`, `YML/newDPP.yml`, `YML/recyf.yml`, `YML/nist-cst-2.0.yaml`).
 2. **Design-Phase Security by Design vs. Existing Applications:** Distinguishes greenfield applications (`To be built`) from existing production systems (`Existing app`) in `application_description:q3`, provisioning pre-Go-Live `to_do` control checklists, suppressing false-positive audit findings for `Designed / Planned for Go-Live` controls, and automatically raising Risk Scenarios whenever a control is explicitly declined (`deprecated`).
 3. **Multi-Step Implementation Groups & Specialist Delegation:** Dynamically triggers technical tracks via `select_implementation_groups` while letting initial respondents delegate specialist tracks (`infra`, `custom_app`, `cots_app`, `internet_facing`, `saas_app`, `saas_uncertified`) with contact capture and orchestrator dispatch.
 4. **Dynamic Risk Derivation:** Automatically calculates **Likelihood** and **Impact** scores from compliance answers (including multi-dimensional Data Classification and GDPR data-subject volume scaling), generating risk scenarios across a standardized $4 \times 4$ Risk Matrix.
 5. **Remediation & Priority Synchronization:** Dynamically provisions applied security controls (`active`, `planned`, `deprecated`) and calculates urgent action priorities ($P1$ Urgent to $P4$ Low) directly tied to risk levels.
 6. **Vulnerability & Finding Provisioning:** Automatically identifies compliance gaps, generating formal audit findings linked to threats and asset-scoped vulnerabilities.
-7. **Entity vs. Solution TPRM:** Cleanly separates organization-level vendor assessments (`vendor-entity-assessment.yaml`, 19 requirements) from solution-level assessments (`appsec.yml`, 48 assessable requirements) and comprehensive vendor due diligence (`vendor-due-diligence.yaml`, 80 requirements), backed by strict Actor resolution and third-party respondent access management.
+7. **Third-Party Risk Management (TPRM):** Full modeling of external suppliers, vendor due diligence (`vendor-due-diligence.yaml`, 80 requirements), entity assessments, and representative assignments backed by strict Actor resolution and third-party respondent access management.
 8. **NIS2 / ANSSI ReCyF Domain Provisioning:** Idempotently provisions a dedicated `NIS2 - ReCyF` domain with 10 specialized perimeters and primary/supporting assets mapped to ANSSI ReCyF v2.5 (152 assessable requirements across 20 objectives).
 9. **Modern Web UI & Real-Time Orchestration:** Browser-based orchestration console mirroring all CLI features with a live Server-Sent Events (SSE) execution drawer and background task queue.
 10. **Disaster Recovery & Framework Version Snapshots:** Triple-tier backup facilities including server-side database dumps, portable JSON workspace snapshots with SHA-256 cryptographic verification, and cross-version framework & questionnaire answers snapshots with semantic remapping and live diffing.
@@ -26,7 +26,7 @@ The **CISO Assistant Automation & Orchestration Platform** is an enterprise-grad
 ```mermaid
 flowchart TD
     subgraph INTAKE ["1. Intake, Profiling & TPRM"]
-        Q["Self-Contained Frameworks (AppSec v65, VEA, VDD, DPP, ReCyF)"] --> CA["Compliance Assessment & IG Tracks"]
+        Q["Self-Contained Frameworks (AppSec v65, VDD, DPP, ReCyF)"] --> CA["Compliance Assessment & IG Tracks"]
         TPRM["Third-Party Risk (Entities & Solutions)"] --> EA["Entity Assessment (Strict Actor Binding)"]
         SBD["Lifecycle Stage: To Be Built vs Existing App"] --> CA
         YML["YAML Profile Importer (28 Profiles)"] --> CA
@@ -65,7 +65,7 @@ flowchart TD
 | **Greenfield / Design-Phase Security** | New projects fail production-style audits with dozens of false-positive non-compliance findings before launch. | **Lifecycle-Aware Design Checklists**: `To be built` apps get a `to_do` control checklist; planned controls suppress false findings while `deprecated` controls automatically raise tracked Risk Scenarios. | Seamless shift-left Security by Design with auditable risk acceptance. |
 | **Audit-to-Risk Translation** | Weeks of manual spreadsheet mapping between audit questions and risk registers. | **Instant & Automated**: Real-time evaluation of risk scenarios as soon as an audit is answered. | **95% reduction** in risk assessment turnaround time. |
 | **Multi-Team Questionnaire Silos** | One respondent stuck answering out-of-domain questions (e.g., business owner asked about OS patching or WAFs). | **Multi-Step IG Delegation**: Respondents self-answer known tracks and delegate specialist tracks (`infra`, `custom_app`, `saas_uncertified`) with contact capture for orchestrator dispatch. | Higher answer accuracy and faster assessment turnaround. |
-| **Entity vs. Solution TPRM Redundancy** | Vendors asked the same questions repeatedly for corporate governance and every SaaS product. | **De-Duplicated Entity/Solution Split**: `vendor-entity-assessment.yaml` evaluates corporate hygiene once per vendor while `appsec.yml` assesses each product/SaaS solution. | Zero duplicate questions; clean CISO Assistant Entity/Solution alignment. |
+| **Third-Party Risk (TPRM)** | Disconnected supplier spreadsheets and fragile manual user provisioning for vendor audits. | **Built-in TPRM & Strict Actor Binding**: Vendor Due Diligence (`vendor-due-diligence.yaml`), supplier scoring, and verified Actor/respondent access provisioning. | Scalable vendor due diligence and compliance visibility. |
 | **Control Prioritization** | Arbitrary or subjective prioritization; teams struggle to know what to fix first. | **Dynamic Risk-Driven Prioritization**: Controls inherit P1–P4 priorities directly from scenario severity, excluding `deprecated` controls from planned mitigations. | Engineers focus on highest-impact security gaps first. |
 | **Framework Upgrades & Answer Drift** | Updating a framework YAML wipes or orphans respondent answers when question URNs evolve. | **Framework Answers Snapshots**: Pre-update JSON snapshots, live diffing, dry-run validation, and semantic cross-version answer remapping. | Safe, zero-data-loss framework iteration in production. |
 | **Multi-Interface Orchestration** | CLI-only tools inaccessible to compliance directors and management. | **Modern Web UI & Live Drawer**: Browser dashboard with real-time SSE execution logs, status cards, task queue, and 37 REST API endpoints. | Democratized access across technical and non-technical stakeholders. |
@@ -75,7 +75,7 @@ flowchart TD
 ## Detailed Platform Capabilities & Feature Breakdown
 
 ### 1. Design-Phase Security by Design vs. Existing Applications (`To be built` vs. `Existing app`)
-- **Lifecycle Detection (`application_description:q3`):** Distinguishes greenfield projects (`To be built`) from live production systems (`Existing app`).
+- **Lifecycle Detection (`application_description:q3` → `new_app` vs. `existing_app`):** Distinguishes greenfield projects (`To be built` → `new_app` IG showing only streamlined `design_hosting` profiling with zero operational "what is in place" or track-delegation questions) from live production systems (`Existing app` → `existing_app` IG showing `hosting` Q4–Q9 delegation and operational tracks).
 - **77 `Designed / Planned for Go-Live` Choices (`c_planned`):** Technical and SaaS requirements in `YML/appsec.yml` provide intermediate pre-production choices (*"Designed / Planned for Go-Live"* / *"In Negotiation"*) so teams can record planned controls before deployment.
 - **Pre-Production Audit Findings Suppression (`_is_planned_only_gap`):** For `To be built` applications, controls answered as `"Designed / Planned for Go-Live"` are tracked as `to_do` Applied Controls rather than generating false-positive Audit Findings; explicit `"No"` / `0%` rejections still generate Audit Findings.
 - **Automated Design-Phase Control Checklist (`--design-controls`, Menu Option 16, `/api/design-controls`):**
@@ -86,9 +86,9 @@ flowchart TD
   - Any control marked `deprecated` is excluded from planned mitigations and automatically raises its linked Risk Scenario at **maximum likelihood (Level 4)** with empty mitigating control lists, while pruning stale scenarios if the control is later accepted.
 - *Full guide: [docs/design_phase_controls_guide.md](docs/design_phase_controls_guide.md).*
 
-### 2. Self-Contained AppSec Framework (`YML/appsec.yml`, v65) & Multi-Step IG Delegation
+### 2. Self-Contained AppSec Framework (`YML/appsec.yml`, v66) & Multi-Step IG Delegation
 - **Single Self-Contained Library:** Consolidated all requirement nodes, questions, risk matrix, 45 risk scenarios, 27 reference controls, 9 threats, and 19 vulnerabilities into `YML/appsec.yml` (removing legacy split files `appsec_manual.yml` and `appsec_objects.yml`).
-- **61 Requirement Nodes / 48 Assessable Nodes / 115 Questions across 8 Implementation Groups:** `info`, `baseline`, `custom_app`, `cots_app`, `infra`, `internet_facing`, `saas_app`, and `saas_uncertified`.
+- **62 Requirement Nodes / 49 Assessable Nodes / 118 Questions across 10 Implementation Groups:** `info`, `new_app`, `existing_app`, `baseline`, `custom_app`, `cots_app`, `infra`, `internet_facing`, `saas_app`, and `saas_uncertified`.
 - **10 Conditional IG Dependency Rules & Track Delegation:** Profiling questions (`hosting:q1`–`q2`, `saas_contract_compliance:q2`) determine applicable tracks, while readiness/delegation questions (`hosting:q4`–`q9` + `_delegate` fields, `saas_contract_compliance:q3` + `q3_delegate`) either activate the IG immediately for the current respondent or queue it for specialist assignment via `--select-groups`, `--add-groups`, `--assign-groups`, Menu Options `13`/`14`, and Web UI endpoints.
 - **Software Patchability & Obsolescence + AI Governance:** Includes `software_patchability_and_obsolescence` (4 questions across self-hosted Custom & COTS apps), `saas_subcontractor_management:q2` (prohibition of using customer data for AI model training), consolidated edge WAF/reverse proxy in `api_security_and_rate_limiting`, and comprehensive GDPR Art. 28 residency & DPA controls.
 
@@ -128,11 +128,11 @@ flowchart TD
 - **Lifecycle-Aware Finding Generation:** Creates standardized audit findings for compliance gaps (`non_compliant`, `partially_compliant`, or score $<100\%$), while suppressing false-positive findings for `Designed / Planned for Go-Live` gaps on `To be built` applications.
 - **Threat & Asset-Scoped Vulnerability Linking:** Idempotently provisions library threats and asset-scoped vulnerabilities before linking them to risk scenarios and audit findings.
 
-### 7. Third-Party Risk Management (TPRM), Entity vs. Solution Split & Strict Actor Safeguards
-- **Entity vs. Solution Architecture:**
-  - **Entity Level (`YML/vendor-entity-assessment.yaml`, v2):** 6 domains (`PROF`, `GOV`, `LEGAL`, `SEC`, `INC`, `SCM`), 19 assessable requirements, 6 risk scenarios, and 3 dynamic IGs (`info`, `critical_entity`, `subprocessors_used`), de-duplicated against `appsec.yml`.
-  - **Solution Level (`YML/appsec.yml`, v65):** Application and SaaS product security controls (48 assessable requirements, 45 risk scenarios).
+### 7. Third-Party Risk Management (TPRM) & Strict Actor Safeguards
+- **Vendor Due Diligence & Organization Modeling:**
+  - **Multi-Tenant Hierarchy:** Full modeling of Domains, Folders, Perimeters, Assets, External Entities, and TPRM Entity Assessments.
   - **Comprehensive VDD (`YML/vendor-due-diligence.yaml`, v5):** 12 domains, 80 assessable requirements, 10 risk scenarios, and 8 dynamic IGs.
+  - **Supplier Scoring:** Captures supplier criticality ($1-4$), cybersecurity maturity ($1-4$), trust level ($1-4$), and qualitative conclusion (`ok`, `warning`, `blocker`).
 - **Strict Actor Resolution & Third-Party Respondent Provisioning (`classes/core/user.py`, `classes/audits/entity_assessment.py`):**
   - `UserDict.ensure_user_is_assignable_actor(...)` guarantees that internal and third-party users have an `/api/actors/` record and appropriate respondent group access in the target folder.
   - Refuses to silently fall back to an unrelated/default user when an Actor cannot be resolved (`RuntimeError` in `ExamplesManager` / explicit `ERROR` skip in `EntityAssessment`).
@@ -183,7 +183,7 @@ The platform includes **28 ready-to-deploy profiles** in `test_data/` across 3 f
 ### 11. Multi-Source Framework Loading & Relational Schema Validation
 - **Automated Pre-Operation Backup Safeguards:** Automatically captures a JSON workspace snapshot, DB dump, or framework answers snapshot before any framework load, force-reload, or unload (`--backup-before-load`).
 - **Built-in Stored Library Catalog (375+ Frameworks) & Custom Local Ingestion:** Loads from `/api/stored-libraries/` or local YAML/Excel files with `!include` support and safe unloading.
-- **Deep Relational Integrity Testing (`tests/test_yaml_integrity.py`):** Validates global URN uniqueness, hierarchy consistency, risk scenario/threat/vulnerability/control foreign keys, choice scoring consistency, splash-screen standards, respondent field visibility, and 4×4 matrix integrity across `appsec.yml`, `newDPP.yml`, `vendor-due-diligence.yaml`, and `vendor-entity-assessment.yaml`.
+- **Deep Relational Integrity Testing (`tests/test_yaml_integrity.py`):** Validates global URN uniqueness, hierarchy consistency, risk scenario/threat/vulnerability/control foreign keys, choice scoring consistency, splash-screen standards, respondent field visibility, and 4×4 matrix integrity across `appsec.yml`, `newDPP.yml`, and `vendor-due-diligence.yaml`.
 
 ### 12. Operational Safety & Dynamic Centralized Logging
 - **Protected Administrator Accounts:** `UserDict` safeguards prevent accidental deletion of primary administrative accounts (`admin@ciso.local`).
@@ -405,9 +405,7 @@ ciso-assistant/
 │   ├── test_web_ui.py
 │   └── test_yaml_integrity.py
 └── YML/                                # GRC Frameworks, Matrices & Domain Models
-    ├── appsec.yml                      # Self-contained AppSec Framework (v65: 48 assessable reqs, 115 Qs, 45 scenarios)
-    ├── vendor-entity-assessment.yaml   # Simplified Entity-level TPRM Framework (v2: 19 reqs, 6 scenarios)
-    ├── vendor-entity-assessment.md     # Entity vs. Solution TPRM specification
+    ├── appsec.yml                      # Self-contained AppSec Framework (v66: 49 assessable reqs, 118 Qs, 45 scenarios)
     ├── vendor-due-diligence.yaml       # Comprehensive Vendor Due Diligence Framework (v5: 80 reqs, 10 scenarios)
     ├── vendor-due-diligence.md         # VDD framework specification
     ├── newDPP.yml                      # Multi-level DPP Framework (v3: 9 assessable reqs, 7 scenarios)

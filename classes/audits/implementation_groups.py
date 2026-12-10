@@ -821,8 +821,10 @@ def determine_implementation_groups_triggered_by_others(
                                 matched_c = c
                                 for grp in c.get("select_implementation_groups", []) or []:
                                     if grp:
-                                        triggered_canonical_set.add(_canonical(grp))
-                                        ciso_assistant_triggered_groups.add(_canonical(grp))
+                                        can_g = _canonical(grp)
+                                        triggered_canonical_set.add(can_g)
+                                        ciso_assistant_triggered_groups.add(can_g)
+                                        ciso_assistant_triggered_ref_ids.add(ref_map.get(str(grp).lower(), str(grp)))
                         for dep in ig_dependencies:
                             if _check_dep_match(dep, k_str, q_k, a_v, matched_choice=matched_c):
                                 _record_dep_match(dep)
@@ -924,6 +926,21 @@ def determine_implementation_groups_triggered_by_others(
     # Groups triggered by CISO Assistant (via choice-level select_implementation_groups
     # when respondent answers "I can answer this track") are automatically active in assessment
     active_canonical_set.update(ciso_assistant_triggered_groups)
+
+    # For new applications ("To be built" -> new_app), operational "what is in place"
+    # questionnaire tracks are not asked, so suppress candidate & pending operational dependencies.
+    is_new_app_lifecycle = "new_app" in ciso_assistant_triggered_ref_ids
+    if is_new_app_lifecycle:
+        explicit_active: set[str] = set(ciso_assistant_triggered_groups)
+        if active_groups:
+            for ag in (active_groups if isinstance(active_groups, (list, tuple, set)) else [active_groups]):
+                if ag:
+                    explicit_active.add(_canonical(ag))
+        for d in candidate_dependencies:
+            c_grp = d.get("canonical_group_name")
+            if c_grp and c_grp not in explicit_active:
+                triggered_canonical_set.discard(c_grp)
+        candidate_dependencies = []
 
     pending_dependencies: list[dict[str, Any]] = []
     for d in candidate_dependencies:
@@ -1227,6 +1244,95 @@ def set_implementation_groups(payload: dict[str, Any], framework_id: Any, groups
     return payload
 
 
+def _resolve_design_hosting_control_tracks(answers: Any) -> list[str]:
+    """Derive applicable AppSec security control tracks from `design_hosting` (or `hosting`) answers.
+
+    Because new applications (`To be built`) skip operational questionnaires and track-delegation
+    questions, `design_hosting:q1` (delivery model), `design_hosting:q2` (network exposure), and
+    `design_hosting:q3` (SaaS vendor certification) directly determine which control tracks are
+    provisioned as a `to_do` design-phase checklist.
+    """
+    pairs: list[tuple[str, str, str]] = []  # (req_ref, q_key, ans_val)
+
+    def _collect(req: str, qk: str, val: Any) -> None:
+        if val is None:
+            return
+        vals = val if isinstance(val, (list, tuple)) else [val]
+        for v in vals:
+            v_str = str(v).strip()
+            if v_str:
+                pairs.append((req.strip().lower(), qk.strip().lower(), v_str.lower()))
+
+    if isinstance(answers, list):
+        for row in answers:
+            if not isinstance(row, dict):
+                continue
+            req = str(row.get("requirement") or "").strip()
+            if isinstance(row.get("answers"), list):
+                for sub in row["answers"]:
+                    if isinstance(sub, dict):
+                        _collect(req, str(sub.get("question") or ""), sub.get("answer") or sub.get("choices") or sub.get("text"))
+            else:
+                _collect(req, str(row.get("question") or ""), row.get("answer") or row.get("choices") or row.get("text"))
+    elif isinstance(answers, dict):
+        for k, v in answers.items():
+            k_str = str(k).strip()
+            if isinstance(v, dict):
+                for qk, av in v.items():
+                    _collect(k_str, str(qk), av)
+            else:
+                req_guess = ""
+                if "design_hosting" in k_str.lower():
+                    req_guess = "design_hosting"
+                elif ":hosting:" in k_str.lower():
+                    req_guess = "hosting"
+                _collect(req_guess, k_str, v)
+
+    delivery: str | None = None  # "custom" | "cots" | "saas"
+    internet_facing = False
+    saas_uncertified = False
+
+    for req, qk, ans in pairs:
+        is_dh = req == "design_hosting" or "design_hosting" in qk or "design_hosting" in ans
+        is_h = req == "hosting" or ":hosting:" in qk or ":hosting:" in ans
+        if not (is_dh or is_h):
+            continue
+
+        is_q1 = qk in ("q1",) or qk.endswith(":q1") or "delivery and hosting model" in qk
+        is_q2 = qk in ("q2",) or qk.endswith(":q2") or "network exposure" in qk
+        is_q3 = is_dh and (qk in ("q3",) or qk.endswith(":q3") or "iso/iec 27001" in qk or "soc 2" in qk)
+
+        if is_q1:
+            if ans.endswith(":q1:c1") or ans == "c1" or "custom software" in ans or "in-house" in ans:
+                delivery = "custom"
+            elif ans.endswith(":q1:c2") or ans == "c2" or "bought software" in ans or "cots" in ans:
+                delivery = "cots"
+            elif ans.endswith(":q1:c3") or ans == "c3" or "saas" in ans or "third-party" in ans:
+                delivery = "saas"
+        elif is_q2:
+            if ans.endswith(":q2:c2") or ans == "c2" or "internet-facing" in ans or "public web" in ans:
+                internet_facing = True
+        elif is_q3:
+            if ans.endswith(":q3:c2") or ans == "c2" or ans.startswith("no") or "not certified" in ans:
+                saas_uncertified = True
+
+    tracks: list[str] = []
+    if delivery == "custom":
+        tracks.extend(["baseline", "custom_app", "infra"])
+        if internet_facing:
+            tracks.append("internet_facing")
+    elif delivery == "cots":
+        tracks.extend(["baseline", "cots_app", "infra"])
+        if internet_facing:
+            tracks.append("internet_facing")
+    elif delivery == "saas":
+        tracks.extend(["baseline", "saas_app"])
+        if saas_uncertified:
+            tracks.append("saas_uncertified")
+
+    return tracks
+
+
 def extract_design_controls_for_groups(
     framework_id: Any,
     implementation_groups: list[str] | None = None,
@@ -1331,7 +1437,14 @@ def extract_design_controls_for_groups(
         )
         for g in trig.get("visible_groups", []) or []:
             if isinstance(g, dict):
-                _add_ig(g.get("ref_id") or g.get("name") or "")
+                g_ref = str(g.get("ref_id") or g.get("name") or "").strip()
+                if g_ref.lower() not in ("new_app", "existing_app"):
+                    _add_ig(g_ref)
+
+        # Derive applicable security control tracks from streamlined new-application
+        # profiling (`design_hosting:q1`/`q2`/`q3`) as well as legacy `hosting:q1`/`q2`.
+        for extra_ig in _resolve_design_hosting_control_tracks(answers):
+            _add_ig(extra_ig)
 
     resolved_ig_set = {g.lower() for g in resolved_igs}
 

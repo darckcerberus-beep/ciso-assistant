@@ -1112,25 +1112,39 @@ class TestYamlIntegrity(unittest.TestCase):
                         f"Question {q_urn} in {ref_id} must not have cross-node depends_on",
                     )
 
-        # Chapter 1 profiling requirements are scoped to info
+        # Chapter 1 core profiling requirements are scoped to info;
+        # design_hosting is scoped to new_app and hosting is scoped to existing_app
         chapter1_reqs = [
             "instructions_splash",
             "info",
+            "application_description",
             "stakeholder_identification",
             "data_classification",
-            "hosting",
         ]
         for ref_id in chapter1_reqs:
             node = appsec_fw["req_nodes"].get(f"urn:intuitem:risk:req_node:appsec:{ref_id}")
             self.assertIsNotNone(node, f"Chapter 1 profiling node {ref_id} missing in appsec")
             self.assertEqual(node.get("implementation_groups"), ["info"], f"{ref_id} must be scoped to ['info']")
 
-        for ref_id in ["baseline_splash", "thank_you_splash"]:
-            node = appsec_fw["req_nodes"].get(f"urn:intuitem:risk:req_node:appsec:{ref_id}")
-            self.assertIsNotNone(node, f"Splash node {ref_id} missing in appsec")
-            groups = node.get("implementation_groups", [])
-            self.assertIn("info", groups, f"{ref_id} missing info group")
-            self.assertIn("baseline", groups, f"{ref_id} missing baseline group")
+        design_hosting_node = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:design_hosting")
+        self.assertIsNotNone(design_hosting_node, "design_hosting node missing in appsec")
+        self.assertEqual(design_hosting_node.get("implementation_groups"), ["new_app"])
+
+        hosting_node_ch1 = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:hosting")
+        self.assertIsNotNone(hosting_node_ch1, "hosting node missing in appsec")
+        self.assertEqual(hosting_node_ch1.get("implementation_groups"), ["existing_app"])
+
+        baseline_splash = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:baseline_splash")
+        self.assertIsNotNone(baseline_splash, "Splash node baseline_splash missing in appsec")
+        self.assertEqual(baseline_splash.get("implementation_groups"), ["existing_app", "baseline"])
+
+        thanks_splash = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:thank_you_splash")
+        self.assertIsNotNone(thanks_splash, "Splash node thank_you_splash missing in appsec")
+        thanks_groups = thanks_splash.get("implementation_groups", [])
+        self.assertIn("info", thanks_groups)
+        self.assertIn("new_app", thanks_groups)
+        self.assertIn("existing_app", thanks_groups)
+        self.assertIn("baseline", thanks_groups)
 
         # Universal IAM requirements are grouped under the baseline track
         iam_ch = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:iam_chapter")
@@ -1519,9 +1533,11 @@ class TestYamlIntegrity(unittest.TestCase):
         self.assertIn("infra", ig_defs)
         self.assertFalse(ig_defs["infra"].get("default_selected", False))
 
-        # 2. In merged model, choice c1 triggers IG in CISO Assistant, choice c2 leaves it in orchestrator
+        # 2. In merged model, application_description:q3 routes new_app vs existing_app,
+        # and choice c1 on existing-app track questions triggers IGs in CISO Assistant
         ig_choice_map = {
-            "urn:intuitem:risk:req_node:appsec:application_description:q4:c1": ["design_sbd"],
+            "urn:intuitem:risk:req_node:appsec:application_description:q3:c1": ["new_app"],
+            "urn:intuitem:risk:req_node:appsec:application_description:q3:c2": ["existing_app"],
             "urn:intuitem:risk:req_node:appsec:hosting:q4:c1": ["baseline"],
             "urn:intuitem:risk:req_node:appsec:hosting:q5:c1": ["custom_app"],
             "urn:intuitem:risk:req_node:appsec:hosting:q6:c1": ["cots_app"],
@@ -1547,13 +1563,13 @@ class TestYamlIntegrity(unittest.TestCase):
                             f"Choice {urn} in appsec must not have select_implementation_groups",
                         )
 
-        # 3. Chapter 1 profiling questions are scoped to info group
+        # 3. Chapter 1 core profiling nodes are scoped to info; design_hosting -> new_app; hosting -> existing_app
         chapter1_nodes = [
             "instructions_splash",
             "info",
+            "application_description",
             "stakeholder_identification",
             "data_classification",
-            "hosting",
         ]
         for ref_id in chapter1_nodes:
             node = appsec_fw["req_nodes"].get(f"urn:intuitem:risk:req_node:appsec:{ref_id}")
@@ -1564,11 +1580,20 @@ class TestYamlIntegrity(unittest.TestCase):
                 f"Node {ref_id} in appsec must be scoped to ['info']",
             )
 
-        # In appsec, hosting node contains hosting model (q1), network exposure (q2),
-        # respondent assignment questions for each triggered implementation group (q4-q9),
-        # and conditional free text delegate form fields for designating assignees (q4_delegate - q9_delegate)
+        design_hosting = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:design_hosting")
+        self.assertIsNotNone(design_hosting, "Node design_hosting missing in appsec")
+        self.assertEqual(design_hosting.get("implementation_groups"), ["new_app"])
+        self.assertEqual(len(design_hosting.get("questions", {})), 3)
+        for q_urn, q_obj in design_hosting.get("questions", {}).items():
+            self.assertNotIn("somebody else", q_obj.get("text", "").lower())
+            self.assertNotIn("who can answer", q_obj.get("text", "").lower())
+            self.assertFalse(q_urn.endswith("_delegate"))
+            for c in q_obj.get("choices", []):
+                self.assertNotIn("select_implementation_groups", c)
+
         hosting_node = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:hosting")
         self.assertIsNotNone(hosting_node, "Node hosting missing in appsec")
+        self.assertEqual(hosting_node.get("implementation_groups"), ["existing_app"])
         self.assertEqual(len(hosting_node.get("questions", {})), 14)
         self.assertNotIn("urn:intuitem:risk:req_node:appsec:hosting:q3", hosting_node.get("questions", {}))
         self.assertNotIn("urn:intuitem:risk:req_node:appsec:hosting:q10", hosting_node.get("questions", {}))
@@ -1705,8 +1730,8 @@ class TestYamlIntegrity(unittest.TestCase):
         # network_exposure is no longer a standalone node
         self.assertNotIn("urn:intuitem:risk:req_node:appsec:network_exposure", appsec_fw["req_nodes"])
 
-        # 4. Total requirement nodes (61) and scenarios (45)
-        self.assertEqual(len(appsec_fw["req_nodes"]), 61)
+        # 4. Total requirement nodes (62) and scenarios (45)
+        self.assertEqual(len(appsec_fw["req_nodes"]), 62)
         self.assertEqual(len(appsec_fw["scenarios"]), 45)
         self.assertEqual(len(appsec_fw["threats"]), 9)
         self.assertEqual(len(appsec_fw["vulns"]), 19)
@@ -2271,12 +2296,12 @@ class TestYamlIntegrity(unittest.TestCase):
             linked_req_urns = {s.get("likelihood") for s in scenarios.values() if s.get("likelihood")}
             linked_req_refs = {urn.split(":")[-1] for urn in linked_req_urns if urn}
 
-            # Assessable nodes excluding profiling nodes (data_classification, hosting, application_description)
+            # Assessable nodes excluding profiling nodes (data_classification, hosting, design_hosting, application_description)
             req_nodes = fw["req_nodes"]
             assessable_sec_nodes = {
                 ref_id: rn for urn, rn in req_nodes.items()
                 if rn.get("assessable") and (ref_id := rn.get("ref_id")) not in (
-                    "data_classification", "hosting", "application_description"
+                    "data_classification", "hosting", "design_hosting", "application_description"
                 )
             }
 
@@ -2417,6 +2442,8 @@ class TestYamlIntegrity(unittest.TestCase):
         q3 = qs["urn:intuitem:risk:req_node:appsec:application_description:q3"]
         self.assertEqual(len(q3["choices"]), 2)
         self.assertEqual([c["value"] for c in q3["choices"]], ["To be built", "Existing app"])
+        self.assertEqual(q3["choices"][0].get("select_implementation_groups"), ["new_app"])
+        self.assertEqual(q3["choices"][1].get("select_implementation_groups"), ["existing_app"])
         self.assertNotIn("urn:intuitem:risk:req_node:appsec:application_description:q4", qs)
         self.assertNotIn("urn:intuitem:risk:req_node:appsec:application_description:q4_delegate", qs)
 

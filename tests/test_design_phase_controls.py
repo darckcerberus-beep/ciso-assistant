@@ -41,6 +41,44 @@ class TestDesignPhaseControlExtraction(unittest.TestCase):
         self.assertIn("urn:intuitem:risk:control:appsec:encrypt_data_at_rest", urns)
         self.assertNotIn("urn:intuitem:risk:control:appsec:saas_contract_compliance_control", urns)
 
+    def test_extract_controls_from_design_hosting_custom_internet(self):
+        """New applications using streamlined design_hosting should extract matching tracks without delegation questions."""
+        answers = {
+            "application_description": {
+                "q3": "To be built",
+            },
+            "design_hosting": {
+                "q1": "Custom software created and deployed by my teams (In-house development)",
+                "q2": "Internet-facing (Public Web / Mobile API)",
+            },
+        }
+        res = extract_design_controls_for_groups("appsec", answers=answers, yaml_path="YML/appsec.yml")
+        igs = set(res["implementation_groups"])
+
+        self.assertIn("info", igs)
+        self.assertIn("baseline", igs)
+        self.assertIn("custom_app", igs)
+        self.assertIn("infra", igs)
+        self.assertIn("internet_facing", igs)
+        self.assertNotIn("existing_app", igs)
+        self.assertNotIn("saas_app", igs)
+        self.assertNotIn("cots_app", igs)
+        self.assertGreater(res["total_controls"], 10)
+
+    def test_extract_controls_from_design_hosting_saas_uncertified(self):
+        """New uncertified SaaS apps via design_hosting:q3 should extract baseline + saas_app + saas_uncertified controls."""
+        answers = {
+            "application_description": {"q3": "To be built"},
+            "design_hosting": {
+                "q1": "SaaS (Third-party software hosted and operated by a vendor)",
+                "q3": "No - Not certified (or certification status not yet confirmed)",
+            },
+        }
+        res = extract_design_controls_for_groups("appsec", answers=answers, yaml_path="YML/appsec.yml")
+        igs = set(res["implementation_groups"])
+        self.assertEqual(igs, {"info", "baseline", "saas_app", "saas_uncertified"})
+        self.assertGreater(res["total_controls"], 5)
+
     def test_extract_controls_from_explicit_groups_saas_certified(self):
         """Explicit implementation groups for a certified SaaS app should only extract info + baseline + saas_app."""
         res = extract_design_controls_for_groups(

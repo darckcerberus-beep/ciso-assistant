@@ -6,7 +6,7 @@ This document provides a technical reference for the multi-framework Risk Assess
 
 ## 1. Overview and Core Philosophy
 
-In this platform, risk assessments and risk scenarios are **dynamically derived from compliance audit results and design-phase control decisions** across all supported YAML frameworks (`YML/appsec.yml`, `YML/newDPP.yml`, `YML/vendor-due-diligence.yaml`, and `YML/vendor-entity-assessment.yaml`):
+In this platform, risk assessments and risk scenarios are **dynamically derived from compliance audit results and design-phase control decisions** across all supported YAML frameworks (`YML/appsec.yml`, `YML/newDPP.yml`, and `YML/vendor-due-diligence.yaml`):
 
 - A **Compliance Assessment** captures questionnaire responses against scoped framework requirements.
 - The **Risk Engine** translates compliance scores ($0$–$100\%$) into **Likelihood** ($1$–$4$) and evaluates single- or multi-dimensional Data Classification + GDPR answers into **Impact** ($1$–$4$).
@@ -45,7 +45,6 @@ flowchart TD
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | [`YML/appsec.yml`](../YML/appsec.yml) | `appsec` | v65 | 48 | **45** | Multi-dimensional `data_classification` (`q1`–`q4`: 2D business matrix + GDPR volume scaling) |
 | [`YML/vendor-due-diligence.yaml`](../YML/vendor-due-diligence.yaml) | `vendor-due-diligence` | v5 | 80 | **10** | `PROF.01` (Data Confidentiality Tier) & `PROF.02` (Service Availability Tier) |
-| [`YML/vendor-entity-assessment.yaml`](../YML/vendor-entity-assessment.yaml) | `vendor-entity-assessment` | v2 | 19 | **6** | `PROF.02` (Aggregate Entity Confidentiality) & `PROF.03` (Strategic Dependency / Availability) |
 | [`YML/newDPP.yml`](../YML/newDPP.yml) | `mls` | v3 | 9 | **7** | `data_classification` (Public / Internal / Confidential / Secret) |
 
 ---
@@ -80,7 +79,7 @@ $$\text{scaled\_likelihood} = \min\left(4, \max\left(1, 4 - \left\lfloor\frac{\t
 - **Declined Control Override**: When `is_design_declined` is `True` and the likelihood requirement is unanswered, `likelihood = 0` (`scaled_likelihood = 4`).
 
 #### Impact Calculation (Single-Choice & Multi-Dimensional GDPR Derivation)
-- **Single-Choice Frameworks (`newDPP.yml`, `vendor-due-diligence.yaml`, `vendor-entity-assessment.yaml`)**: Maps the selected choice URN through `criticality_mapping` (`0..3`) and adds `1` to yield `scaled_impact` (`1..4`).
+- **Single-Choice Frameworks (`newDPP.yml`, `vendor-due-diligence.yaml`)**: Maps the selected choice URN through `criticality_mapping` (`0..3`) and adds `1` to yield `scaled_impact` (`1..4`).
 - **Multi-Dimensional AppSec (`YML/appsec.yml`)**: `derive_confidentiality_impact(answers, impact_mapping, quantity_multiplier_map)` evaluates:
   1. `data_classification:q1` (Data category $D \in \{0..3\}$) $\times$ `data_classification:q2` (Adverse disclosure impact $I \in \{0..3\}$) through the 2D business classification matrix.
   2. `data_classification:q3` (GDPR personal data category $G \in \{0..3\}$) scaled by `data_classification:q4` (volume multiplier $M \in \{1.0, 1.5\}$ for $>100{,}000$ data subjects).

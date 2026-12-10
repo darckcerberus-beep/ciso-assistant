@@ -1,6 +1,6 @@
 # Design-Phase Controls & Security by Design Workflow Guide
 
-> **Scope**: Splitting **New / Greenfield Applications (`To be built`)** from **Existing Production Applications (`Existing app`)** in `YML/appsec.yml` (v65) and the CISO Assistant orchestration engine.  
+> **Scope**: Splitting **New / Greenfield Applications (`To be built`)** from **Existing Production Applications (`Existing app`)** in `YML/appsec.yml` (v66) and the CISO Assistant orchestration engine.  
 > **Key Modules**: [`classes/audits/implementation_groups.py`](../classes/audits/implementation_groups.py), [`classes/controls/applied.py`](../classes/controls/applied.py), [`classes/audits/compliance.py`](../classes/audits/compliance.py), [`classes/examples_manager.py`](../classes/examples_manager.py), [`main.py`](../main.py), [`web/app.py`](../web/app.py)  
 > **Reference Profile**: [`test_data/app_appsec_new_design.yml`](../test_data/app_appsec_new_design.yml) (`App-AppSec-New-Design`)
 
@@ -16,30 +16,28 @@ The platform resolves both issues by introducing a **lifecycle-aware workflow** 
 
 ```mermaid
 flowchart TD
-    START["New AppSec Assessment Initiated"] --> Q3{"<b>application_description:q3</b><br/>Lifecycle Stage?"}
-    Q3 -->|"c2: Existing app"| PROD["Standard Production Audit Workflow<br/>(Gaps &lt; 100% -> Applied Controls + Audit Findings + Risk Scenarios)"]
-    Q3 -->|"c1: To be built"| SBD["Design-Phase / Pre-Go-Live Workflow"]
+    START["New AppSec Assessment Initiated (IG: info)"] --> Q3{"<b>application_description:q3</b><br/>Lifecycle Stage?"}
+    Q3 -->|"c2: Existing app<br/>(triggers existing_app)"| PROD["Existing Application Workflow<br/>hosting (q1-q2 + Q4-Q9 track delegation)<br/>+ baseline_splash + Operational Chapters 2-10"]
+    Q3 -->|"c1: To be built<br/>(triggers new_app)"| SBD["New Application Profiling Only (design_hosting)<br/>q1 Delivery Model | q2 Exposure | q3 SaaS Cert<br/><b>NO operational questions &amp; NO 'who can answer' delegation</b>"]
 
-    SBD --> PROV["<b>1. Provision Control Checklist</b><br/>--design-controls / Option 16 / POST /api/design-controls<br/>Provisions all applicable controls in <b>to_do</b> status (+ optional Go-Live ETA)"]
-    SBD --> QPLAN["<b>2. Answer Questionnaire</b><br/>77 'Designed / Planned for Go-Live' (c_planned) choices available"]
-
-    QPLAN -->|"c_planned only"| NOFIND["No false-positive Audit Finding<br/>(Tracked as <b>to_do</b> Applied Control)"]
-    QPLAN -->|"Explicit 'No' / 0% rejection"| FIND["Audit Finding Raised<br/>(True design blocker)"]
-
-    PROV --> DECISION{"<b>3. Engineering Decision on Each Control</b>"}
+    SBD --> PROV["<b>1. Provision Control Checklist</b><br/>--design-controls / Option 16 / POST /api/design-controls<br/>Provisions applicable controls in <b>to_do</b> status (+ optional Go-Live ETA)"]
+    PROV --> DECISION{"<b>2. Engineering Decision on Each Control</b>"}
     DECISION -->|"Accepted:<br/>to_do / in_progress / on_hold / active"| OK["Tracked on Roadmap<br/>(Stale rejection scenarios pruned)"]
-    DECISION -->|"Declined ('will not be done'):<br/><b>deprecated</b>"| EVAL["<b>4. Evaluate Design Decisions</b><br/>--evaluate-design / Option 16 / POST /api/evaluate-design<br/>Excluded from planned mitigations -> Raises Risk Scenario<br/>at <b>Likelihood = 4 (Very Likely)</b> + Data Classification Impact"]
+    DECISION -->|"Declined ('will not be done'):<br/><b>deprecated</b>"| EVAL["<b>3. Evaluate Design Decisions</b><br/>--evaluate-design / Option 16 / POST /api/evaluate-design<br/>Excluded from planned mitigations -> Raises Risk Scenario<br/>at <b>Likelihood = 4 (Very Likely)</b> + Data Classification Impact"]
 ```
 
 ---
 
-## 2. Lifecycle Detection (`application_description:q3`)
+## 2. Lifecycle Detection & Streamlined New-App Profiling (`application_description:q3` + `design_hosting`)
 
 The first question in `YML/appsec.yml` under `application_description` is **`application_description:q3`**:
 - **Question**: *"What is the current lifecycle stage of the application?"*
 - **Choices**:
-  - `c1`: `To be built` — Activates pre-production / design-phase behavior (`ComplianceAssessmentDict._is_pre_production_lifecycle(...) == True`).
-  - `c2`: `Existing app` — Standard production audit behavior (`False`).
+  - `c1`: `To be built` → **`select_implementation_groups: ["new_app"]`** (activates pre-production behavior `ComplianceAssessmentDict._is_pre_production_lifecycle(...) == True`).
+    - Displays only **`design_hosting`** (`q1` planned delivery model, `q2` planned network exposure for self-hosted apps, `q3` planned SaaS vendor ISO 27001 / SOC 2 certification) and finishes cleanly on `thank_you_splash`.
+    - **Skips `hosting` (`Q4–Q9` "who can answer" delegation), `baseline_splash`, and all operational "what is in place" chapters (Chapters 2–10)**, and suppresses operational tracks from `pending_dependencies` in the IG orchestrator.
+  - `c2`: `Existing app` → **`select_implementation_groups: ["existing_app"]`** (standard production audit behavior).
+    - Displays **`hosting`** (`q1`–`q2`, `q4`–`q9`, `q4_delegate`–`q9_delegate`) and **`baseline_splash`**, enabling full operational track evaluation and multi-respondent delegation.
 
 When `application_description:q3` is unanswered or absent, the engine safely defaults to production behavior (`False`).
 
@@ -113,12 +111,12 @@ What `--evaluate-design` does:
 from classes.audits.implementation_groups import extract_design_controls_for_groups
 from classes.examples_manager import ExamplesManager
 
-# Offline preview of applicable controls from profiling answers
+# Offline preview of applicable controls from streamlined design_hosting answers
 preview = extract_design_controls_for_groups(
     "appsec",
     answers={
         "application_description": {"q3": "To be built"},
-        "hosting": {"q1": "Custom software", "q2": "Internet-facing"},
+        "design_hosting": {"q1": "Custom software", "q2": "Internet-facing"},
     },
     yaml_path="YML/appsec.yml",
 )

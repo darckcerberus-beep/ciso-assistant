@@ -1,10 +1,12 @@
 # Conditional Implementation Group (IG) Graph & Application Example Suite — Self-Contained AppSec Framework
 
-This document details the complete conditional Implementation Group (IG) state machine, intra-node question dependencies (`depends_on`), requirement scoping, risk scenario scoping, and Design-Phase lifecycle split for **`YML/appsec.yml`** (**Application Security Assessment Framework [AppSec], v65**).
+This document details the complete conditional Implementation Group (IG) state machine, intra-node question dependencies (`depends_on`), requirement scoping, risk scenario scoping, and Design-Phase lifecycle split for **`YML/appsec.yml`** (**Application Security Assessment Framework [AppSec], v66**).
 
 > [!NOTE]
-> **Self-Contained Unified Framework**: `YML/appsec.yml` is now the single self-contained AppSec library (legacy split files `YML/appsec_manual.yml` and `YML/appsec_objects.yml` have been consolidated and removed). It defines **61 requirement nodes** (**48 assessable nodes**), **115 questions**, **8 Implementation Groups**, **10 `implementation_groups_dependencies` rules**, **45 risk scenarios**, **27 reference controls**, **9 threats**, and **19 vulnerabilities**.
-> - **Lifecycle Stage (`application_description:q3`)**: Distinguishes greenfield applications (`To be built` → Design-Phase `to_do` control checklist + `c_planned` finding suppression + `deprecated` risk raising) from existing production systems (`Existing app`). See [Design-Phase Controls Guide](design_phase_controls_guide.md).
+> **Self-Contained Unified Framework**: `YML/appsec.yml` is the single self-contained AppSec library (legacy split files `YML/appsec_manual.yml` and `YML/appsec_objects.yml` have been consolidated and removed). It defines **62 requirement nodes** (**49 assessable nodes**), **118 questions**, **10 Implementation Groups**, **10 `implementation_groups_dependencies` rules**, **45 risk scenarios**, **27 reference controls**, **9 threats**, and **19 vulnerabilities**.
+> - **Lifecycle Stage (`application_description:q3`)**:
+>   - `c1` (`To be built`) → triggers **`new_app`** (`design_hosting` only: planned delivery model, network exposure, and SaaS certification). **Skips operational "what is in place" questions, `hosting:q4`–`q9` ("who can answer") delegation questions, and `baseline_splash`**; operational tracks are suppressed from `pending_dependencies` and instead used by `--design-controls` to provision a `to_do` control checklist. See [Design-Phase Controls Guide](design_phase_controls_guide.md).
+>   - `c2` (`Existing app`) → triggers **`existing_app`** (`hosting` with `q1`–`q2`, `q4`–`q9`, `_delegate` fields, and `baseline_splash`).
 > - **Profiling Questions (`hosting:q1`–`q2`)**: Determine the delivery model and network exposure without directly activating implementation groups.
 > - **Dynamic Track Assignment Questions (`hosting:q4`–`q9` in Chapter 1, `saas_contract_compliance:q3` in Chapter 10)**: Unlocked via intra-node `depends_on`.
 >   - If respondent selects `c1` (*"I can answer this track"*): CISO Assistant triggers the Implementation Group dynamically via `select_implementation_groups: ["<track>"]`. The track is active and omitted from `pending_dependencies`.
@@ -12,21 +14,23 @@ This document details the complete conditional Implementation Group (IG) state m
 
 ---
 
-## 1. Implementation Groups Overview (8 Total)
+## 1. Implementation Groups Overview (10 Total)
 
 | IG `ref_id` | IG Name | `default_selected` | Activation Mode | Assessable Nodes |
 | :--- | :--- | :---: | :--- | :---: |
-| `info` | **Application information & Governance** | `true` | Always active initially (`always_selectable_groups`) | **4** |
-| `baseline` | **Application Security Baseline** | `false` | Triggered by `hosting:q1` $\in \{c_1, c_2, c_3\}$ | **2** |
-| `custom_app` | **Custom Software Track (In-house Development)** | `false` | Triggered by `hosting:q1` $= c_1$ | **10** *(6 exclusive + 4 shared with `cots_app`)* |
-| `cots_app` | **Bought Software Track (COTS / Vendor Package)** | `false` | Triggered by `hosting:q1` $= c_2$ | **6** *(2 exclusive + 4 shared with `custom_app`)* |
-| `infra` | **Infrastructure & Hosting Security Track** | `false` | Triggered by `hosting:q1` $\in \{c_1, c_2\}$ | **7** |
-| `internet_facing` | **Internet-Facing Application Track** | `false` | Triggered by `hosting:q2` $= c_2$ (when `hosting:q1` $\in \{c_1, c_2\}$) | **2** |
-| `saas_app` | **SaaS Application Track** | `false` | Triggered by `hosting:q1` $= c_3$ | **7** |
+| `info` | **Application information & Governance** | `true` | Always active initially (`always_selectable_groups`) | **3** |
+| `new_app` | **New Application Profiling (To Be Built)** | `false` | Triggered by `application_description:q3` $= c_1$ (*To be built*) | **1** (`design_hosting`) |
+| `existing_app` | **Existing Application Profiling & Track Assignment** | `false` | Triggered by `application_description:q3` $= c_2$ (*Existing app*) | **1** (`hosting`) |
+| `baseline` | **Application Security Baseline** | `false` | Triggered by `hosting:q1` $\in \{c_1, c_2, c_3\}$ (Existing app) | **2** |
+| `custom_app` | **Custom Software Track (In-house Development)** | `false` | Triggered by `hosting:q1` $= c_1$ (Existing app) | **10** *(6 exclusive + 4 shared with `cots_app`)* |
+| `cots_app` | **Bought Software Track (COTS / Vendor Package)** | `false` | Triggered by `hosting:q1` $= c_2$ (Existing app) | **6** *(2 exclusive + 4 shared with `custom_app`)* |
+| `infra` | **Infrastructure & Hosting Security Track** | `false` | Triggered by `hosting:q1` $\in \{c_1, c_2\}$ (Existing app) | **7** |
+| `internet_facing` | **Internet-Facing Application Track** | `false` | Triggered by `hosting:q2` $= c_2$ (Existing self-hosted app) | **2** |
+| `saas_app` | **SaaS Application Track** | `false` | Triggered by `hosting:q1` $= c_3$ (Existing app) | **7** |
 | `saas_uncertified` | **Uncertified SaaS Vendor Track (Detailed Security Assessment)** | `false` | Triggered by `saas_contract_compliance:q2` $= c_2$ (in `saas_app`) | **14** |
 
 > [!NOTE]
-> Four requirement nodes (`data_exchange`, `non_prod_data`, `data_destruction`, and `software_patchability_and_obsolescence`) belong to both `custom_app` and `cots_app` (`implementation_groups: ["custom_app", "cots_app"]`). Therefore, the total number of distinct assessable requirement nodes across all 8 Implementation Groups is $4 + 2 + 6 + 2 + 4 + 7 + 2 + 7 + 14 = \mathbf{48}$.
+> Four requirement nodes (`data_exchange`, `non_prod_data`, `data_destruction`, and `software_patchability_and_obsolescence`) belong to both `custom_app` and `cots_app`. Total distinct assessable requirement nodes across all 10 Implementation Groups: $3 + 1 + 1 + 2 + 6 + 2 + 4 + 7 + 2 + 7 + 14 = \mathbf{49}$ (45 security requirement nodes + 4 profiling nodes: `application_description`, `data_classification`, `design_hosting`, `hosting`).
 
 ---
 

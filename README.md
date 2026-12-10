@@ -11,7 +11,7 @@ An enterprise-grade automation and orchestration platform for **CISO Assistant**
 It includes:
 - **Executive Summary & Business ROI**
 - **Core Architecture & Flowchart**
-- **Detailed Feature Breakdown** (including Design-Phase Controls, Multi-Step IG Delegation, Entity vs. Solution TPRM, NIS2-ReCyF Domain Provisioning, and Framework Answers Snapshots)
+- **Detailed Feature Breakdown** (including Design-Phase Controls, Multi-Step IG Delegation, TPRM, NIS2-ReCyF Domain Provisioning, and Framework Answers Snapshots)
 - **28 Pre-Configured Reference Applications & Vendor Profiles** across `newDPP.yml`, `vendor-due-diligence.yaml`, and self-contained `appsec.yml`
 - **Live Demonstration Script for Leadership**
 - **Complete CLI, Interactive Menu (Options 0–16), and Web UI REST API Reference**
@@ -109,9 +109,8 @@ python3 main.py --list-stored-libraries --query "27001:2022"
 # Load a framework from built-in library (with automated pre-load workspace backup)
 python3 main.py --load-framework "ISO/IEC 27001:2022" --backup-before-load snapshot
 
-# Load custom local YAML frameworks (self-contained AppSec, Vendor Entity Assessment, ReCyF)
+# Load custom local YAML frameworks (self-contained AppSec, ReCyF, etc.)
 python3 main.py --load-framework YML/appsec.yml --backup-before-load snapshot
-python3 main.py --load-framework YML/vendor-entity-assessment.yaml --backup-before-load snapshot
 
 # Force reload an updated framework
 python3 main.py --load-framework "Controlli-Minimi-AGID" --force-reload
@@ -128,15 +127,14 @@ python3 main.py --unload-framework "Controlli-Minimi-AGID" --backup-before-load 
 | :--- | :--- |
 | [FEATURES_OVERVIEW.md](FEATURES_OVERVIEW.md) | Executive overview, ROI, architecture, CLI/Menu/Web API reference, and 28-profile portfolio. |
 | [docs/design_phase_controls_guide.md](docs/design_phase_controls_guide.md) | Split between Design-Phase (`To be built`) and Existing Apps, `to_do` checklists, `c_planned` choices, and `deprecated` risk raising. |
-| [docs/appsec_policy_applicability_matrix.md](docs/appsec_policy_applicability_matrix.md) | AppSec (`YML/appsec.yml` v65) policy rules, chapter breakdown, and requirements applicability matrix. |
-| [docs/appsec_manual_conditional_ig_graph.md](docs/appsec_manual_conditional_ig_graph.md) | Conditional Implementation Group (IG) decision graph, 10 IG dependency rules, track delegation, and 6-case matrix. |
-| [docs/appsec_questions_cases.md](docs/appsec_questions_cases.md) | Complete catalog of all 115 questions across 48 assessable requirement nodes in `YML/appsec.yml`. |
+| [docs/appsec_policy_applicability_matrix.md](docs/appsec_policy_applicability_matrix.md) | AppSec (`YML/appsec.yml` v66) policy rules, chapter breakdown, and requirements applicability matrix. |
+| [docs/appsec_manual_conditional_ig_graph.md](docs/appsec_manual_conditional_ig_graph.md) | Conditional Implementation Group (IG) decision graph, `new_app`/`existing_app` split, 10 IG dependency rules, and 6-case matrix. |
+| [docs/appsec_questions_cases.md](docs/appsec_questions_cases.md) | Complete catalog of all 118 questions across 49 assessable requirement nodes in `YML/appsec.yml`. |
 | [docs/appsec_framework_improvement_plan.md](docs/appsec_framework_improvement_plan.md) | AppSec framework evolution history, scoring mathematics, and completed improvement phases. |
 | [docs/data_classification_policy_guide.md](docs/data_classification_policy_guide.md) | Multi-dimensional data classification policy, 2D retail/enterprise matrix, and GDPR volume scaling. |
 | [docs/risk_assessment_and_scenarios_logic.md](docs/risk_assessment_and_scenarios_logic.md) | Multi-framework risk scenario engine, inverse likelihood math, GDPR impact derivation, and declined-control risk raising. |
 | [docs/control_priority_logic.md](docs/control_priority_logic.md) | Applied control 3-state classification (`active` / `planned` / `deprecated`) and P1–P4 risk-driven priority logic. |
 | [docs/framework_snapshots_guide.md](docs/framework_snapshots_guide.md) | Framework versioning, pre-update answers snapshots, diffing, and semantic cross-version restoration. |
-| [YML/vendor-entity-assessment.md](YML/vendor-entity-assessment.md) | Simplified Entity-level TPRM framework (`vendor-entity-assessment.yaml`) de-duplicated against `appsec.yml`. |
 | [YML/vendor-due-diligence.md](YML/vendor-due-diligence.md) | Comprehensive Vendor Due Diligence (VDD) framework specification (12 domains, 80 requirements). |
 | [LOGGING_GUIDE.md](LOGGING_GUIDE.md) | Centralized logging architecture, levels, and runtime configuration. |
 

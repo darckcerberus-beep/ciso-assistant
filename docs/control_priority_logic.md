@@ -47,7 +47,7 @@ Control remediation priority is derived directly from the associated risk scenar
    - `name == f"{compliance_name} Risk Assessment"`, **or**
    - matching `perimeter` UUID (`ca_perimeter == ra_perimeter`).
    - Raises `LookupError` if not found.
-3. **Resolve Framework Scenarios Dynamically**: Uses the passed `framework_file` (or loads `utils.get_default_framework_yaml_path()`, supporting `YML/appsec.yml`, `YML/newDPP.yml`, `YML/vendor-due-diligence.yaml`, `YML/vendor-entity-assessment.yaml`, etc.) and collects scenario names whose `likelihood` matches `requirement_urn` (full URN, suffix `:ref_id`, or `ref_id`).
+3. **Resolve Framework Scenarios Dynamically**: Uses the passed `framework_file` (or loads `utils.get_default_framework_yaml_path()`, supporting `YML/appsec.yml`, `YML/newDPP.yml`, `YML/vendor-due-diligence.yaml`, etc.) and collects scenario names whose `likelihood` matches `requirement_urn` (full URN, suffix `:ref_id`, or `ref_id`).
    - Raises `LookupError` if no scenario references the requirement URN.
 4. **Match Live Risk Scenario**: Searches `/api/risk-scenarios/` (or passed `risk_scenarios`) for a scenario belonging to `risk_assessment_id` whose `name` is in the matched scenario set.
 5. **Compute Priority**: Reads `current_level` (dict `id`/`value`) and translates it via `get_priority_from_risk_level(...)`.

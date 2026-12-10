@@ -1301,22 +1301,45 @@ class TestImplementationGroupsTriggeredByOthers(unittest.TestCase):
         self.assertEqual(dep_email["suggestion_type"], "user_email")
 
     def test_appsec_design_sbd_track_removed(self):
-        """Verify design_sbd process track is removed while lifecycle stage q3 remains clean."""
+        """Verify new applications ('To be built') trigger new_app only and do not queue operational questionnaire tracks."""
         res_new = determine_implementation_groups_triggered_by_others(
             "appsec",
             answers={
                 "application_description": {
                     "q3": "To be built",
                 },
+                "design_hosting": {
+                    "q1": "Custom software created and deployed by my teams (In-house development)",
+                    "q2": "Internet-facing (Public Web / Mobile API)",
+                },
+            },
+        )
+        all_refs = {g["ref_id"] for g in res_new["all_groups"]}
+        triggered_refs = {g["ref_id"] for g in res_new["triggered_groups"]}
+        self.assertNotIn("design_sbd", all_refs)
+        self.assertIn("new_app", triggered_refs)
+        self.assertNotIn("existing_app", triggered_refs)
+        self.assertNotIn("custom_app", triggered_refs)
+        self.assertNotIn("infra", triggered_refs)
+        self.assertEqual(res_new["pending_dependencies"], [])
+
+        # Existing applications ('Existing app') trigger existing_app and operational track routing
+        res_existing = determine_implementation_groups_triggered_by_others(
+            "appsec",
+            answers={
+                "application_description": {
+                    "q3": "Existing app",
+                },
                 "hosting": {
                     "q1": "Custom software created and deployed by my teams (In-house development)",
                 },
             },
         )
-        all_refs = {g["ref_id"] for g in res_new["all_groups"]}
-        self.assertNotIn("design_sbd", all_refs)
-        self.assertIn("custom_app", [g["ref_id"] for g in res_new["triggered_groups"]])
-        self.assertIn("infra", [g["ref_id"] for g in res_new["triggered_groups"]])
+        existing_triggered = {g["ref_id"] for g in res_existing["triggered_groups"]}
+        self.assertIn("existing_app", existing_triggered)
+        self.assertNotIn("new_app", existing_triggered)
+        self.assertIn("custom_app", existing_triggered)
+        self.assertIn("infra", existing_triggered)
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,6 @@
 # Application Security Policy & Contextual Requirements Applicability Matrix
 
-> **Framework Source**: [`YML/appsec.yml`](../YML/appsec.yml) (**v65** — Self-Contained Application Security Assessment Framework: 61 requirement nodes, 48 assessable nodes, 115 questions, 8 Implementation Groups, 45 risk scenarios).  
-> **Companion Entity Framework**: [`YML/vendor-entity-assessment.yaml`](../YML/vendor-entity-assessment.yaml) (de-duplicated corporate Entity TPRM; see [vendor-entity-assessment.md](../YML/vendor-entity-assessment.md)).
+> **Framework Source**: [`YML/appsec.yml`](../YML/appsec.yml) (**v66** — Self-Contained Application Security Assessment Framework: 62 requirement nodes, 49 assessable nodes, 118 questions, 10 Implementation Groups, 45 risk scenarios).
 
 ---
 
@@ -27,19 +26,22 @@ The objective is to enforce defense-in-depth while eliminating irrelevant securi
 | **SaaS Platform** (Vendor Operated) | Third-Party Vendor (Contractual & SOC 2 / ISO 27001 Scope) | Third-Party Cloud (Contractual & SOC 2 / ISO 27001 Scope) | `info`, `baseline`, `saas_app` (+ `saas_uncertified` if uncertified) |
 
 ### Design-Phase (`To be built`) vs. Existing Production (`Existing app`) Policy
-- **Existing Apps (`application_description:q3 == Existing app`)**: Evaluated for live control implementation (`Yes` / `No`). Gaps `< 100%` generate Applied Controls (`to_do`), Audit Findings, and Risk Scenarios.
-- **New / Greenfield Apps (`application_description:q3 == To be built`)**:
-  - **77 `c_planned` choices** allow teams to record controls as *"Designed / Planned for Go-Live"* (or *"In Negotiation"* for SaaS contracts) without generating false-positive Audit Findings (true `"No"` / `0%` rejections still raise Findings).
-  - Applicable controls are provisioned upfront in `to_do` status (`--design-controls` / Menu Option 16 / `/api/design-controls`).
+- **Existing Apps (`application_description:q3 == Existing app` → `existing_app` IG)**: Displays `hosting` (`q1`–`q2`, `q4`–`q9`, `_delegate`) and `baseline_splash`, activating operational tracks evaluated for live control implementation (`Yes` / `No`). Gaps `< 100%` generate Applied Controls (`to_do`), Audit Findings, and Risk Scenarios.
+- **New / Greenfield Apps (`application_description:q3 == To be built` → `new_app` IG)**:
+  - Displays only streamlined **`design_hosting`** (`q1` planned delivery model, `q2` planned network exposure, `q3` planned SaaS vendor certification) and concludes on `thank_you_splash`.
+  - **Operational "what is in place" questions and track-delegation ("who can answer") questions are completely skipped** and excluded from `pending_dependencies`.
+  - Applicable security controls are provisioned upfront in `to_do` status (`--design-controls` / Menu Option 16 / `/api/design-controls`) based on `design_hosting` answers.
   - Any control marked **`deprecated`** (*"will not be done"*) is excluded from planned mitigations and automatically raises its linked Risk Scenario at **maximum likelihood (Level 4)** (`--evaluate-design` / `/api/evaluate-design`). See [Design-Phase Controls Guide](design_phase_controls_guide.md).
 
 ---
 
 ## 3. Dynamic Selection Mechanisms in CISO Assistant
 
-### A. Implementation Groups (8 IGs) — Node-Level Scoping
-- `info` (`default_selected: true`): Application profiling, lifecycle stage, stakeholders, data classification, and hosting/track delegation (4 assessable nodes).
-- `baseline`: Core authentication & access control applicable to all applications (2 assessable nodes).
+### A. Implementation Groups (10 IGs) — Node-Level Scoping
+- `info` (`default_selected: true`): Core application profiling (`application_description`, `stakeholder_identification`, `data_classification`; 3 assessable nodes).
+- `new_app`: Streamlined delivery, exposure, and SaaS certification profiling for `To be built` applications (`design_hosting`; 1 assessable node; skips operational and track-delegation questions).
+- `existing_app`: Delivery, exposure, and multi-respondent track assignment profiling for `Existing app` assessments (`hosting` + `baseline_splash`; 1 assessable node).
+- `baseline`: Core authentication & access control applicable to existing applications (2 assessable nodes).
 - `custom_app`: Custom in-house software controls (10 assessable nodes: 6 exclusive + 4 shared with `cots_app`).
 - `cots_app`: Bought/COTS software deployment & vendor maintenance controls (6 assessable nodes: 2 exclusive + 4 shared with `custom_app`).
 - `infra`: Self-hosted infrastructure & hosting security controls (7 assessable nodes: secrets, encryption in transit/at rest, logging, SIEM, backup/DR, OS patching; excluded for SaaS).
@@ -128,8 +130,9 @@ It intentionally does **not** activate or hide implementation groups. See [Data 
 | **1. Profile** | `application_description` (`q3`, `q1`, `q1_other`, `q2`) | `info` | All | All | `q1_other` depends on `q1 == Other`; `q3` drives Design-Phase vs Existing App workflow |
 | **1. Profile** | `stakeholder_identification` (`q1`–`q4` + `_name`) | `info` | All | All | `q1_name`, `q2_name`, `q3_name` depend on `q1`/`q2`/`q3 == Yes` |
 | **1. Profile** | `data_classification` (`q1`–`q4`) | `info` | All | All | `q4` (GDPR volume) depends on `q3 != No personal data` |
-| **1. Profile** | `hosting` (`q1`–`q2`, `q4`–`q9`, `_delegate`) | `info` | All | All | `q2` for Custom/COTS; `q4`–`q9` & `_delegate` route track activation vs specialist delegation |
-| **1. Splash** | `baseline_splash` | `info`, `baseline` | All | All | Transition screen summarizing tracks & delegates |
+| **1. Profile** | `design_hosting` (`q1`–`q3`) | `new_app` | New Apps (`To be built`) | All | `q2` for Custom/COTS; `q3` for SaaS cert; no delegation or operational questions |
+| **1. Profile** | `hosting` (`q1`–`q2`, `q4`–`q9`, `_delegate`) | `existing_app` | Existing Apps | All | `q2` for Custom/COTS; `q4`–`q9` & `_delegate` route track activation vs specialist delegation |
+| **1. Splash** | `baseline_splash` | `existing_app`, `baseline` | Existing Apps | All | Transition screen summarizing tracks & delegates |
 | **2. IAM** | `authentication_and_mfa` (`q1`–`q3`) | `baseline` | All | All | `q2`, `q3` depend on `q1 in [Hybrid, Direct]` |
 | **2. IAM** | `access_control_and_rbac` (`q1`–`q3`) | `baseline` | All | All | `q3` depends on `q1 == Yes` |
 | **2. IAM** | `session_management` (`q1`) | `custom_app` | Custom Only | All | Active in `custom_app` |
