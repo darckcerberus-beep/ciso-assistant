@@ -26,10 +26,12 @@ description: >
   extending baseline data protection with full-spectrum AppSec requirements:
   Identity & Access Management, Secure SDLC, Input Validation, Cryptography & Secrets,
   API Security, Security Logging, Resilience, Vulnerability Management, and Third-Party Risk.
-  Supports both internally managed applications and SaaS solutions whose security controls
-  are defined with a contract and certified via third-party audit reports (SOC 2, ISO 27001).
+  Supports both new applications being designed/built (Security by Design & Pre-Launch
+  Readiness) and existing applications in production, as well as internally managed
+  applications and SaaS solutions whose security controls are defined with a contract
+  and certified via third-party audit reports (SOC 2, ISO 27001).
 copyright: DCME Corp
-version: 61
+version: 65
 publication_date: 2026-11-25
 provider: DCME Corp
 packager: DCME Corp
@@ -195,12 +197,14 @@ objects:
         description: |
           ### Welcome to the Application Security Assessment (AppSec)!
 
-          This questionnaire helps evaluate your application's security posture, data protection controls, and operational resilience. Whether you are developing **custom software**, deploying **commercial software (COTS)**, or onboarding a **third-party SaaS solution**, this assessment is tailored to your setup.
+          This questionnaire helps evaluate your application's security posture, data protection controls, and operational resilience. Whether you are **designing a new application** (Security by Design / Pre-Go-Live) or **assessing an existing production application**—across **custom software**, **commercial software (COTS)**, or **third-party SaaS**—this assessment is tailored to your setup.
 
           #### How to complete this assessment:
-          1. **Answer accurately:** Select the choices that best reflect your application's current architecture and operations.
-          2. **Tailored questions:** Initial questions in *Chapter 1* (data sensitivity, hosting model, and exposure) automatically customize the remaining sections so you only see what is relevant to your application.
-          3. **Keep evidence handy:** Where applicable, have supporting documentation ready (such as architecture diagrams, CI/CD pipeline settings, or vendor SOC 2 / ISO 27001 reports).
+          1. **Answer accurately for your lifecycle stage:**
+             - **Existing applications (In Production):** Select **Yes** only where controls are implemented and verifiable, and **No** where gaps exist.
+             - **New applications (Design / Architecture phase):** Complete **Chapter 1** profiling (lifecycle stage, data classification, hosting model, and exposure) to scope your applicable security tracks. Instead of answering every operational question upfront, extract and provision the applicable security controls in **`to_do`** status as your design checklist, then mark each control as **will be done** (`to_do` / `in_progress` with target Go-Live ETA) or **will not be done** (`deprecated`, which automatically raises design-time risk scenarios). Complete the full evidence-based questionnaire at **Pre-Go-Live / Production** (using **Designed / Planned for Go-Live** only where a control is committed in backlog pending verification).
+          2. **Tailored questions:** Initial questions in *Chapter 1* (lifecycle stage, data sensitivity, hosting model, and exposure) automatically customize the remaining sections.
+          3. **Keep evidence handy:** Where applicable, have supporting documentation ready (such as architecture diagrams, threat models, CI/CD pipeline settings, or vendor SOC 2 / ISO 27001 reports).
           4. **Save as you go:** You can complete this questionnaire progressively at your own pace.
 
           > **Note:** Once submitted, CISO Assistant will automatically evaluate risk scenarios and link recommended security controls. If you need any help along the way, feel free to reach out to the security team!
@@ -240,6 +244,16 @@ objects:
           - Data flow diagram (DFD) and business process workflow diagram
         implementation_groups: ["info"]
         questions:
+          urn:intuitem:risk:req_node:appsec:application_description:q3:
+            type: unique_choice
+            text: "What is the current lifecycle stage of the application?"
+            choices:
+              - urn: urn:intuitem:risk:req_node:appsec:application_description:q3:c1
+                value: "To be built"
+                color: "#17a2b8"
+              - urn: urn:intuitem:risk:req_node:appsec:application_description:q3:c2
+                value: "Existing app"
+                color: "#33a745"
           urn:intuitem:risk:req_node:appsec:application_description:q1:
             type: unique_choice
             text: "What is the primary functional domain and business purpose of the application?"
@@ -865,6 +879,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q1:c_planned
+                value: "Designed / Planned for Go-Live: Enterprise SSO federation (SAML 2.0 / OIDC) or M2M authentication planned prior to launch"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
           urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q2:
             type: unique_choice
             text: "If direct or hybrid authentication is used, are strong password policies and brute-force lockout protections implemented for local accounts?"
@@ -880,6 +899,11 @@ objects:
                 add_score: 30
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q2:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 15
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q2:c2
                 value: "No"
                 add_score: 0
@@ -900,6 +924,11 @@ objects:
                 add_score: 30
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q3:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 15
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q3:c2
                 value: "No"
                 add_score: 0
@@ -933,6 +962,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q1:c2
                 value: "No"
                 add_score: 0
@@ -947,6 +981,11 @@ objects:
                 add_score: 25
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q2:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 12
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q2:c2
                 value: "No"
                 add_score: 0
@@ -965,6 +1004,11 @@ objects:
                 add_score: 25
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q3:c_planned
+                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                add_score: 12
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q3:c2
                 value: "No"
                 add_score: 0
@@ -1000,6 +1044,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:session_management:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:session_management:q1:c2
                 value: "No"
                 add_score: 0
@@ -1051,6 +1100,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:owasp_top_10_defenses:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:owasp_top_10_defenses:q1:c2
                 value: "No"
                 add_score: 0
@@ -1065,6 +1119,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:owasp_top_10_defenses:q2:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:owasp_top_10_defenses:q2:c2
                 value: "No"
                 add_score: 0
@@ -1120,6 +1179,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:file_upload_security:q2:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:file_upload_security:q2:c2
                 value: "No"
                 add_score: 0
@@ -1138,6 +1202,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:file_upload_security:q3:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:file_upload_security:q3:c2
                 value: "No"
                 add_score: 0
@@ -1181,6 +1250,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:secrets_management:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:secrets_management:q1:c2
                 value: "No"
                 add_score: 0
@@ -1215,6 +1289,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:data_in_transit:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:data_in_transit:q1:c2
                 value: "No"
                 add_score: 0
@@ -1248,6 +1327,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:data_at_rest:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:data_at_rest:q1:c2
                 value: "No"
                 add_score: 0
@@ -1295,6 +1379,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:automated_security_testing:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:automated_security_testing:q1:c2
                 value: "No"
                 add_score: 0
@@ -1309,6 +1398,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:automated_security_testing:q2:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:automated_security_testing:q2:c2
                 value: "No"
                 add_score: 0
@@ -1343,6 +1437,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:supply_chain_and_dependencies:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:supply_chain_and_dependencies:q1:c2
                 value: "No"
                 add_score: 0
@@ -1357,6 +1456,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:supply_chain_and_dependencies:q2:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:supply_chain_and_dependencies:q2:c2
                 value: "No"
                 add_score: 0
@@ -1391,6 +1495,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:code_review_and_ci_cd_integrity:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:code_review_and_ci_cd_integrity:q1:c2
                 value: "No"
                 add_score: 0
@@ -1405,6 +1514,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:code_review_and_ci_cd_integrity:q2:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:code_review_and_ci_cd_integrity:q2:c2
                 value: "No"
                 add_score: 0
@@ -1440,6 +1554,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:vendor_secure_development:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:vendor_secure_development:q1:c2
                 value: "No"
                 add_score: 0
@@ -1485,6 +1604,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q1:c2
                 value: "No"
                 add_score: 0
@@ -1499,6 +1623,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q2:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q2:c2
                 value: "No"
                 add_score: 0
@@ -1565,6 +1694,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:data_exchange:q2:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:data_exchange:q2:c2
                 value: "No"
                 add_score: 0
@@ -1651,6 +1785,11 @@ objects:
                 add_score: 40
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:non_prod_data:q3:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 20
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:non_prod_data:q3:c2
                 value: "No"
                 add_score: 0
@@ -1686,6 +1825,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:data_destruction:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:data_destruction:q1:c2
                 value: "No"
                 add_score: 0
@@ -1704,6 +1848,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:data_destruction:q2:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:data_destruction:q2:c2
                 value: "No"
                 add_score: 0
@@ -1747,6 +1896,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:security_event_logging:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:security_event_logging:q1:c2
                 value: "No"
                 add_score: 0
@@ -1761,6 +1915,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:security_event_logging:q2:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:security_event_logging:q2:c2
                 value: "No"
                 add_score: 0
@@ -1795,6 +1954,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:centralized_monitoring_and_alerting:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:centralized_monitoring_and_alerting:q1:c2
                 value: "No"
                 add_score: 0
@@ -1842,6 +2006,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:penetration_testing_and_vulnerability_management:q1:c_planned
+                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:penetration_testing_and_vulnerability_management:q1:c2
                 value: "No"
                 add_score: 0
@@ -1874,6 +2043,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q1:c2
                 value: "No"
                 add_score: 0
@@ -1892,6 +2066,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q2:c_planned
+                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q2:c2
                 value: "No"
                 add_score: 0
@@ -1931,6 +2110,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:os_patching:q1:c_planned
+                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q1:c2
                 value: "No - OS patching is not automatic"
                 add_score: 0
@@ -1949,6 +2133,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:os_patching:q2:c_planned
+                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q2:c2
                 value: "No"
                 add_score: 0
@@ -1963,6 +2152,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:os_patching:q3:c_planned
+                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q3:c2
                 value: "No"
                 add_score: 0
@@ -2000,6 +2194,11 @@ objects:
                 add_score: 40
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q1:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 20
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q1:c2
                 value: "No"
                 add_score: 0
@@ -2014,6 +2213,11 @@ objects:
                 add_score: 30
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q2:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 15
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q2:c2
                 value: "No"
                 add_score: 0
@@ -2032,6 +2236,11 @@ objects:
                 add_score: 30
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q3:c_planned
+                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                add_score: 15
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q3:c2
                 value: "No"
                 add_score: 0
@@ -2070,6 +2279,11 @@ objects:
                 add_score: 25
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q1:c_planned
+                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                add_score: 12
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q1:c2
                 value: "No"
                 add_score: 0
@@ -2084,6 +2298,11 @@ objects:
                 add_score: 25
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q2:c_planned
+                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                add_score: 12
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q2:c2
                 value: "No"
                 add_score: 0
@@ -2098,6 +2317,11 @@ objects:
                 add_score: 25
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q3:c_planned
+                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                add_score: 12
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q3:c2
                 value: "No"
                 add_score: 0
@@ -2112,6 +2336,11 @@ objects:
                 add_score: 25
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q4:c_planned
+                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                add_score: 12
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q4:c2
                 value: "No"
                 add_score: 0
@@ -2172,6 +2401,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_contract_compliance:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_contract_compliance:q1:c2
                 value: "No"
                 add_score: 0
@@ -2245,6 +2479,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_governance_and_policy:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_governance_and_policy:q1:c2
                 value: "No"
                 add_score: 0
@@ -2259,6 +2498,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_governance_and_policy:q2:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_governance_and_policy:q2:c2
                 value: "No"
                 add_score: 0
@@ -2295,6 +2539,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_confidentiality_and_data_protection:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_confidentiality_and_data_protection:q1:c2
                 value: "No"
                 add_score: 0
@@ -2309,6 +2558,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_confidentiality_and_data_protection:q2:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_confidentiality_and_data_protection:q2:c2
                 value: "No"
                 add_score: 0
@@ -2344,6 +2598,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_security_awareness:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_security_awareness:q1:c2
                 value: "No"
                 add_score: 0
@@ -2358,6 +2617,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_security_awareness:q2:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_security_awareness:q2:c2
                 value: "No"
                 add_score: 0
@@ -2392,6 +2656,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_iam:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_iam:q1:c2
                 value: "No"
                 add_score: 0
@@ -2428,6 +2697,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_entitlements_and_privileges:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_entitlements_and_privileges:q1:c2
                 value: "No"
                 add_score: 0
@@ -2442,6 +2716,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_entitlements_and_privileges:q2:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_entitlements_and_privileges:q2:c2
                 value: "No"
                 add_score: 0
@@ -2482,6 +2761,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_logging_and_incidents:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_logging_and_incidents:q1:c2
                 value: "No"
                 add_score: 0
@@ -2523,6 +2807,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_workstation_security:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_workstation_security:q1:c2
                 value: "No"
                 add_score: 0
@@ -2537,6 +2826,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_workstation_security:q2:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_workstation_security:q2:c2
                 value: "No"
                 add_score: 0
@@ -2574,6 +2868,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_mobile_security:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_mobile_security:q1:c2
                 value: "No"
                 add_score: 0
@@ -2612,6 +2911,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_network_security:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_network_security:q1:c2
                 value: "No"
                 add_score: 0
@@ -2648,6 +2952,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_environment_isolation:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_environment_isolation:q1:c2
                 value: "No"
                 add_score: 0
@@ -2685,6 +2994,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_secure_development:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_secure_development:q1:c2
                 value: "No"
                 add_score: 0
@@ -2699,6 +3013,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_secure_development:q2:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_secure_development:q2:c2
                 value: "No"
                 add_score: 0
@@ -2735,6 +3054,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_web_app_security:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_web_app_security:q1:c2
                 value: "No"
                 add_score: 0
@@ -2768,6 +3092,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_vulnerability_remediation_sla:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_vulnerability_remediation_sla:q1:c2
                 value: "No"
                 add_score: 0
@@ -2809,6 +3138,11 @@ objects:
                 add_score: 20
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 10
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q1:c2
                 value: "No"
                 add_score: 0
@@ -2823,6 +3157,11 @@ objects:
                 add_score: 20
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q2:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 10
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q2:c2
                 value: "No"
                 add_score: 0
@@ -2837,6 +3176,11 @@ objects:
                 add_score: 20
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q3:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 10
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q3:c2
                 value: "No"
                 add_score: 0
@@ -2851,6 +3195,11 @@ objects:
                 add_score: 20
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q4:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 10
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q4:c2
                 value: "No"
                 add_score: 0
@@ -2865,6 +3214,11 @@ objects:
                 add_score: 20
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q5:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 10
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q5:c2
                 value: "No"
                 add_score: 0
@@ -2902,6 +3256,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_physical_security:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_physical_security:q1:c2
                 value: "No"
                 add_score: 0
@@ -2940,6 +3299,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_backup_and_business_continuity:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_backup_and_business_continuity:q1:c2
                 value: "No"
                 add_score: 0
@@ -2954,6 +3318,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_backup_and_business_continuity:q2:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_backup_and_business_continuity:q2:c2
                 value: "No"
                 add_score: 0
@@ -2991,6 +3360,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_subcontractor_management:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_subcontractor_management:q1:c2
                 value: "No"
                 add_score: 0
@@ -3005,6 +3379,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_subcontractor_management:q2:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_subcontractor_management:q2:c2
                 value: "No"
                 add_score: 0
@@ -3040,6 +3419,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_audit_and_compliance:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_audit_and_compliance:q1:c2
                 value: "No"
                 add_score: 0
@@ -3112,6 +3496,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_pci_dss:q2:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_pci_dss:q2:c2
                 value: "No"
                 add_score: 0
@@ -3130,6 +3519,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_pci_dss:q3:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_pci_dss:q3:c2
                 value: "No"
                 add_score: 0
@@ -3165,6 +3559,11 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_non_conformity_remediation:q1:c_planned
+                value: "In negotiation / Planned prior to Go-Live"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_non_conformity_remediation:q1:c2
                 value: "No"
                 add_score: 0
@@ -4962,7 +5361,6 @@ objects:
         description: "Review application software stack EOL/EOS dates, verify dedicated patching capacity and SLA adherence, and track obsolescence remediation or decommissioning milestones."
         frequency: "MONTHLY"
         interval: 3
-
 
 audit:
   score_method: sum

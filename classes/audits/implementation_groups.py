@@ -1225,3 +1225,176 @@ def set_implementation_groups(payload: dict[str, Any], framework_id: Any, groups
     else:
         add_default_implementation_groups(payload, framework_id)
     return payload
+
+
+def extract_design_controls_for_groups(
+    framework_id: Any,
+    implementation_groups: list[str] | None = None,
+    answers: Any = None,
+    yaml_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Extract the deduplicated list of applicable reference controls for a design-phase application.
+
+    Resolves applicable implementation groups from explicit ``implementation_groups``
+    and/or profiling ``answers`` (via ``determine_implementation_groups_triggered_by_others``),
+    then collects every reference control mapped to assessable requirement nodes in those groups.
+
+    Args:
+        framework_id: Framework ref_id, name, URN, object, or loaded YAML dict.
+        implementation_groups: Optional explicit list of IG ref_ids/names to include.
+        answers: Optional profiling answers (dict or list) used to trigger IGs.
+        yaml_path: Optional explicit path to the framework YAML file.
+
+    Returns:
+        Dict with keys ``framework``, ``implementation_groups``, ``controls``, and ``total_controls``.
+    """
+    yaml_data: dict[str, Any] | None = None
+
+    if isinstance(framework_id, dict):
+        yaml_data = framework_id
+    elif yaml_path:
+        yaml_data = utils.load_yaml_file(str(yaml_path))
+    else:
+        fw_str = str(framework_id or "").strip().lower()
+        for cat in utils.discover_framework_catalog():
+            cat_path = cat.get("yaml_path") or cat.get("yaml_file")
+            candidates = {
+                str(cat.get(k) or "").strip().lower()
+                for k in ("ref_id", "name", "urn", "yaml_path", "yaml_file")
+                if cat.get(k)
+            }
+            if fw_str in candidates or (cat_path and Path(cat_path).stem.lower() == fw_str):
+                if cat_path and Path(cat_path).exists():
+                    yaml_data = utils.load_yaml_file(cat_path)
+                    break
+
+    if not isinstance(yaml_data, dict):
+        return {
+            "framework": str(framework_id or ""),
+            "implementation_groups": [],
+            "controls": [],
+            "total_controls": 0,
+        }
+
+    objects_block = yaml_data.get("objects") if isinstance(yaml_data.get("objects"), dict) else yaml_data
+    fw_block = objects_block.get("framework") if isinstance(objects_block.get("framework"), dict) else yaml_data
+    nodes = fw_block.get("requirement_nodes", []) or []
+    ig_defs = fw_block.get("implementation_groups_definition", []) or []
+    ref_controls_raw = objects_block.get("reference_controls", []) or []
+
+    # Build canonical lookup for reference controls by URN and ref_id
+    rc_by_key: dict[str, dict[str, Any]] = {}
+    for rc in ref_controls_raw:
+        if not isinstance(rc, dict):
+            continue
+        if rc.get("urn"):
+            rc_by_key[str(rc["urn"]).strip()] = rc
+        if rc.get("ref_id"):
+            rc_by_key[str(rc["ref_id"]).strip()] = rc
+
+    # Build IG name/urn -> ref_id normalization map
+    ig_norm_map: dict[str, str] = {}
+    default_ig_refs: list[str] = []
+    for ig in ig_defs:
+        if not isinstance(ig, dict):
+            continue
+        ref = str(ig.get("ref_id") or "").strip()
+        name = str(ig.get("name") or "").strip()
+        urn = str(ig.get("urn") or "").strip()
+        canonical = ref or name
+        if not canonical:
+            continue
+        for key in (ref, name, urn):
+            if key:
+                ig_norm_map[key.lower()] = canonical
+        if ig.get("default_selected") and canonical not in default_ig_refs:
+            default_ig_refs.append(canonical)
+
+    resolved_igs: list[str] = list(default_ig_refs)
+
+    def _add_ig(raw_ig: str) -> None:
+        if not raw_ig:
+            return
+        canon = ig_norm_map.get(str(raw_ig).strip().lower(), str(raw_ig).strip())
+        if canon and canon not in resolved_igs:
+            resolved_igs.append(canon)
+
+    if implementation_groups:
+        for g in implementation_groups:
+            _add_ig(g)
+
+    if answers is not None:
+        trig = determine_implementation_groups_triggered_by_others(
+            fw_block if isinstance(framework_id, dict) else framework_id,
+            answers=answers,
+            yaml_path=yaml_path,
+        )
+        for g in trig.get("visible_groups", []) or []:
+            if isinstance(g, dict):
+                _add_ig(g.get("ref_id") or g.get("name") or "")
+
+    resolved_ig_set = {g.lower() for g in resolved_igs}
+
+    controls_by_urn: dict[str, dict[str, Any]] = {}
+    ordered_urns: list[str] = []
+
+    for node in nodes:
+        if not isinstance(node, dict) or not node.get("assessable"):
+            continue
+        node_ref_controls = node.get("reference_controls") or []
+        if not node_ref_controls:
+            continue
+
+        node_igs = node.get("implementation_groups") or []
+        if node_igs and resolved_ig_set:
+            normalized_node_igs = {
+                ig_norm_map.get(str(g).strip().lower(), str(g).strip()).lower()
+                for g in node_igs
+                if g
+            }
+            if not (normalized_node_igs & resolved_ig_set):
+                continue
+
+        node_urn = str(node.get("urn") or "").strip()
+        node_ref = str(node.get("ref_id") or "").strip()
+
+        for rc_key in node_ref_controls:
+            rc_str = str(rc_key).strip()
+            if not rc_str:
+                continue
+            rc_def = rc_by_key.get(rc_str) or rc_by_key.get(rc_str.rsplit(":", 1)[-1]) or {}
+            rc_urn = str(rc_def.get("urn") or rc_str).strip()
+
+            if rc_urn not in controls_by_urn:
+                controls_by_urn[rc_urn] = {
+                    "urn": rc_urn,
+                    "ref_id": str(rc_def.get("ref_id") or rc_urn.rsplit(":", 1)[-1]).strip(),
+                    "name": str(rc_def.get("name") or rc_urn.rsplit(":", 1)[-1]).strip(),
+                    "description": str(rc_def.get("description") or "").strip(),
+                    "category": str(rc_def.get("category") or "").strip(),
+                    "csf_function": str(rc_def.get("csf_function") or "").strip(),
+                    "requirement_urns": [],
+                    "requirement_ref_ids": [],
+                    "implementation_groups": [],
+                }
+                ordered_urns.append(rc_urn)
+
+            entry = controls_by_urn[rc_urn]
+            if node_urn and node_urn not in entry["requirement_urns"]:
+                entry["requirement_urns"].append(node_urn)
+            if node_ref and node_ref not in entry["requirement_ref_ids"]:
+                entry["requirement_ref_ids"].append(node_ref)
+            for g in node_igs:
+                canon_g = ig_norm_map.get(str(g).strip().lower(), str(g).strip())
+                if canon_g and canon_g not in entry["implementation_groups"]:
+                    entry["implementation_groups"].append(canon_g)
+
+    controls = [controls_by_urn[u] for u in ordered_urns]
+    fw_label = str(fw_block.get("ref_id") or fw_block.get("name") or framework_id or "").strip()
+
+    return {
+        "framework": fw_label,
+        "implementation_groups": resolved_igs,
+        "controls": controls,
+        "total_controls": len(controls),
+    }

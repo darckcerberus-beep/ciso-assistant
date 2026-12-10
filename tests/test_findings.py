@@ -526,5 +526,175 @@ class TestExamplesManagerFindingsIntegration(unittest.TestCase):
             self.assertEqual(res["findings_count"], 3)
 
 
+class TestPreProductionLifecycleFindings(unittest.TestCase):
+    """Verify lifecycle-aware findings filtering for new apps in Design/Pre-Go-Live vs existing production apps."""
+
+    def _make_ra(self, ca_id, req_ref, name, score, result, answers):
+        ra = MagicMock()
+        ra.get_compliance_assessment_id.return_value = ca_id
+        ra.has_selected_answer.return_value = True
+        ra.is_unassessed_result.return_value = False
+        ra.get_assessment_results.return_value = result
+        ra.get_score.return_value = str(score) if score is not None else None
+        ra.get_name.return_value = name
+        ra.get_urn.return_value = f"urn:intuitem:risk:req_node:appsec:{req_ref}"
+        ra.get_requirement_ref_id.return_value = req_ref
+        ra.get_answers.return_value = answers
+        ra.get_asset_id_list.return_value = ["asset-1"]
+        ra.get_requirement_json.return_value = {
+            "requirement": {"id": f"node-{req_ref}", "name": name, "description": ""},
+            "observation": "",
+        }
+        ra.get_associated_reference_control_ids.return_value = []
+        ra.get_applied_control_ids.return_value = []
+        return ra
+
+    @patch("classes.utils.get_all_results", return_value=[])
+    def test_new_app_in_design_skips_planned_controls_but_flags_design_blockers(self, _):
+        """For new apps in Design/Pre-Go-Live, 'Designed / Planned' controls skip findings while 'No' gaps still create findings."""
+        compliance_dict = ComplianceAssessmentDict()
+        mock_ca = MagicMock()
+        mock_ca.get_id.return_value = "ca-design"
+        mock_ca.get_name.return_value = "App-New-Design Assessment"
+        mock_ca.get_perimeter_id.return_value = "perm-design"
+        mock_ca.get_asset_id_list.return_value = ["asset-1"]
+        mock_ca.get_json.return_value = {"folder": "folder-1"}
+        compliance_dict.compliance_assessments = {"ca-design": mock_ca}
+
+        ra_desc = self._make_ra(
+            "ca-design",
+            "application_description",
+            "Application Description & Business Purpose",
+            None,
+            "compliant",
+            {
+                "urn:intuitem:risk:req_node:appsec:application_description:q3":
+                    "urn:intuitem:risk:req_node:appsec:application_description:q3:c1",
+            },
+        )
+        # Planned technical control -> should NOT create a finding
+        ra_transit_planned = self._make_ra(
+            "ca-design",
+            "data_in_transit",
+            "Encryption in Transit",
+            50.0,
+            "partially_compliant",
+            {
+                "urn:intuitem:risk:req_node:appsec:data_in_transit:q1":
+                    "urn:intuitem:risk:req_node:appsec:data_in_transit:q1:c_planned",
+            },
+        )
+        # True 0% design blocker -> MUST create a finding
+        ra_secrets_no = self._make_ra(
+            "ca-design",
+            "secrets_management",
+            "Centralized Secrets Management",
+            0.0,
+            "non_compliant",
+            {
+                "urn:intuitem:risk:req_node:appsec:secrets_management:q1":
+                    "urn:intuitem:risk:req_node:appsec:secrets_management:q1:c2",
+            },
+        )
+        # Mixed Yes + No (not planned!) -> MUST create a finding
+        ra_owasp_mixed = self._make_ra(
+            "ca-design",
+            "owasp_top_10_defenses",
+            "OWASP Top 10 Secure Coding & Defenses",
+            50.0,
+            "partially_compliant",
+            {
+                "urn:intuitem:risk:req_node:appsec:owasp_top_10_defenses:q1":
+                    "urn:intuitem:risk:req_node:appsec:owasp_top_10_defenses:q1:c1",
+                "urn:intuitem:risk:req_node:appsec:owasp_top_10_defenses:q2":
+                    "urn:intuitem:risk:req_node:appsec:owasp_top_10_defenses:q2:c2",
+            },
+        )
+
+        mock_ra_dict = MagicMock()
+        mock_ra_dict.has_answers_for_compliance_assessment.return_value = True
+        mock_ra_dict.get_requirement_assessments.return_value = {
+            "ra-desc": ra_desc,
+            "ra-transit": ra_transit_planned,
+            "ra-secrets": ra_secrets_no,
+            "ra-owasp": ra_owasp_mixed,
+        }
+
+        mock_fa_dict = MagicMock()
+        mock_fa_dict.create_findings_assessment.return_value = {"id": "fa-design"}
+        mock_f_dict = MagicMock()
+        mock_f_dict.create_finding.return_value = {"id": "f-created"}
+
+        summaries = compliance_dict.create_findings_assessments(
+            findings_assessment_dict=mock_fa_dict,
+            finding_dict=mock_f_dict,
+            requirement_assessment_dict=mock_ra_dict,
+        )
+
+        self.assertEqual(len(summaries), 1)
+        self.assertEqual(summaries[0]["findings_count"], 2)
+        created_names = [c[1]["name"] for c in mock_f_dict.create_finding.call_args_list]
+        self.assertTrue(any("Centralized Secrets Management" in n for n in created_names))
+        self.assertTrue(any("OWASP Top 10" in n for n in created_names))
+        self.assertFalse(any("Encryption in Transit" in n for n in created_names))
+
+    @patch("classes.utils.get_all_results", return_value=[])
+    def test_existing_production_app_still_creates_findings_for_planned_answers(self, _):
+        """Once an app is In Production, any remaining 'Designed / Planned' (<100%) answer creates an Audit Finding."""
+        compliance_dict = ComplianceAssessmentDict()
+        mock_ca = MagicMock()
+        mock_ca.get_id.return_value = "ca-prod"
+        mock_ca.get_name.return_value = "App-Existing-Prod Assessment"
+        mock_ca.get_perimeter_id.return_value = "perm-prod"
+        mock_ca.get_asset_id_list.return_value = ["asset-1"]
+        mock_ca.get_json.return_value = {"folder": "folder-1"}
+        compliance_dict.compliance_assessments = {"ca-prod": mock_ca}
+
+        ra_desc = self._make_ra(
+            "ca-prod",
+            "application_description",
+            "Application Description & Business Purpose",
+            None,
+            "compliant",
+            {
+                "urn:intuitem:risk:req_node:appsec:application_description:q3":
+                    "urn:intuitem:risk:req_node:appsec:application_description:q3:c2",
+            },
+        )
+        ra_transit_planned = self._make_ra(
+            "ca-prod",
+            "data_in_transit",
+            "Encryption in Transit",
+            50.0,
+            "partially_compliant",
+            {
+                "urn:intuitem:risk:req_node:appsec:data_in_transit:q1":
+                    "urn:intuitem:risk:req_node:appsec:data_in_transit:q1:c_planned",
+            },
+        )
+
+        mock_ra_dict = MagicMock()
+        mock_ra_dict.has_answers_for_compliance_assessment.return_value = True
+        mock_ra_dict.get_requirement_assessments.return_value = {
+            "ra-desc": ra_desc,
+            "ra-transit": ra_transit_planned,
+        }
+
+        mock_fa_dict = MagicMock()
+        mock_fa_dict.create_findings_assessment.return_value = {"id": "fa-prod"}
+        mock_f_dict = MagicMock()
+        mock_f_dict.create_finding.return_value = {"id": "f-prod"}
+
+        summaries = compliance_dict.create_findings_assessments(
+            findings_assessment_dict=mock_fa_dict,
+            finding_dict=mock_f_dict,
+            requirement_assessment_dict=mock_ra_dict,
+        )
+
+        self.assertEqual(len(summaries), 1)
+        self.assertEqual(summaries[0]["findings_count"], 1)
+        mock_f_dict.create_finding.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

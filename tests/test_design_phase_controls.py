@@ -1,0 +1,573 @@
+"""Unit tests for the Design-Phase Control Checklist ('to_do' / 'deprecated') workflow."""
+
+import unittest
+from unittest.mock import MagicMock, patch
+
+from classes.audits.implementation_groups import extract_design_controls_for_groups
+from classes.controls.applied import AppliedControl, AppliedControlDict
+from classes.examples_manager import ExamplesManager
+
+
+class TestDesignPhaseControlExtraction(unittest.TestCase):
+    """Verify extracting applicable controls from appsec.yml for design-phase scoping."""
+
+    def test_extract_controls_from_profiling_answers_custom_internet(self):
+        """Profiling answers for a new custom internet-facing app should extract the exact matching tracks."""
+        answers = {
+            "application_description": {
+                "q3": "To be built",
+            },
+            "hosting": {
+                "q1": "Custom software created and deployed by my teams (In-house development)",
+                "q2": "Internet-facing (Public Web / Mobile API)",
+            },
+        }
+        res = extract_design_controls_for_groups("appsec", answers=answers, yaml_path="YML/appsec.yml")
+        igs = set(res["implementation_groups"])
+
+        self.assertIn("info", igs)
+        self.assertIn("baseline", igs)
+        self.assertIn("custom_app", igs)
+        self.assertIn("infra", igs)
+        self.assertIn("internet_facing", igs)
+        self.assertNotIn("design_sbd", igs)
+        self.assertNotIn("saas_app", igs)
+        self.assertNotIn("saas_uncertified", igs)
+        self.assertNotIn("cots_app", igs)
+
+        self.assertGreater(res["total_controls"], 10)
+        urns = {c["urn"] for c in res["controls"]}
+        self.assertIn("urn:intuitem:risk:control:appsec:encrypt_data_in_transit", urns)
+        self.assertIn("urn:intuitem:risk:control:appsec:encrypt_data_at_rest", urns)
+        self.assertNotIn("urn:intuitem:risk:control:appsec:saas_contract_compliance_control", urns)
+
+    def test_extract_controls_from_explicit_groups_saas_certified(self):
+        """Explicit implementation groups for a certified SaaS app should only extract info + baseline + saas_app."""
+        res = extract_design_controls_for_groups(
+            "appsec",
+            implementation_groups=["baseline", "saas_app"],
+            yaml_path="YML/appsec.yml",
+        )
+        igs = set(res["implementation_groups"])
+        self.assertEqual(igs, {"info", "baseline", "saas_app"})
+        self.assertGreater(res["total_controls"], 0)
+        # Every returned control must belong to at least one of the selected IGs
+        for ctrl in res["controls"]:
+            self.assertTrue(set(ctrl["implementation_groups"]) & igs)
+
+
+class TestDeprecatedControlClassification(unittest.TestCase):
+    """Verify 'deprecated' ('will not be done') controls are excluded from planned mitigations."""
+
+    def test_applied_control_status_helpers(self):
+        c_active = AppliedControl({"id": "c1", "name": "Ctrl A", "status": "active"})
+        c_todo = AppliedControl({"id": "c2", "name": "Ctrl B", "status": "to_do"})
+        c_inprog = AppliedControl({"id": "c3", "name": "Ctrl C", "status": "in_progress"})
+        c_hold = AppliedControl({"id": "c4", "name": "Ctrl D", "status": "on_hold"})
+        c_dep = AppliedControl({"id": "c5", "name": "Ctrl E", "status": "deprecated"})
+
+        self.assertTrue(c_active.is_active())
+        self.assertFalse(c_active.is_planned())
+        self.assertFalse(c_active.is_declined())
+
+        for c in (c_todo, c_inprog, c_hold):
+            self.assertTrue(c.is_planned())
+            self.assertFalse(c.is_active())
+            self.assertFalse(c.is_declined())
+
+        self.assertTrue(c_dep.is_declined())
+        self.assertFalse(c_dep.is_active())
+        self.assertFalse(c_dep.is_planned())
+
+    @patch("classes.controls.applied.utils.get_all_results")
+    def test_get_control_ids_by_status_excludes_deprecated_from_planned(self, mock_get_all):
+        mock_get_all.return_value = [
+            {"id": "c-active", "name": "Active Ctrl", "status": "active", "requirement_assessments": ["ra-1"]},
+            {"id": "c-todo", "name": "ToDo Ctrl", "status": "to_do", "requirement_assessments": ["ra-1"]},
+            {"id": "c-dep", "name": "Declined Ctrl", "status": "deprecated", "requirement_assessments": ["ra-1"]},
+        ]
+        ac_dict = AppliedControlDict()
+        grouped = ac_dict.get_control_ids_by_status_for_requirement_assessments(["ra-1"])
+
+        self.assertEqual(grouped["existing"], ["c-active"])
+        self.assertEqual(grouped["planned"], ["c-todo"])
+        self.assertEqual(grouped["deprecated"], ["c-dep"])
+        self.assertNotIn("c-dep", grouped["planned"])
+        self.assertNotIn("c-dep", grouped["existing"])
+
+
+class TestDesignPhaseProvisionAndEvaluate(unittest.TestCase):
+    """Verify provisioning design-phase 'to_do' controls and raising risks for 'deprecated' ones."""
+
+    def _build_mock_ra(self, ra_id, ca_id, urn, ref_id, answers=None, applied_control_ids=None):
+        ra = MagicMock()
+        ra.get_id.return_value = ra_id
+        ra.get_compliance_assessment_id.return_value = ca_id
+        ra.get_urn.return_value = urn
+        ra.get_requirement_ref_id.return_value = ref_id
+        ra.get_answers.return_value = answers or {}
+        ra.has_selected_answer.return_value = bool(answers)
+        ra.get_applied_control_ids.return_value = list(applied_control_ids or [])
+        ra.get_requirement_json.return_value = {"requirement": {"urn": urn}}
+        return ra
+
+    @patch("classes.examples_manager.utils.get_return")
+    def test_provision_design_phase_controls_creates_todo_and_preserves_existing(self, mock_get_return):
+        created_payloads = []
+
+        def fake_post(endpoint, method="GET", payload=None, **kwargs):
+            if endpoint == "/api/applied-controls/" and method == "POST":
+                created_payloads.append(payload)
+                return {"id": f"new-ac-{len(created_payloads)}", **payload}
+            return {}
+
+        mock_get_return.side_effect = fake_post
+
+        manager = ExamplesManager(folder_name="Design Apps")
+
+        # Existing control already marked 'deprecated' must NOT be overwritten
+        existing_dep = AppliedControl({
+            "id": "ac-existing-1",
+            "name": "Encrypt data in transit on App-Design-Test",
+            "status": "deprecated",
+            "reference_control": "rc-transit",
+            "assets": ["asset-1"],
+        })
+
+        perimeter_dict = MagicMock()
+        perimeter_dict.get_id_from_name.return_value = "perim-1"
+        perimeter_dict.get_folder_uuid_from_perimeter_id.return_value = "folder-1"
+        perimeter_dict.get_owner_id_from_perimeter_id.return_value = "user-1"
+
+        asset_dict = MagicMock()
+        asset_dict.get_asset_id_from_perimeter_id.return_value = "asset-1"
+
+        ra_desc = self._build_mock_ra(
+            "ra-desc", "ca-1",
+            "urn:intuitem:risk:req_node:appsec:application_description",
+            "application_description",
+            answers={"urn:intuitem:risk:req_node:appsec:application_description:q3": "urn:intuitem:risk:req_node:appsec:application_description:q3:c1"},
+        )
+        ra_transit = self._build_mock_ra(
+            "ra-transit", "ca-1",
+            "urn:intuitem:risk:req_node:appsec:data_in_transit",
+            "data_in_transit",
+        )
+        ra_rest = self._build_mock_ra(
+            "ra-rest", "ca-1",
+            "urn:intuitem:risk:req_node:appsec:data_at_rest",
+            "data_at_rest",
+        )
+
+        ca_obj = MagicMock()
+        ca_obj.get_id.return_value = "ca-1"
+        ca_obj.get_perimeter_id.return_value = "perim-1"
+        ca_obj.get_framework_id.return_value = "fw-appsec"
+        ca_obj.json_object = {"selected_implementation_groups": ["info", "infra"]}
+
+        compliance_dict = MagicMock()
+        compliance_dict.get_compliance_assessments.return_value = {"ca-1": ca_obj}
+        compliance_dict.requirement_assessments.get_requirement_assessments.return_value = {
+            "ra-desc": ra_desc,
+            "ra-transit": ra_transit,
+            "ra-rest": ra_rest,
+        }
+
+        applied_control_dict = MagicMock()
+        applied_control_dict.get_controls.return_value = {"ac-existing-1": existing_dep}
+
+        def fake_get_rc(ident):
+            if "encrypt_data_in_transit" in str(ident):
+                rc = MagicMock()
+                rc.get_id.return_value = "rc-transit"
+                rc.get_name.return_value = "Encrypt data in transit"
+                return rc
+            if "encrypt_data_at_rest" in str(ident):
+                rc = MagicMock()
+                rc.get_id.return_value = "rc-rest"
+                rc.get_name.return_value = "Encrypt data at rest"
+                return rc
+            return None
+
+        reference_control_dict = MagicMock()
+        reference_control_dict.get_control_from_id.side_effect = fake_get_rc
+
+        fw_obj = MagicMock()
+        fw_obj.json_object = {"ref_id": "appsec"}
+        fw_obj.get_name.return_value = "AppSec"
+        framework_dict = MagicMock()
+        framework_dict.get_framework_by_identifier.return_value = fw_obj
+
+        user_dict = MagicMock()
+
+        with patch.object(manager, "_init_data", return_value={
+            "perimeter_dict": perimeter_dict,
+            "asset_dict": asset_dict,
+            "compliance_dict": compliance_dict,
+            "applied_control_dict": applied_control_dict,
+            "reference_control_dict": reference_control_dict,
+            "framework_dict": framework_dict,
+            "user_dict": user_dict,
+        }):
+            res = manager.provision_design_phase_controls(
+                app_name="App-Design-Test",
+                framework_ref_or_name="appsec",
+                implementation_groups=["infra"],
+                eta="2027-03-01",
+            )
+
+        self.assertEqual(res["existing_count"], 1)
+        self.assertEqual(res["created_count"], 1)
+        self.assertEqual(res["status_counts"].get("deprecated"), 1)
+        self.assertEqual(res["status_counts"].get("to_do"), 1)
+        self.assertEqual(len(created_payloads), 1)
+        self.assertEqual(created_payloads[0]["status"], "to_do")
+        self.assertEqual(created_payloads[0]["eta"], "2027-03-01")
+        self.assertEqual(created_payloads[0]["reference_control"], "rc-rest")
+        self.assertEqual(created_payloads[0]["requirement_assessments"], ["ra-rest"])
+
+    def test_evaluate_design_phase_controls_raises_risk_only_for_deprecated(self):
+        manager = ExamplesManager(folder_name="Design Apps")
+
+        # 1. Declined ('deprecated') control -> must raise Risk Scenario with likelihood=4, planned=[]
+        ctrl_declined = AppliedControl({
+            "id": "ac-dep-1",
+            "name": "Encrypt data in transit on App-Design-Test",
+            "status": "deprecated",
+            "reference_control": "rc-transit",
+            "assets": ["asset-1"],
+        })
+        # 2. Accepted ('to_do') control -> must NOT raise Risk Scenario (and prune stale ones)
+        ctrl_accepted = AppliedControl({
+            "id": "ac-acc-1",
+            "name": "Encrypt data at rest on App-Design-Test",
+            "status": "to_do",
+            "reference_control": "rc-rest",
+            "assets": ["asset-1"],
+        })
+
+        ra_class = self._build_mock_ra(
+            "ra-class", "ca-1",
+            "urn:intuitem:risk:req_node:appsec:data_classification",
+            "data_classification",
+            answers={"urn:intuitem:risk:req_node:appsec:data_classification:q1": "urn:intuitem:risk:req_node:appsec:data_classification:q1:c3"},
+        )
+        ra_transit = self._build_mock_ra(
+            "ra-transit", "ca-1",
+            "urn:intuitem:risk:req_node:appsec:data_in_transit",
+            "data_in_transit",
+            answers={},
+            applied_control_ids=["ac-dep-1"],
+        )
+        ra_rest = self._build_mock_ra(
+            "ra-rest", "ca-1",
+            "urn:intuitem:risk:req_node:appsec:data_at_rest",
+            "data_at_rest",
+            answers={},
+            applied_control_ids=["ac-acc-1"],
+        )
+
+        perimeter_dict = MagicMock()
+        perimeter_dict.get_id_from_name.return_value = "perim-1"
+        perimeter_dict.get_folder_uuid_from_perimeter_id.return_value = "folder-1"
+        perimeter_dict.get_owner_id_from_perimeter_id.return_value = "user-1"
+
+        asset_dict = MagicMock()
+        asset_dict.get_asset_id_from_perimeter_id.return_value = "asset-1"
+
+        ca_obj = MagicMock()
+        ca_obj.get_id.return_value = "ca-1"
+        ca_obj.get_perimeter_id.return_value = "perim-1"
+        ca_obj.get_framework_id.return_value = "fw-appsec"
+
+        compliance_dict = MagicMock()
+        compliance_dict.get_compliance_assessments.return_value = {"ca-1": ca_obj}
+        compliance_dict.requirement_assessments.get_requirement_assessments.return_value = {
+            "ra-class": ra_class,
+            "ra-transit": ra_transit,
+            "ra-rest": ra_rest,
+        }
+
+        applied_control_dict = MagicMock()
+        applied_control_dict.get_controls.return_value = {
+            "ac-dep-1": ctrl_declined,
+            "ac-acc-1": ctrl_accepted,
+        }
+
+        reference_control_dict = MagicMock()
+        reference_control_dict.get_control_from_id.return_value = None
+
+        fw_obj = MagicMock()
+        fw_obj.json_object = {"ref_id": "appsec"}
+        fw_obj.get_name.return_value = "AppSec"
+        framework_dict = MagicMock()
+        framework_dict.get_framework_by_identifier.return_value = fw_obj
+
+        r_assess = MagicMock()
+        r_assess.get_perimeter_id.return_value = "perim-1"
+        r_assess.get_id.return_value = "risk-assess-1"
+        risk_assessment_dict = MagicMock()
+        risk_assessment_dict.get_risk_assessments.return_value = {"risk-assess-1": r_assess}
+
+        risk_scenario_dict = MagicMock()
+        risk_scenario_dict.delete_risk_scenario.return_value = True
+
+        risk_matrix_dict = MagicMock()
+        vuln_dict = MagicMock()
+        vuln_dict.get_vulnerability_id_for_asset.return_value = None
+        vuln_dict.get_id_by_urn.return_value = None
+        vuln_dict.get_id_by_ref_id.return_value = None
+        threat_dict = MagicMock()
+        threat_dict.get_id_by_urn.return_value = None
+        threat_dict.get_id_by_ref_id.return_value = None
+
+        with patch.object(manager, "_init_data", return_value={
+            "perimeter_dict": perimeter_dict,
+            "asset_dict": asset_dict,
+            "compliance_dict": compliance_dict,
+            "applied_control_dict": applied_control_dict,
+            "reference_control_dict": reference_control_dict,
+            "framework_dict": framework_dict,
+            "risk_assessment_dict": risk_assessment_dict,
+            "risk_scenario_dict": risk_scenario_dict,
+            "risk_matrix_dict": risk_matrix_dict,
+            "vulnerability_dict": vuln_dict,
+            "threat_dict": threat_dict,
+        }):
+            res = manager.evaluate_design_phase_controls(
+                app_name="App-Design-Test",
+                framework_ref_or_name="appsec",
+            )
+
+        self.assertEqual(res["impact_level"], 3)  # Confidential (c3) -> impact 3
+        self.assertEqual(res["accepted_count"], 1)
+        self.assertEqual(res["declined_count"], 1)
+        self.assertEqual(res["risk_scenarios_created"], ["Exposure of unencrypted data in transit"])
+        self.assertEqual(res["risk_scenarios_removed"], ["Exposure of unencrypted data at rest"])
+
+        # Verify create_risk_scenario was called with likelihood=4, impact=3, existing=[], planned=[]
+        risk_scenario_dict.create_risk_scenario.assert_called_once()
+        call_args = risk_scenario_dict.create_risk_scenario.call_args[0]
+        self.assertEqual(call_args[0], "Exposure of unencrypted data in transit")
+        self.assertEqual(call_args[2], "risk-assess-1")
+        self.assertEqual(call_args[3], 4)  # scaled_likelihood
+        self.assertEqual(call_args[4], 3)  # scaled_impact
+        self.assertEqual(call_args[7], [])  # existing_controls
+        self.assertEqual(call_args[8], [])  # planned_controls
+
+
+class TestPipelineDesignPhaseOrchestration(unittest.TestCase):
+    """Verify pipeline-level design-phase control provisioning and deprecated-control risk creation."""
+
+    def test_provision_design_phase_controls_for_pre_production_only_targets_new_apps(self):
+        from classes.audits.compliance import ComplianceAssessmentDict
+
+        ca_dict = ComplianceAssessmentDict.__new__(ComplianceAssessmentDict)
+
+        ca_new = MagicMock()
+        ca_new.get_id.return_value = "ca-new"
+        ca_new.get_perimeter_id.return_value = "p-new"
+
+        ca_prod = MagicMock()
+        ca_prod.get_id.return_value = "ca-prod"
+        ca_prod.get_perimeter_id.return_value = "p-prod"
+
+        ca_dict.compliance_assessments = {"ca-new": ca_new, "ca-prod": ca_prod}
+
+        ra_new = MagicMock()
+        ra_new.get_compliance_assessment_id.return_value = "ca-new"
+        ra_new.get_requirement_ref_id.return_value = "application_description"
+        ra_new.get_answers.return_value = {
+            "urn:intuitem:risk:req_node:appsec:application_description:q3": "urn:intuitem:risk:req_node:appsec:application_description:q3:c1"
+        }
+
+        ra_prod = MagicMock()
+        ra_prod.get_compliance_assessment_id.return_value = "ca-prod"
+        ra_prod.get_requirement_ref_id.return_value = "application_description"
+        ra_prod.get_answers.return_value = {
+            "urn:intuitem:risk:req_node:appsec:application_description:q3": "urn:intuitem:risk:req_node:appsec:application_description:q3:c2"
+        }
+
+        ra_dict = MagicMock()
+        ra_dict.get_requirement_assessments.return_value = {"ra-1": ra_new, "ra-2": ra_prod}
+
+        perimeter_dict = MagicMock()
+        perimeter_dict.get_name_from_id.side_effect = lambda pid: {"p-new": "App-New-Design", "p-prod": "App-Prod"}.get(pid)
+
+        mock_mgr = MagicMock()
+        mock_mgr.provision_design_phase_controls.return_value = {"app_name": "App-New-Design", "created_count": 5, "existing_count": 0}
+
+        results = ca_dict.provision_design_phase_controls_for_pre_production(
+            perimeter_dict,
+            requirement_assessment_dict=ra_dict,
+            examples_manager=mock_mgr,
+        )
+
+        self.assertEqual(len(results), 1)
+        mock_mgr.provision_design_phase_controls.assert_called_once_with(app_name="App-New-Design")
+
+    def test_compliance_create_risk_assessments_raises_risk_for_deprecated_unanswered_requirement(self):
+        from classes.audits.compliance import ComplianceAssessmentDict
+
+        ca_dict = ComplianceAssessmentDict.__new__(ComplianceAssessmentDict)
+
+        ca = MagicMock()
+        ca.get_id.return_value = "ca-1"
+        ca.get_name.return_value = "Audit App-Design"
+        ca.get_perimeter_id.return_value = "perim-1"
+        ca.get_framework_id.return_value = "fw-1"
+        ca.get_asset_id_list.return_value = ["asset-1"]
+        ca_dict.compliance_assessments = {"ca-1": ca}
+        ca_dict.reload = MagicMock()
+
+        ra_lh = MagicMock()
+        ra_lh.get_id.return_value = "ra-lh"
+        ra_lh.get_compliance_assessment_id.return_value = "ca-1"
+        ra_lh.get_urn.return_value = "urn:intuitem:risk:req_node:appsec:data_in_transit"
+        ra_lh.get_requirement_ref_id.return_value = "data_in_transit"
+        ra_lh.has_selected_answer.return_value = False
+        ra_lh.is_unassessed_result.return_value = True
+
+        ra_imp = MagicMock()
+        ra_imp.get_id.return_value = "ra-imp"
+        ra_imp.get_compliance_assessment_id.return_value = "ca-1"
+        ra_imp.get_urn.return_value = "urn:intuitem:risk:req_node:appsec:data_classification"
+        ra_imp.get_requirement_ref_id.return_value = "data_classification"
+        ra_imp.has_selected_answer.return_value = True
+        ra_imp.is_unassessed_result.return_value = False
+        ra_imp.get_requirement_json.return_value = {"answers": {"q1": "c3"}}
+
+        ra_dict = MagicMock()
+        ra_dict.get_requirement_assessments.return_value = {"ra-lh": ra_lh, "ra-imp": ra_imp}
+        ra_dict.get_score_from_compliance_assessment_id_and_urn.return_value = 3
+
+        risk_assessment_dict = MagicMock()
+        risk_assessment_dict.create_risk_assessment.return_value = {"id": "risk-a-1"}
+
+        risk_scenario_dict = MagicMock()
+
+        applied_control_dict = MagicMock()
+        applied_control_dict.get_control_ids_by_status_for_requirement_assessments.return_value = {
+            "existing": [],
+            "planned": [],
+            "deprecated": ["ac-dep-1"],
+        }
+
+        asset_dict = MagicMock()
+        asset_dict.get_owner_ids_for_assets.return_value = ["user-1"]
+        asset_dict.get_assets.return_value = []
+
+        framework_file = MagicMock()
+        framework_file.get_risk_scenarios.return_value = [
+            {
+                "name": "Exposure of unencrypted data in transit",
+                "description": "Unencrypted traffic",
+                "likelihood": "urn:intuitem:risk:req_node:appsec:data_in_transit",
+                "impact": "urn:intuitem:risk:req_node:appsec:data_classification",
+            }
+        ]
+        framework_file.get_impact_mapping.return_value = {"c3": 3}
+        framework_file.get_quantity_multiplier_mapping.return_value = {}
+
+        risk_matrix_dict = MagicMock()
+        risk_matrix_dict.get_id_from_name.return_value = "matrix-1"
+
+        framework_dict = MagicMock()
+        framework_dict.get_name_from_id.return_value = "AppSec"
+
+        ca_dict.create_risk_assessments(
+            risk_assessment_dict,
+            risk_scenario_dict,
+            applied_control_dict,
+            asset_dict,
+            framework_file,
+            ra_dict,
+            risk_matrix_dict,
+            framework_dict,
+        )
+
+        risk_scenario_dict.create_risk_scenario.assert_called_once()
+        args = risk_scenario_dict.create_risk_scenario.call_args[0]
+        self.assertEqual(args[0], "Exposure of unencrypted data in transit")
+        self.assertEqual(args[3], 4)   # scaled_likelihood = 4 (score=0)
+        self.assertEqual(args[4], 4)   # scaled_impact = 4 (base 1 + c3=3)
+        self.assertEqual(args[7], [])  # existing_controls
+        self.assertEqual(args[8], [])  # planned_controls (deprecated excluded!)
+
+
+class TestWebUiDesignPhaseEndpoints(unittest.TestCase):
+    """Verify Web UI REST API endpoints /api/design-controls and /api/evaluate-design."""
+
+    def test_api_design_controls_and_evaluate_design_routes(self):
+        import json
+        from web import create_app
+
+        mock_mgr = MagicMock()
+        mock_mgr.provision_design_phase_controls.return_value = {
+            "app_name": "App-Design-Web",
+            "framework": "appsec",
+            "implementation_groups": ["info", "baseline", "infra"],
+            "total_applicable": 4,
+            "created_count": 4,
+            "existing_count": 0,
+            "status_counts": {"to_do": 4},
+        }
+        mock_mgr.evaluate_design_phase_controls.return_value = {
+            "app_name": "App-Design-Web",
+            "framework": "appsec",
+            "impact_level": 3,
+            "accepted_count": 3,
+            "declined_count": 1,
+            "risk_scenarios_created": ["Exposure of unencrypted data in transit"],
+            "risk_scenarios_removed": [],
+        }
+
+        app = create_app(manager=mock_mgr)
+        client = app.test_client()
+
+        # 1. Missing app_name returns 400
+        resp_bad1 = client.post("/api/design-controls", data=json.dumps({}), content_type="application/json")
+        self.assertEqual(resp_bad1.status_code, 400)
+
+        resp_bad2 = client.post("/api/evaluate-design", data=json.dumps({}), content_type="application/json")
+        self.assertEqual(resp_bad2.status_code, 400)
+
+        # 2. Valid POST /api/design-controls starts task and invokes manager
+        with patch("web.app.TASK_MANAGER.create_task", side_effect=lambda title, fn: (fn(), "task-dc-1")[1]):
+            resp_dc = client.post(
+                "/api/design-controls",
+                data=json.dumps({
+                    "app_name": "App-Design-Web",
+                    "framework": "appsec",
+                    "implementation_groups": "baseline,infra",
+                    "eta": "2027-06-01",
+                }),
+                content_type="application/json",
+            )
+            self.assertEqual(resp_dc.status_code, 200)
+            self.assertEqual(resp_dc.get_json()["task_id"], "task-dc-1")
+            mock_mgr.provision_design_phase_controls.assert_called_once_with(
+                app_name="App-Design-Web",
+                framework_ref_or_name="appsec",
+                implementation_groups=["baseline", "infra"],
+                eta="2027-06-01",
+                owner_email=None,
+            )
+
+        # 3. Valid POST /api/evaluate-design starts task and invokes manager
+        with patch("web.app.TASK_MANAGER.create_task", side_effect=lambda title, fn: (fn(), "task-ed-1")[1]):
+            resp_ed = client.post(
+                "/api/evaluate-design",
+                data=json.dumps({"app_name": "App-Design-Web", "framework": "appsec"}),
+                content_type="application/json",
+            )
+            self.assertEqual(resp_ed.status_code, 200)
+            self.assertEqual(resp_ed.get_json()["task_id"], "task-ed-1")
+            mock_mgr.evaluate_design_phase_controls.assert_called_once_with(
+                app_name="App-Design-Web",
+                framework_ref_or_name="appsec",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

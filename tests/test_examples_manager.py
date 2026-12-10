@@ -18,10 +18,10 @@ class TestExamplesManager(unittest.TestCase):
         self.manager = ExamplesManager()
 
     def test_example_applications_definitions(self):
-        """Verify the 27 expected example applications (8 DPP + 4 VDD + 9 AppSec + 6 AppSec Manual) are defined with valid YAML files."""
-        self.assertEqual(len(EXAMPLE_APPLICATIONS), 27)
+        """Verify the 28 expected example applications (8 DPP + 4 VDD + 10 AppSec + 6 AppSec Manual) are defined with valid YAML files."""
+        self.assertEqual(len(EXAMPLE_APPLICATIONS), 28)
         apps = self.manager.get_example_applications()
-        self.assertEqual(len(apps), 27)
+        self.assertEqual(len(apps), 28)
         app_names = [a["name"] for a in apps]
         self.assertIn("App-Secure-Core", app_names)
         self.assertIn("App-Vulnerable-Portal", app_names)

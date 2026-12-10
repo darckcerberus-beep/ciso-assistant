@@ -588,6 +588,46 @@
           </div>
         </form>
       </div>
+
+      <!-- Design-Phase Controls Checklist & Evaluation Card -->
+      <div class="bg-surface-900 border border-slate-800 rounded-xl p-6 shadow-lg max-w-3xl mx-auto">
+        <div class="border-b border-slate-800 pb-4 mb-5">
+          <div class="flex items-center space-x-3">
+            <div class="w-10 h-10 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center">
+              <i data-lucide="clipboard-check" class="w-5 h-5 text-cyan-400"></i>
+            </div>
+            <div>
+              <h2 class="text-base font-bold text-white">Design-Phase Security Controls (to_do / deprecated)</h2>
+              <p class="text-xs text-slate-400">Extract applicable controls for new applications in Design phase &amp; evaluate declined controls</p>
+            </div>
+          </div>
+          <div class="mt-4 p-3 bg-cyan-500/5 border border-cyan-500/20 rounded-lg text-xs text-cyan-200/90 leading-relaxed">
+            <strong>Design-Phase Workflow:</strong> Provision all applicable controls in <strong><code>to_do</code></strong> status from Chapter 1 profiling answers (or explicit groups). Keep accepted controls in <code>to_do</code>/<code>in_progress</code>, mark declined ("will not be done") controls as <strong><code>deprecated</code></strong>, then click <strong>Evaluate Design Decisions</strong> to raise Risk Scenarios only for declined controls.
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Implementation Groups (optional, comma-separated)</label>
+            <input id="design-groups-input" type="text" placeholder="Auto-detect from profiling answers, or e.g. baseline,custom_app,infra,design_sbd" class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Target Go-Live ETA (optional, YYYY-MM-DD)</label>
+            <input id="design-eta-input" type="date" class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-cyan-500">
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-end gap-3">
+          <button type="button" onclick="triggerDesignControls()" class="px-4 py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-cyan-600/20">
+            <i data-lucide="list-checks" class="w-4 h-4"></i>
+            <span>Provision Design Controls (to_do)</span>
+          </button>
+          <button type="button" onclick="triggerEvaluateDesign()" class="px-4 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-rose-600/20">
+            <i data-lucide="shield-alert" class="w-4 h-4"></i>
+            <span>Evaluate Design Decisions (deprecated → Risks)</span>
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- --------------------------------------------------------------------- -->
@@ -2629,6 +2669,29 @@
 
     function triggerLinkControls(target = "all") {
       startTaskPost("/api/link-controls", { target });
+    }
+
+    function triggerDesignControls() {
+      const appName = (document.getElementById("gen-app-select")?.value || "").trim();
+      if (!appName) {
+        alert("Please select a Target Application above first.");
+        return;
+      }
+      const groups = (document.getElementById("design-groups-input")?.value || "").trim();
+      const eta = (document.getElementById("design-eta-input")?.value || "").trim();
+      const payload = { app_name: appName };
+      if (groups) payload.implementation_groups = groups;
+      if (eta) payload.eta = eta;
+      startTaskPost("/api/design-controls", payload);
+    }
+
+    function triggerEvaluateDesign() {
+      const appName = (document.getElementById("gen-app-select")?.value || "").trim();
+      if (!appName) {
+        alert("Please select a Target Application above first.");
+        return;
+      }
+      startTaskPost("/api/evaluate-design", { app_name: appName });
     }
 
     function confirmRemoveAll() {

@@ -1655,6 +1655,12 @@ def run_pipeline():
         data["framework_dict"],
     )
 
+    data["compliance_assessment_dict"].provision_design_phase_controls_for_pre_production(
+        data["perimeter_dict"],
+        data["requirement_assessment_dict"],
+    )
+    data["applied_control_dict"].reload()
+
     data["compliance_assessment_dict"].create_risk_assessments(
         data["risk_assessment_dict"],
         data["risk_scenario_dict"],
@@ -1692,6 +1698,78 @@ def run_pipeline():
     utils.print_run_summary(initial_counts, final_counts)
 
 
+def design_phase_controls_ui(
+    manager: ExamplesManager,
+    app_name: str,
+    framework_ref_or_name: str | None = None,
+    implementation_groups: list[str] | None = None,
+    eta: str | None = None,
+    owner_email: str | None = None,
+):
+    """Provision applicable design-phase security controls in 'to_do' status for an application."""
+    ok, msg = manager.test_connection()
+    if not ok:
+        print(f"\n[ERROR] API Connection Failed: {msg}")
+        return
+
+    print(f"\n---> Provisioning design-phase controls ('to_do') for {app_name}...")
+    try:
+        res = manager.provision_design_phase_controls(
+            app_name=app_name,
+            framework_ref_or_name=framework_ref_or_name,
+            implementation_groups=implementation_groups,
+            eta=eta,
+            owner_email=owner_email,
+        )
+        print(f"     [OK] Framework:              {res['framework']}")
+        print(f"     [OK] Implementation Groups:  {', '.join(res['implementation_groups']) or 'None'}")
+        print(f"     [OK] Applicable Controls:    {res['total_applicable']}")
+        print(f"     [OK] Newly Created (to_do):  {res['created_count']}")
+        print(f"     [OK] Already Existing:       {res['existing_count']}")
+        if res.get("status_counts"):
+            breakdown = ", ".join(f"{k}={v}" for k, v in sorted(res["status_counts"].items()))
+            print(f"     [OK] Status Breakdown:       {breakdown}")
+        if res.get("skipped_count"):
+            print(f"     [WARN] Skipped:              {res['skipped_count']}")
+        print(
+            "\nNext step: Review these controls in CISO Assistant. Keep accepted controls in "
+            "'to_do'/'in_progress' (with Go-Live ETA), and set declined ('will not be done') "
+            "controls to 'deprecated', then run '--evaluate-design'."
+        )
+    except Exception as e:
+        print(f"[ERROR] Failed to provision design-phase controls for {app_name}: {e}")
+
+
+def evaluate_design_phase_controls_ui(
+    manager: ExamplesManager,
+    app_name: str,
+    framework_ref_or_name: str | None = None,
+):
+    """Evaluate design-phase control decisions ('deprecated' -> risk scenarios)."""
+    ok, msg = manager.test_connection()
+    if not ok:
+        print(f"\n[ERROR] API Connection Failed: {msg}")
+        return
+
+    print(f"\n---> Evaluating design-phase control decisions for {app_name}...")
+    try:
+        res = manager.evaluate_design_phase_controls(
+            app_name=app_name,
+            framework_ref_or_name=framework_ref_or_name,
+        )
+        print(f"     [OK] Framework:                  {res['framework']}")
+        print(f"     [OK] Impact Level:               {res['impact_level']}/4")
+        print(f"     [OK] Accepted / Planned Controls: {res['accepted_count']}")
+        print(f"     [OK] Declined ('deprecated'):     {res['declined_count']}")
+        print(f"     [OK] Risk Scenarios Raised:       {len(res['risk_scenarios_created'])}")
+        for sc in res["risk_scenarios_created"]:
+            print(f"          - {sc}")
+        if res["risk_scenarios_removed"]:
+            print(f"     [OK] Stale Scenarios Pruned:      {len(res['risk_scenarios_removed'])}")
+    except Exception as e:
+        print(f"[ERROR] Failed to evaluate design-phase decisions for {app_name}: {e}")
+
+
 def interactive_menu(manager: ExamplesManager):
     """Run the interactive console menu for managing example applications."""
     while True:
@@ -1711,6 +1789,7 @@ def interactive_menu(manager: ExamplesManager):
         print(" 13) Select Implementation Groups for an Audit (Add / Modify Groups)")
         print(" 14) Assign Triggered Implementation Groups (Multi-Step Audit Workflow)")
         print(" 15) Manage Frameworks (Load New Frameworks & Backup Existing Data)")
+        print(" 16) Design-Phase Controls (Provision 'to_do' Checklist / Evaluate 'deprecated')")
         print(" 0) Exit")
         print("=" * 80)
 
@@ -1943,11 +2022,37 @@ def interactive_menu(manager: ExamplesManager):
                 b_type = input("Backup type before load [snapshot/dump/none, default: snapshot]: ").strip().lower() or "snapshot"
                 force = input("Force reload if already loaded? [y/N]: ").strip().lower() == "y"
                 load_framework_ui(manager, target=f_path, backup_type=b_type, force_reload=force)
+        elif choice == "16":
+            print("\nSelect Design-Phase Controls action:")
+            print(" 1) Provision applicable controls in 'to_do' status from profiling/tracks")
+            print(" 2) Evaluate design decisions ('deprecated' controls -> Risk Scenarios)")
+            d_choice = input("Enter choice [1-2, default: 1] (or 'c' to cancel): ").strip()
+            if d_choice.lower() in ("c", "cancel"):
+                pass
+            elif d_choice == "2":
+                app_n = input("Enter application name: ").strip()
+                if app_n:
+                    fw_n = input("Framework ref_id/name [default: auto / appsec]: ").strip() or None
+                    evaluate_design_phase_controls_ui(manager, app_name=app_n, framework_ref_or_name=fw_n)
+            else:
+                app_n = input("Enter application name: ").strip()
+                if app_n:
+                    fw_n = input("Framework ref_id/name [default: auto / appsec]: ").strip() or None
+                    grps_raw = input("Explicit implementation groups (comma-separated, or Enter to auto-detect): ").strip()
+                    grps = [g.strip() for g in grps_raw.split(",") if g.strip()] if grps_raw else None
+                    eta_val = input("Target Go-Live ETA (YYYY-MM-DD, optional): ").strip() or None
+                    design_phase_controls_ui(
+                        manager,
+                        app_name=app_n,
+                        framework_ref_or_name=fw_n,
+                        implementation_groups=grps,
+                        eta=eta_val,
+                    )
         elif choice in ("0", "q", "exit"):
             print("\nGoodbye!")
             break
         else:
-            print("\n[!] Invalid choice. Please select an option from 0 to 15.")
+            print("\n[!] Invalid choice. Please select an option from 0 to 16.")
 
         input("\nPress [Enter] to return to the menu...")
 
@@ -2180,6 +2285,21 @@ def main():
         action="store_true",
         help="Check deployment status of NIS2 / ReCyF domain, perimeters, and assets in CISO Assistant.",
     )
+    parser.add_argument(
+        "--design-controls",
+        metavar="APP_NAME",
+        help="Provision applicable design-phase security controls in 'to_do' status for an application (auto-detected from profiling answers or explicit --groups).",
+    )
+    parser.add_argument(
+        "--evaluate-design",
+        metavar="APP_NAME",
+        help="Evaluate design-phase control decisions: exclude 'deprecated' ('will not be done') controls from planned mitigations and raise Risk Scenarios for them.",
+    )
+    parser.add_argument(
+        "--eta",
+        metavar="YYYY-MM-DD",
+        help="Optional target Go-Live ETA date applied to newly provisioned design-phase controls (--design-controls).",
+    )
     args = parser.parse_args()
 
     if args.log_level:
@@ -2313,6 +2433,26 @@ def main():
 
     if args.generate_risks:
         generate_controls_and_risks_ui(manager, app_name=args.generate_risks, answers_source=args.answers, interactive=False)
+        return
+
+    if args.design_controls:
+        ig_list = [g.strip() for g in args.groups.split(",") if g.strip()] if args.groups else None
+        design_phase_controls_ui(
+            manager,
+            app_name=args.design_controls,
+            framework_ref_or_name=args.framework,
+            implementation_groups=ig_list,
+            eta=args.eta,
+            owner_email=args.user,
+        )
+        return
+
+    if args.evaluate_design:
+        evaluate_design_phase_controls_ui(
+            manager,
+            app_name=args.evaluate_design,
+            framework_ref_or_name=args.framework,
+        )
         return
 
     if args.create:

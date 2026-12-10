@@ -17,7 +17,7 @@ from classes.core.framework import FrameworkDict, FrameworkFile
 from classes.core.risk import RiskAssessmentDict, RiskMatrixDict, RiskScenarioDict, ThreatDict, VulnerabilityDict
 from classes.core.task import TaskDict, TaskTemplateDict
 from classes.core.user import UserDict
-from classes.controls.applied import AppliedControlDict
+from classes.controls.applied import AppliedControlDict, DECLINED_CONTROL_STATUSES
 from classes.controls.reference import ReferenceControlDict
 from classes.audits.compliance import ComplianceAssessmentDict, AUDITOR_SCORE_METHOD, AUDITOR_SCORE_VISIBILITY
 from classes.audits.entity_assessment import EntityAssessmentDict
@@ -25,6 +25,7 @@ from classes.audits.finding import FindingDict, FindingsAssessmentDict
 from classes.audits.implementation_groups import (
     add_default_implementation_groups,
     determine_implementation_groups_triggered_by_others,
+    extract_design_controls_for_groups,
     get_framework_implementation_groups,
     get_framework_implementation_groups_dependencies,
     get_implementation_groups_triggered_by_others,
@@ -1895,9 +1896,10 @@ class ExamplesManager:
                 for ac_id in matching_ra.get_applied_control_ids():
                     ctrl = app_controls.get(ac_id)
                     if ctrl:
-                        if ctrl.get_status() == "active":
+                        c_status = str(ctrl.get_status() or "").strip().lower()
+                        if c_status == "active":
                             existing_controls.append(ac_id)
-                        else:
+                        elif c_status not in DECLINED_CONTROL_STATUSES:
                             planned_controls.append(ac_id)
 
             # Resolve Vulnerabilities and Threats
@@ -3120,24 +3122,33 @@ class ExamplesManager:
                 None,
             )
 
-            if not sim_sc or matching_ra is None or not matching_ra.has_selected_answer():
-                utils.log(f"Skipping scenario '{sc_name}' for {app_name}: requirement not answered / out of scope")
-                risk_scenario_dict.delete_risk_scenario(sc_name, ra_id)
-                continue
-
-            scaled_likelihood = sim_sc["scaled_likelihood"]
-            scaled_impact = sim_sc["scaled_impact"]
-
             existing_controls = []
             planned_controls = []
+            declined_controls = []
             if matching_ra:
                 for ac_id in matching_ra.get_applied_control_ids():
                     ctrl = app_controls.get(ac_id)
                     if ctrl:
-                        if ctrl.get_status() == "active":
+                        c_status = str(ctrl.get_status() or "").strip().lower()
+                        if c_status == "active":
                             existing_controls.append(ac_id)
+                        elif c_status in DECLINED_CONTROL_STATUSES:
+                            declined_controls.append(ac_id)
                         else:
                             planned_controls.append(ac_id)
+
+            is_design_declined = bool(declined_controls) and not existing_controls and not planned_controls
+            if (not sim_sc or matching_ra is None or not matching_ra.has_selected_answer()) and not is_design_declined:
+                utils.log(f"Skipping scenario '{sc_name}' for {app_name}: requirement not answered / out of scope")
+                risk_scenario_dict.delete_risk_scenario(sc_name, ra_id)
+                continue
+
+            if is_design_declined and (not sim_sc or matching_ra is None or not matching_ra.has_selected_answer()):
+                scaled_likelihood = 4
+                scaled_impact = (sim_sc or {}).get("scaled_impact") or self._resolve_application_impact_from_ras(app_ras)
+            else:
+                scaled_likelihood = sim_sc["scaled_likelihood"]
+                scaled_impact = sim_sc["scaled_impact"]
 
             # Resolve Vulnerabilities and Threats
             scenario_vuln_urns = risk_scenario.get("vulnerabilities", [])
@@ -3484,17 +3495,26 @@ class ExamplesManager:
                 continue
 
             ra_ctrl_ids = matching_ra.get_applied_control_ids()
-            existing = [cid for cid in ra_ctrl_ids if cid in app_controls and app_controls[cid].get_status() == "active"]
-            planned = [cid for cid in ra_ctrl_ids if cid in app_controls and app_controls[cid].get_status() != "active"]
+            existing = [
+                cid for cid in ra_ctrl_ids
+                if cid in app_controls and str(app_controls[cid].get_status() or "").strip().lower() == "active"
+            ]
+            planned = [
+                cid for cid in ra_ctrl_ids
+                if cid in app_controls
+                and str(app_controls[cid].get_status() or "").strip().lower() != "active"
+                and str(app_controls[cid].get_status() or "").strip().lower() not in DECLINED_CONTROL_STATUSES
+            ]
 
             # Also check if any controls match by name if not in ra_ctrl_ids
             if not existing and not planned:
                 for cid, c in app_controls.items():
                     rc_id = c.get_reference_control_id()
                     if rc_id and rc_id in matching_ra.get_associated_reference_control_ids():
-                        if c.get_status() == "active":
+                        c_status = str(c.get_status() or "").strip().lower()
+                        if c_status == "active":
                             existing.append(cid)
-                        else:
+                        elif c_status not in DECLINED_CONTROL_STATUSES:
                             planned.append(cid)
 
             patch_payload = {
@@ -4054,5 +4074,571 @@ class ExamplesManager:
             backup_type=backup_type,
             force_reload=force_reload,
         )
+
+    @staticmethod
+    def _resolve_application_impact_from_ras(app_ras: list, default_impact: int = 2) -> int:
+        """Derive a 1-4 risk impact level from data classification answers when available."""
+        for ra in app_ras or []:
+            req_ref = (
+                getattr(ra, "get_requirement_ref_id", lambda: "")() or ""
+            ).strip().lower()
+            req_urn = (getattr(ra, "get_urn", lambda: "")() or "").strip().lower()
+            if "data_classification" not in req_ref and "data_classification" not in req_urn:
+                continue
+
+            answers = ra.get_answers() if hasattr(ra, "get_answers") else None
+            if isinstance(answers, dict):
+                for ans_val in answers.values():
+                    vals = ans_val if isinstance(ans_val, (list, tuple)) else [ans_val]
+                    for v in vals:
+                        v_str = str(v or "").strip().lower()
+                        if v_str.endswith(":c4") or "secret" in v_str:
+                            return 4
+                        if v_str.endswith(":c3") or "confidential" in v_str:
+                            return 3
+                        if v_str.endswith(":c2") or "internal" in v_str:
+                            return 2
+                        if v_str.endswith(":c1") or "public" in v_str:
+                            return 1
+
+            score = ra.get_score() if hasattr(ra, "get_score") else None
+            if score is not None:
+                try:
+                    s_val = int(score)
+                    if 1 <= s_val <= 4:
+                        return s_val
+                except (TypeError, ValueError):
+                    pass
+
+        return max(1, min(4, int(default_impact)))
+
+    @staticmethod
+    def _extract_answers_from_ras(app_ras: list) -> list[dict[str, Any]]:
+        """Convert live RequirementAssessment objects into an answers list for IG evaluation."""
+        extracted: list[dict[str, Any]] = []
+        for ra in app_ras or []:
+            answers = ra.get_answers() if hasattr(ra, "get_answers") else None
+            if not isinstance(answers, dict) or not answers:
+                continue
+            req_ref = (
+                getattr(ra, "get_requirement_ref_id", lambda: "")()
+                or getattr(ra, "get_urn", lambda: "")()
+                or ""
+            )
+            q_list: list[dict[str, Any]] = []
+            for q_urn, val in answers.items():
+                if val is None or val == "" or val == []:
+                    continue
+                if isinstance(val, (list, tuple)):
+                    q_list.append({"question": q_urn, "choices": list(val)})
+                elif str(val).startswith("urn:"):
+                    q_list.append({"question": q_urn, "choices": [val]})
+                else:
+                    q_list.append({"question": q_urn, "choices": [val], "text": str(val)})
+            if q_list:
+                extracted.append({"requirement": req_ref, "answers": q_list})
+        return extracted
+
+    def provision_design_phase_controls(
+        self,
+        app_name: str,
+        framework_ref_or_name: str | None = None,
+        implementation_groups: list[str] | None = None,
+        eta: str | None = None,
+        owner_email: str | None = None,
+    ) -> dict[str, Any]:
+        """Extract applicable controls for a design-phase application and provision them in 'to_do' status.
+
+        Reads the application's profiling answers (if a compliance assessment exists) and/or
+        explicit ``implementation_groups`` to determine which framework tracks apply, then
+        creates missing AppliedControls in ``to_do`` status without overwriting any existing
+        control's status (preserving ``in_progress``, ``active``, ``on_hold``, or ``deprecated``
+        decisions already recorded by the team).
+
+        Args:
+            app_name: Application / perimeter name in CISO Assistant.
+            framework_ref_or_name: Optional framework ref_id/name (defaults to CA's framework or 'appsec').
+            implementation_groups: Optional explicit list of IG ref_ids or names to include.
+            eta: Optional target Go-Live date (YYYY-MM-DD) set on newly created controls.
+            owner_email: Optional owner email (defaults to perimeter/asset owner).
+
+        Returns:
+            Summary dict of applicable, newly created, and existing controls grouped by status.
+        """
+        data = self._init_data(force_reload=True)
+        perimeter_dict = data["perimeter_dict"]
+        asset_dict = data["asset_dict"]
+        compliance_dict = data["compliance_dict"]
+        applied_control_dict = data["applied_control_dict"]
+        reference_control_dict = data["reference_control_dict"]
+        framework_dict = data["framework_dict"]
+        user_dict = data["user_dict"]
+
+        perimeter_id = perimeter_dict.get_id_from_name(app_name)
+        if not perimeter_id:
+            raise ValueError(f"Application perimeter '{app_name}' was not found in CISO Assistant.")
+
+        folder_id = perimeter_dict.get_folder_uuid_from_perimeter_id(perimeter_id) or self.get_or_create_folder()
+        asset_id = asset_dict.get_asset_id_from_perimeter_id(perimeter_id, perimeter_dict)
+        asset_ids = [asset_id] if asset_id else []
+
+        owner_ids: list[str] = []
+        if owner_email:
+            u_id = user_dict.get_user_id_from_email(owner_email)
+            if u_id:
+                owner_ids = [u_id]
+        if not owner_ids:
+            p_owner = perimeter_dict.get_owner_id_from_perimeter_id(perimeter_id)
+            if p_owner:
+                owner_ids = [p_owner]
+
+        # Find matching compliance assessment for this perimeter (if any)
+        ca_coll = (
+            compliance_dict.get_compliance_assessments()
+            if hasattr(compliance_dict, "get_compliance_assessments")
+            else compliance_dict.get_assessments()
+        )
+        ca_items = ca_coll.values() if isinstance(ca_coll, dict) else ca_coll
+        ca_obj = next(
+            (ca for ca in ca_items if ca.get_perimeter_id() == perimeter_id),
+            None,
+        )
+        ca_id = ca_obj.get_id() if ca_obj else None
+        app_ras = (
+            [ra for ra in compliance_dict.requirement_assessments.get_requirement_assessments().values()
+             if ra.get_compliance_assessment_id() == ca_id]
+            if ca_id
+            else []
+        )
+
+        # Resolve framework identifier & YAML path
+        fw_ident = framework_ref_or_name
+        if not fw_ident and ca_obj:
+            fw_id = ca_obj.get_framework_id()
+            fw_obj = framework_dict.get_framework_by_identifier(fw_id) if fw_id else None
+            if fw_obj:
+                fw_ident = (
+                    (fw_obj.json_object or {}).get("ref_id")
+                    or fw_obj.get_name()
+                    or fw_id
+                )
+        if not fw_ident:
+            fw_ident = "appsec"
+
+        yaml_path = None
+        for cat in utils.discover_framework_catalog():
+            cat_path = cat.get("yaml_path") or cat.get("yaml_file")
+            candidates = {
+                str(cat.get(k) or "").strip().lower()
+                for k in ("ref_id", "name", "urn", "yaml_path", "yaml_file")
+                if cat.get(k)
+            }
+            if str(fw_ident).strip().lower() in candidates:
+                yaml_path = cat_path
+                break
+
+        # Gather profiling answers & selected groups from live CA
+        live_answers = self._extract_answers_from_ras(app_ras) if app_ras else None
+        merged_igs: list[str] = list(implementation_groups or [])
+        if ca_obj and hasattr(ca_obj, "json_object"):
+            for sel_g in ca_obj.json_object.get("selected_implementation_groups") or []:
+                if sel_g and sel_g not in merged_igs:
+                    merged_igs.append(sel_g)
+
+        extracted = extract_design_controls_for_groups(
+            fw_ident,
+            implementation_groups=merged_igs or None,
+            answers=live_answers,
+            yaml_path=yaml_path,
+        )
+
+        # Map requirement node URN/ref_id -> RequirementAssessment ID
+        ra_by_key: dict[str, str] = {}
+        for ra in app_ras:
+            if ra.get_urn():
+                ra_by_key[ra.get_urn().strip().lower()] = ra.get_id()
+            req_ref = (getattr(ra, "get_requirement_ref_id", lambda: "")() or "").strip().lower()
+            if req_ref:
+                ra_by_key[req_ref] = ra.get_id()
+
+        # Lookup existing applied controls by name
+        existing_by_name = {
+            c.get_name(): c for c in applied_control_dict.get_controls().values()
+        }
+
+        created_controls: list[dict[str, Any]] = []
+        existing_controls: list[dict[str, Any]] = []
+        skipped_controls: list[dict[str, Any]] = []
+        all_controls_summary: list[dict[str, Any]] = []
+        status_counts: dict[str, int] = {}
+
+        for ctrl_spec in extracted.get("controls", []):
+            rc_urn = ctrl_spec["urn"]
+            rc_ref = ctrl_spec["ref_id"]
+            rc_name = ctrl_spec["name"]
+
+            # Resolve reference_control UUID in CISO Assistant
+            rc_obj = (
+                reference_control_dict.get_control_from_id(rc_urn)
+                or reference_control_dict.get_control_from_id(rc_ref)
+                or reference_control_dict.get_control_from_id(rc_name)
+            )
+            rc_uuid = rc_obj.get_id() if rc_obj else None
+            canonical_rc_name = rc_obj.get_name() if rc_obj and rc_obj.get_name() else rc_name
+            applied_name = f"{canonical_rc_name} on {app_name}"
+
+            # Resolve matching requirement_assessment IDs for this control
+            linked_ra_ids: list[str] = []
+            for r_urn in ctrl_spec.get("requirement_urns", []):
+                rid = ra_by_key.get(r_urn.strip().lower())
+                if rid and rid not in linked_ra_ids:
+                    linked_ra_ids.append(rid)
+            for r_ref in ctrl_spec.get("requirement_ref_ids", []):
+                rid = ra_by_key.get(r_ref.strip().lower())
+                if rid and rid not in linked_ra_ids:
+                    linked_ra_ids.append(rid)
+
+            existing_ctrl = existing_by_name.get(applied_name)
+            if existing_ctrl:
+                cur_status = str(existing_ctrl.get_status() or "to_do").strip().lower()
+                if asset_ids:
+                    applied_control_dict.ensure_assets_for_control(applied_name, asset_ids)
+                for rid in linked_ra_ids:
+                    applied_control_dict.ensure_requirement_assessment_for_control(
+                        applied_name, rid, compliance_assessment_id=ca_id
+                    )
+                item = {
+                    "id": existing_ctrl.get_id(),
+                    "name": applied_name,
+                    "reference_control_urn": rc_urn,
+                    "status": cur_status,
+                    "implementation_groups": ctrl_spec.get("implementation_groups", []),
+                    "action": "existing",
+                }
+                existing_controls.append(item)
+                all_controls_summary.append(item)
+                status_counts[cur_status] = status_counts.get(cur_status, 0) + 1
+                continue
+
+            if not rc_uuid:
+                utils.log(
+                    f"Reference control '{rc_urn}' ({rc_name}) not found in CISO Assistant; skipping creation.",
+                    level=logging.WARNING,
+                )
+                skipped_controls.append({
+                    "name": applied_name,
+                    "reference_control_urn": rc_urn,
+                    "reason": "reference_control_not_found",
+                })
+                continue
+
+            payload: dict[str, Any] = {
+                "name": applied_name,
+                "reference_control": rc_uuid,
+                "folder": folder_id,
+                "status": "to_do",
+                "owner": owner_ids,
+                "assets": asset_ids,
+            }
+            if ca_id:
+                payload["compliance_assessments"] = [ca_id]
+            if linked_ra_ids:
+                payload["requirement_assessments"] = linked_ra_ids
+            if eta:
+                payload["eta"] = eta
+
+            res = utils.get_return("/api/applied-controls/", method="POST", payload=payload)
+            if isinstance(res, dict) and not res.get("error") and res.get("id"):
+                item = {
+                    "id": res["id"],
+                    "name": applied_name,
+                    "reference_control_urn": rc_urn,
+                    "status": "to_do",
+                    "implementation_groups": ctrl_spec.get("implementation_groups", []),
+                    "action": "created",
+                }
+                created_controls.append(item)
+                all_controls_summary.append(item)
+                status_counts["to_do"] = status_counts.get("to_do", 0) + 1
+            else:
+                skipped_controls.append({
+                    "name": applied_name,
+                    "reference_control_urn": rc_urn,
+                    "reason": str(res),
+                })
+
+        return {
+            "app_name": app_name,
+            "framework": extracted.get("framework", fw_ident),
+            "implementation_groups": extracted.get("implementation_groups", []),
+            "total_applicable": len(extracted.get("controls", [])),
+            "created_count": len(created_controls),
+            "existing_count": len(existing_controls),
+            "skipped_count": len(skipped_controls),
+            "status_counts": status_counts,
+            "controls": all_controls_summary,
+            "skipped": skipped_controls,
+        }
+
+    def evaluate_design_phase_controls(
+        self,
+        app_name: str,
+        framework_ref_or_name: str | None = None,
+        default_impact: int = 2,
+    ) -> dict[str, Any]:
+        """Evaluate design-phase control decisions ('to_do'/'in_progress'/'active' vs 'deprecated').
+
+        Controls marked ``deprecated`` ("will not be done") are excluded from planned
+        mitigations and automatically raise Risk Scenarios (at maximum likelihood = 4,
+        with ``existing_applied_controls=[]`` and ``applied_controls=[]``) so that declined
+        requirements are explicitly tracked as design-time risks. Requirements whose controls
+        are accepted (``to_do``, ``in_progress``, ``on_hold``, ``active``) do not raise
+        false-positive design-rejection risk scenarios while unanswered.
+
+        Args:
+            app_name: Application / perimeter name in CISO Assistant.
+            framework_ref_or_name: Optional framework ref_id/name (defaults to CA's framework or 'appsec').
+            default_impact: Fallback impact level (1-4) if data classification is not answered yet.
+
+        Returns:
+            Summary dict with accepted/declined control counts and risk scenarios created/removed.
+        """
+        data = self._init_data(force_reload=True)
+        perimeter_dict = data["perimeter_dict"]
+        asset_dict = data["asset_dict"]
+        compliance_dict = data["compliance_dict"]
+        applied_control_dict = data["applied_control_dict"]
+        reference_control_dict = data["reference_control_dict"]
+        framework_dict = data["framework_dict"]
+        risk_assessment_dict = data["risk_assessment_dict"]
+        risk_scenario_dict = data["risk_scenario_dict"]
+        risk_matrix_dict = data["risk_matrix_dict"]
+        vuln_dict = data.get("vulnerability_dict")
+        threat_dict = data.get("threat_dict")
+
+        perimeter_id = perimeter_dict.get_id_from_name(app_name)
+        if not perimeter_id:
+            raise ValueError(f"Application perimeter '{app_name}' was not found in CISO Assistant.")
+
+        folder_id = perimeter_dict.get_folder_uuid_from_perimeter_id(perimeter_id) or self.get_or_create_folder()
+        asset_id = asset_dict.get_asset_id_from_perimeter_id(perimeter_id, perimeter_dict)
+        asset_ids = [asset_id] if asset_id else []
+        p_owner = perimeter_dict.get_owner_id_from_perimeter_id(perimeter_id)
+        owner_ids = [p_owner] if p_owner else []
+
+        ca_coll = (
+            compliance_dict.get_compliance_assessments()
+            if hasattr(compliance_dict, "get_compliance_assessments")
+            else compliance_dict.get_assessments()
+        )
+        ca_items = ca_coll.values() if isinstance(ca_coll, dict) else ca_coll
+        ca_obj = next(
+            (ca for ca in ca_items if ca.get_perimeter_id() == perimeter_id),
+            None,
+        )
+        ca_id = ca_obj.get_id() if ca_obj else None
+        app_ras = (
+            [ra for ra in compliance_dict.requirement_assessments.get_requirement_assessments().values()
+             if ra.get_compliance_assessment_id() == ca_id]
+            if ca_id
+            else []
+        )
+
+        # Resolve framework YAML file
+        fw_ident = framework_ref_or_name
+        if not fw_ident and ca_obj:
+            fw_id = ca_obj.get_framework_id()
+            fw_obj = framework_dict.get_framework_by_identifier(fw_id) if fw_id else None
+            if fw_obj:
+                fw_ident = (fw_obj.json_object or {}).get("ref_id") or fw_obj.get_name() or fw_id
+        if not fw_ident:
+            fw_ident = "appsec"
+
+        yaml_path = None
+        for cat in utils.discover_framework_catalog():
+            cat_path = cat.get("yaml_path") or cat.get("yaml_file")
+            candidates = {
+                str(cat.get(k) or "").strip().lower()
+                for k in ("ref_id", "name", "urn", "yaml_path", "yaml_file")
+                if cat.get(k)
+            }
+            if str(fw_ident).strip().lower() in candidates:
+                yaml_path = cat_path
+                break
+        if not yaml_path:
+            yaml_path = "YML/appsec.yml"
+
+        framework_file = FrameworkFile(yaml_path)
+
+        # Gather all applied controls belonging to this application
+        app_controls = {}
+        for cid, ctrl in applied_control_dict.get_controls().items():
+            ctrl_assets = ctrl.get_json().get("assets") or []
+            ctrl_asset_ids = [a.get("id") if isinstance(a, dict) else a for a in ctrl_assets]
+            if f"on {app_name}" in ctrl.get_name() or (asset_id and asset_id in ctrl_asset_ids):
+                app_controls[cid] = ctrl
+
+        # Summarize accepted vs declined controls
+        accepted_controls: list[dict[str, Any]] = []
+        declined_controls: list[dict[str, Any]] = []
+        status_counts: dict[str, int] = {}
+        for cid, ctrl in app_controls.items():
+            st = str(ctrl.get_status() or "to_do").strip().lower()
+            status_counts[st] = status_counts.get(st, 0) + 1
+            entry = {"id": cid, "name": ctrl.get_name(), "status": st}
+            if st in DECLINED_CONTROL_STATUSES:
+                declined_controls.append(entry)
+            else:
+                accepted_controls.append(entry)
+
+        # Map requirement node URN -> reference_control URNs from framework YAML
+        fw_obj_block = (framework_file.json_object.get("objects") or {}).get("framework") or {}
+        req_to_rc_urns: dict[str, list[str]] = {}
+        for node in fw_obj_block.get("requirement_nodes") or []:
+            if isinstance(node, dict) and node.get("urn"):
+                req_to_rc_urns[node["urn"]] = list(node.get("reference_controls") or [])
+
+        # Resolve or create Risk Assessment for this perimeter
+        ra_name = f"Risk Assessment for {app_name}"
+        risk_assessment_id = None
+        ra_coll = (
+            risk_assessment_dict.get_risk_assessments()
+            if hasattr(risk_assessment_dict, "get_risk_assessments")
+            else risk_assessment_dict.get_assessments()
+        )
+        ra_items = ra_coll.values() if isinstance(ra_coll, dict) else ra_coll
+        for r_assess in ra_items:
+            if r_assess.get_perimeter_id() == perimeter_id:
+                risk_assessment_id = r_assess.get_id()
+                break
+        if not risk_assessment_id and declined_controls:
+            matrix_id = None
+            matrices = risk_matrix_dict.get_risk_matrices() if hasattr(risk_matrix_dict, "get_risk_matrices") else []
+            if matrices:
+                matrix_id = matrices[0].get_id() if hasattr(matrices[0], "get_id") else matrices[0].get("id")
+            created_ra = risk_assessment_dict.create_risk_assessment(
+                ra_name,
+                perimeter_id,
+                matrix_id,
+                description=f"Design-phase risk assessment for {app_name}",
+            )
+            if isinstance(created_ra, dict):
+                risk_assessment_id = created_ra.get("id")
+
+        scaled_impact = self._resolve_application_impact_from_ras(app_ras, default_impact=default_impact)
+
+        if vuln_dict and declined_controls and hasattr(vuln_dict, "provision_vulnerabilities_from_framework"):
+            vuln_dict.provision_vulnerabilities_from_framework(
+                framework_file, folder_id, asset_id=asset_id, asset_name=app_name
+            )
+        if threat_dict and declined_controls and hasattr(threat_dict, "provision_threats_from_framework"):
+            threat_dict.provision_threats_from_framework(framework_file)
+
+        scenarios_created: list[str] = []
+        scenarios_removed: list[str] = []
+
+        for sc_def in framework_file.get_risk_scenarios():
+            sc_name = sc_def.get("name", "")
+            lh_urn = sc_def.get("likelihood", "")
+            lh_ref = lh_urn.rsplit(":", 1)[-1] if lh_urn else ""
+
+            matching_ra = next(
+                (
+                    ra for ra in app_ras
+                    if ra.get_urn() == lh_urn
+                    or (ra.get_requirement_json().get("requirement", {}) or {}).get("urn") == lh_urn
+                    or (lh_ref and getattr(ra, "get_requirement_ref_id", lambda: "")() == lh_ref)
+                ),
+                None,
+            )
+
+            # Collect all app controls linked to this requirement (by RA link or reference_control match)
+            matched_ctrl_ids: list[str] = []
+            if matching_ra:
+                for cid in matching_ra.get_applied_control_ids():
+                    if cid in app_controls and cid not in matched_ctrl_ids:
+                        matched_ctrl_ids.append(cid)
+
+            if not matched_ctrl_ids:
+                expected_rc_ids: set[str] = set()
+                for rc_urn in req_to_rc_urns.get(lh_urn, []):
+                    rc_obj = (
+                        reference_control_dict.get_control_from_id(rc_urn)
+                        or reference_control_dict.get_control_from_id(rc_urn.rsplit(":", 1)[-1])
+                    )
+                    if rc_obj and rc_obj.get_id():
+                        expected_rc_ids.add(rc_obj.get_id())
+                for cid, ctrl in app_controls.items():
+                    if ctrl.get_reference_control_id() in expected_rc_ids and cid not in matched_ctrl_ids:
+                        matched_ctrl_ids.append(cid)
+
+            if not matched_ctrl_ids:
+                continue
+
+            has_declined = any(
+                str(app_controls[cid].get_status() or "").strip().lower() in DECLINED_CONTROL_STATUSES
+                for cid in matched_ctrl_ids
+            )
+            has_accepted_or_active = any(
+                str(app_controls[cid].get_status() or "").strip().lower() not in DECLINED_CONTROL_STATUSES
+                for cid in matched_ctrl_ids
+            )
+
+            if has_declined and not has_accepted_or_active:
+                if not risk_assessment_id:
+                    continue
+                vuln_ids = []
+                for vu in sc_def.get("vulnerabilities", []) or []:
+                    vid = None
+                    if vuln_dict and hasattr(vuln_dict, "get_vulnerability_id_for_asset"):
+                        vid = vuln_dict.get_vulnerability_id_for_asset(vu, asset_id=asset_id, asset_name=app_name)
+                    if vuln_dict and not vid:
+                        vid = vuln_dict.get_id_by_urn(vu) or vuln_dict.get_id_by_ref_id(vu.rsplit(":", 1)[-1])
+                    if vid and vid not in vuln_ids:
+                        vuln_ids.append(vid)
+
+                threat_ids = []
+                for tu in sc_def.get("threats", []) or []:
+                    tid = None
+                    if threat_dict:
+                        tid = threat_dict.get_id_by_urn(tu) or threat_dict.get_id_by_ref_id(tu.rsplit(":", 1)[-1])
+                    if tid and tid not in threat_ids:
+                        threat_ids.append(tid)
+
+                risk_scenario_dict.create_risk_scenario(
+                    sc_name,
+                    sc_def.get("description", ""),
+                    risk_assessment_id,
+                    4,
+                    scaled_impact,
+                    1,
+                    scaled_impact,
+                    [],
+                    [],
+                    asset_ids,
+                    owner_ids,
+                    vulnerabilities=vuln_ids,
+                    threats=threat_ids,
+                )
+                scenarios_created.append(sc_name)
+            elif not has_declined and risk_assessment_id and (matching_ra is None or not matching_ra.has_selected_answer()):
+                # Control was accepted (not declined) and requirement is not answered as non-compliant:
+                # prune any stale design-rejection scenario.
+                if risk_scenario_dict.delete_risk_scenario(sc_name, risk_assessment_id):
+                    scenarios_removed.append(sc_name)
+
+        return {
+            "app_name": app_name,
+            "framework": fw_ident,
+            "impact_level": scaled_impact,
+            "accepted_count": len(accepted_controls),
+            "declined_count": len(declined_controls),
+            "status_counts": status_counts,
+            "risk_scenarios_created": scenarios_created,
+            "risk_scenarios_removed": scenarios_removed,
+            "accepted_controls": accepted_controls,
+            "declined_controls": declined_controls,
+        }
+
 
 

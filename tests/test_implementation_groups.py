@@ -1300,6 +1300,24 @@ class TestImplementationGroupsTriggeredByOthers(unittest.TestCase):
         self.assertTrue(dep_email["is_directly_assignable"])
         self.assertEqual(dep_email["suggestion_type"], "user_email")
 
+    def test_appsec_design_sbd_track_removed(self):
+        """Verify design_sbd process track is removed while lifecycle stage q3 remains clean."""
+        res_new = determine_implementation_groups_triggered_by_others(
+            "appsec",
+            answers={
+                "application_description": {
+                    "q3": "To be built",
+                },
+                "hosting": {
+                    "q1": "Custom software created and deployed by my teams (In-house development)",
+                },
+            },
+        )
+        all_refs = {g["ref_id"] for g in res_new["all_groups"]}
+        self.assertNotIn("design_sbd", all_refs)
+        self.assertIn("custom_app", [g["ref_id"] for g in res_new["triggered_groups"]])
+        self.assertIn("infra", [g["ref_id"] for g in res_new["triggered_groups"]])
+
 if __name__ == "__main__":
     unittest.main()
 

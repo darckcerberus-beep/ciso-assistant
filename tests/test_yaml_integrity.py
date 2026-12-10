@@ -786,12 +786,15 @@ class TestYamlIntegrity(unittest.TestCase):
         self.assertIn("reverse proxy", q1_edge.get("text", "").lower())
         self.assertIn("cloudflare", q1_edge.get("text", "").lower())
         edge_choices = {c["urn"]: c for c in q1_edge.get("choices", [])}
-        self.assertEqual(len(edge_choices), 2)
+        self.assertEqual(len(edge_choices), 3)
         cf_yes = edge_choices["urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q1:c1"]
+        cf_planned = edge_choices["urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q1:c_planned"]
         cf_no = edge_choices["urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q1:c2"]
         self.assertEqual(cf_yes["add_score"], 50)
         self.assertTrue(cf_yes["compute_result"])
         self.assertEqual(cf_yes["value"], "Yes")
+        self.assertEqual(cf_planned["add_score"], 25)
+        self.assertTrue(cf_planned["compute_result"])
         self.assertEqual(cf_no["add_score"], 0)
         self.assertFalse(cf_no["compute_result"])
         self.assertEqual(cf_no["value"], "No")
@@ -878,10 +881,10 @@ class TestYamlIntegrity(unittest.TestCase):
         auth_questions = list(auth_node.get("questions", {}).values())
         self.assertEqual(len(auth_questions), 3)
 
-        # q1: auth mode (Exclusive SSO, Hybrid, Direct, M2M API)
+        # q1: auth mode (Exclusive SSO, Hybrid, Direct, M2M API, Planned SSO/M2M)
         q1 = auth_questions[0]
         choices = q1.get("choices", [])
-        self.assertEqual(len(choices), 4)
+        self.assertEqual(len(choices), 5)
         self.assertIn("sso exclusively", choices[0].get("value", "").lower())
         self.assertEqual(choices[0].get("add_score"), 100)
         self.assertIn("hybrid", choices[1].get("value", "").lower())
@@ -890,6 +893,8 @@ class TestYamlIntegrity(unittest.TestCase):
         self.assertEqual(choices[2].get("add_score"), 0)
         self.assertIn("machine-to-machine", choices[3].get("value", "").lower())
         self.assertEqual(choices[3].get("add_score"), 100)
+        self.assertIn("planned for go-live", choices[4].get("value", "").lower())
+        self.assertEqual(choices[4].get("add_score"), 50)
 
         hybrid_choice_urn = choices[1].get("urn")
         direct_choice_urn = choices[2].get("urn")
@@ -1409,7 +1414,7 @@ class TestYamlIntegrity(unittest.TestCase):
         avail_node = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:availability_classification")
         self.assertIsNone(avail_node, "availability_classification must be removed to focus on confidentiality only")
 
-        # All 45 risk scenarios route impact to data_classification
+        # All 49 risk scenarios route impact to data_classification
         scenarios = {s["ref_id"]: s for s in appsec_fw["scenarios"].values()}
         self.assertEqual(len(scenarios), 45)
         for sc_ref, sc in scenarios.items():
@@ -1498,7 +1503,7 @@ class TestYamlIntegrity(unittest.TestCase):
                 self.assertTrue(":q1" in q_urn or ":q2" in q_urn or ":q3" in q_urn, f"Question URN {q_urn} does not follow standard taxonomy")
                 for choice in q_def.get("choices", []):
                     c_urn = choice.get("urn", "")
-                    self.assertTrue(":c1" in c_urn or ":c2" in c_urn, f"Choice URN {c_urn} does not follow standard taxonomy")
+                    self.assertTrue(":c1" in c_urn or ":c2" in c_urn or ":c_planned" in c_urn, f"Choice URN {c_urn} does not follow standard taxonomy")
 
     def test_appsec_structure_and_scoping(self):
         """Ensure AppSec triggers IGs on c1, leaves assignment in orchestrator on c2, and scopes Chapter 1 to info group."""
@@ -1516,6 +1521,7 @@ class TestYamlIntegrity(unittest.TestCase):
 
         # 2. In merged model, choice c1 triggers IG in CISO Assistant, choice c2 leaves it in orchestrator
         ig_choice_map = {
+            "urn:intuitem:risk:req_node:appsec:application_description:q4:c1": ["design_sbd"],
             "urn:intuitem:risk:req_node:appsec:hosting:q4:c1": ["baseline"],
             "urn:intuitem:risk:req_node:appsec:hosting:q5:c1": ["custom_app"],
             "urn:intuitem:risk:req_node:appsec:hosting:q6:c1": ["cots_app"],
@@ -2089,15 +2095,17 @@ class TestYamlIntegrity(unittest.TestCase):
                 self.assertTrue(choice["compute_result"])
             self.assertEqual(q2_np["choices"][0]["add_score"], 0)
 
-            # q3 choice order: c1=Yes (40), c2=No (0)
+            # q3 choice order: c1=Yes (40), c_planned=Planned (20), c2=No (0)
             self.assertEqual(q3_np["choices"][0]["value"], "Yes")
             self.assertEqual(q3_np["choices"][0]["add_score"], 40)
             self.assertTrue(q3_np["choices"][0]["compute_result"])
-            self.assertEqual(q3_np["choices"][1]["value"], "No")
-            self.assertEqual(q3_np["choices"][1]["add_score"], 0)
-            self.assertFalse(q3_np["choices"][1]["compute_result"])
+            self.assertEqual(q3_np["choices"][1]["add_score"], 20)
+            self.assertTrue(q3_np["choices"][1]["compute_result"])
+            self.assertEqual(q3_np["choices"][2]["value"], "No")
+            self.assertEqual(q3_np["choices"][2]["add_score"], 0)
+            self.assertFalse(q3_np["choices"][2]["compute_result"])
 
-            # 3. data_destruction: c1=Yes (50), c2=No (0), q2 depends on q1:c1
+            # 3. data_destruction: c1=Yes (50), c_planned=Planned (25), c2=No (0), q2 depends on q1:c1
             dd_node = fw["req_nodes"].get(f"urn:intuitem:risk:req_node:{fw_ref}:data_destruction")
             self.assertIsNotNone(dd_node, f"data_destruction missing in {fw_ref}")
             dd_qs = dd_node.get("questions", {})
@@ -2109,16 +2117,20 @@ class TestYamlIntegrity(unittest.TestCase):
             self.assertEqual(q1_dd["choices"][0]["value"], "Yes")
             self.assertEqual(q1_dd["choices"][0]["add_score"], 50)
             self.assertTrue(q1_dd["choices"][0]["compute_result"])
-            self.assertEqual(q1_dd["choices"][1]["value"], "No")
-            self.assertEqual(q1_dd["choices"][1]["add_score"], 0)
-            self.assertFalse(q1_dd["choices"][1]["compute_result"])
+            self.assertEqual(q1_dd["choices"][1]["add_score"], 25)
+            self.assertTrue(q1_dd["choices"][1]["compute_result"])
+            self.assertEqual(q1_dd["choices"][2]["value"], "No")
+            self.assertEqual(q1_dd["choices"][2]["add_score"], 0)
+            self.assertFalse(q1_dd["choices"][2]["compute_result"])
 
             self.assertEqual(q2_dd["choices"][0]["value"], "Yes")
             self.assertEqual(q2_dd["choices"][0]["add_score"], 50)
             self.assertTrue(q2_dd["choices"][0]["compute_result"])
-            self.assertEqual(q2_dd["choices"][1]["value"], "No")
-            self.assertEqual(q2_dd["choices"][1]["add_score"], 0)
-            self.assertFalse(q2_dd["choices"][1]["compute_result"])
+            self.assertEqual(q2_dd["choices"][1]["add_score"], 25)
+            self.assertTrue(q2_dd["choices"][1]["compute_result"])
+            self.assertEqual(q2_dd["choices"][2]["value"], "No")
+            self.assertEqual(q2_dd["choices"][2]["add_score"], 0)
+            self.assertFalse(q2_dd["choices"][2]["compute_result"])
 
             dep_dd = q2_dd.get("depends_on", {})
             self.assertEqual(
@@ -2156,7 +2168,7 @@ class TestYamlIntegrity(unittest.TestCase):
             self.assertIsNotNone(q3)
 
             choices = q1.get("choices", [])
-            self.assertEqual(len(choices), 4)
+            self.assertEqual(len(choices), 5)
             self.assertIn("sso exclusively", choices[0]["value"].lower())
             self.assertEqual(choices[0]["add_score"], 100)
             self.assertIn("hybrid", choices[1]["value"].lower())
@@ -2165,6 +2177,8 @@ class TestYamlIntegrity(unittest.TestCase):
             self.assertEqual(choices[2]["add_score"], 0)
             self.assertIn("machine-to-machine", choices[3]["value"].lower())
             self.assertEqual(choices[3]["add_score"], 100)
+            self.assertIn("planned for go-live", choices[4]["value"].lower())
+            self.assertEqual(choices[4]["add_score"], 50)
 
             dep_answers = [choices[1]["urn"], choices[2]["urn"]]
             self.assertEqual(q2.get("depends_on", {}).get("answers"), dep_answers)
@@ -2300,9 +2314,9 @@ class TestYamlIntegrity(unittest.TestCase):
                     f"application_description must belong to ['info'] in {fw_ref}",
                 )
 
-                # Question structure assertions
+                # Question structure assertions (q1, q1_other, q2, q3 lifecycle stage, q4 design_sbd readiness, q4_delegate)
                 questions = node.get("questions", {})
-                self.assertEqual(len(questions), 3, f"application_description must have 3 questions in {fw_ref}")
+                self.assertEqual(len(questions), 4, f"application_description must have 4 questions in {fw_ref}")
 
                 q1_urn = f"urn:intuitem:risk:req_node:{fw_ref}:application_description:q1"
                 q1_other_urn = f"urn:intuitem:risk:req_node:{fw_ref}:application_description:q1_other"
@@ -2364,13 +2378,15 @@ class TestYamlIntegrity(unittest.TestCase):
             q_urn = f"{node_urn}:q{idx}"
             self.assertIn(q_urn, questions)
             choices = questions[q_urn].get("choices", [])
-            self.assertEqual(len(choices), 2)
+            self.assertEqual(len(choices), 3)
             self.assertEqual(choices[0]["value"], "Yes")
             self.assertEqual(choices[0]["add_score"], 25)
             self.assertTrue(choices[0]["compute_result"])
-            self.assertEqual(choices[1]["value"], "No")
-            self.assertEqual(choices[1]["add_score"], 0)
-            self.assertFalse(choices[1]["compute_result"])
+            self.assertEqual(choices[1]["add_score"], 12)
+            self.assertTrue(choices[1]["compute_result"])
+            self.assertEqual(choices[2]["value"], "No")
+            self.assertEqual(choices[2]["add_score"], 0)
+            self.assertFalse(choices[2]["compute_result"])
             total_score += choices[0]["add_score"]
         self.assertEqual(total_score, 100)
 
@@ -2382,6 +2398,42 @@ class TestYamlIntegrity(unittest.TestCase):
         self.assertEqual(scenario.get("impact"), "urn:intuitem:risk:req_node:appsec:data_classification")
         self.assertIn("urn:intuitem:risk:vulnerability:appsec:software_obsolescence_and_unpatchability", scenario.get("vulnerabilities", []))
         self.assertIn("urn:intuitem:risk:control:appsec:software_patchability_and_obsolescence", scenario.get("reference_controls", []))
+
+    def test_appsec_unified_lifecycle_and_no_sbd_process_questions(self):
+        """Verify application_description:q3 is first ('To be built' / 'Existing app') and SbD process questions are removed."""
+        appsec_fw = next((f for f in self.frameworks if f["ref_id"] == "appsec"), None)
+        self.assertIsNotNone(appsec_fw, "appsec framework missing")
+
+        # 1. design_sbd IG is removed
+        self.assertNotIn("design_sbd", appsec_fw["ig_defs_by_ref"])
+
+        # 2. application_description:q3 is first on the screen and defines 2 lifecycle stages ('To be built' / 'Existing app')
+        app_desc = appsec_fw["req_nodes"]["urn:intuitem:risk:req_node:appsec:application_description"]
+        qs = app_desc["questions"]
+        self.assertEqual(
+            list(qs.keys())[0],
+            "urn:intuitem:risk:req_node:appsec:application_description:q3",
+        )
+        q3 = qs["urn:intuitem:risk:req_node:appsec:application_description:q3"]
+        self.assertEqual(len(q3["choices"]), 2)
+        self.assertEqual([c["value"] for c in q3["choices"]], ["To be built", "Existing app"])
+        self.assertNotIn("urn:intuitem:risk:req_node:appsec:application_description:q4", qs)
+        self.assertNotIn("urn:intuitem:risk:req_node:appsec:application_description:q4_delegate", qs)
+
+        # 3. Security by Design process nodes are removed
+        removed_sbd_nodes = [
+            "design_sbd_chapter",
+            "architecture_and_dfd_review",
+            "threat_modeling",
+            "privacy_by_design_and_dpia",
+            "golive_security_readiness_gate",
+        ]
+        for ref_id in removed_sbd_nodes:
+            self.assertNotIn(f"urn:intuitem:risk:req_node:appsec:{ref_id}", appsec_fw["req_nodes"])
+
+        # 4. thank_you_splash does not reference design_sbd
+        thanks = appsec_fw["req_nodes"]["urn:intuitem:risk:req_node:appsec:thank_you_splash"]
+        self.assertNotIn("design_sbd", thanks.get("implementation_groups", []))
 
 if __name__ == "__main__":
     unittest.main()

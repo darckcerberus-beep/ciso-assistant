@@ -18,6 +18,9 @@ import logging
 from .. import utils
 
 
+DECLINED_CONTROL_STATUSES = {"deprecated"}
+
+
 class AppliedControl:
     """Represents an applied control from the API."""
 
@@ -57,6 +60,19 @@ class AppliedControl:
     def get_status(self):
         """Return the implementation status of this control."""
         return self.json_object.get('status', '')
+
+    def is_declined(self):
+        """Return True if this control was explicitly declined ('deprecated' / will not be done)."""
+        return str(self.get_status() or '').strip().lower() in DECLINED_CONTROL_STATUSES
+
+    def is_active(self):
+        """Return True if this control is implemented and active."""
+        return str(self.get_status() or '').strip().lower() == "active"
+
+    def is_planned(self):
+        """Return True if this control is planned/in-progress (neither active nor declined)."""
+        status = str(self.get_status() or '').strip().lower()
+        return status != "active" and status not in DECLINED_CONTROL_STATUSES
 
     def get_reference_control_id(self):
         """Return the reference control UUID."""
@@ -129,10 +145,18 @@ class AppliedControlDict:
 
         Returns a dictionary with:
         - "existing": active/implemented controls
-        - "planned": to_do/planned controls
+        - "planned": to_do/in_progress/on_hold planned controls
+        - "deprecated": explicitly declined ('will not be done') controls (excluded from planned mitigations)
         """
         assessment_ids = set(requirement_assessment_ids)
-        controls_by_status = {"existing": [], "planned": []}
+        controls_by_status = {"existing": [], "planned": [], "deprecated": []}
+
+        def _classify(ctrl) -> str:
+            if ctrl.is_active():
+                return "existing"
+            if ctrl.is_declined():
+                return "deprecated"
+            return "planned"
 
         # First approach: if requirement_assessments dict or list is provided,
         # extract applied_controls directly from the requirement assessment JSON
@@ -152,16 +176,16 @@ class AppliedControlDict:
                 for cid in ctrl_ids:
                     control = self.controls.get(cid)
                     if control:
-                        status_group = "existing" if control.get_status() == "active" else "planned"
+                        status_group = _classify(control)
                         if cid not in controls_by_status[status_group]:
                             controls_by_status[status_group].append(cid)
-            if controls_by_status["existing"] or controls_by_status["planned"]:
+            if controls_by_status["existing"] or controls_by_status["planned"] or controls_by_status["deprecated"]:
                 return controls_by_status
 
         # Second approach: check control.get_requirement_assessment_ids()
         for control in self.controls.values():
             if assessment_ids.intersection(control.get_requirement_assessment_ids()):
-                status_group = "existing" if control.get_status() == "active" else "planned"
+                status_group = _classify(control)
                 if control.get_id() not in controls_by_status[status_group]:
                     controls_by_status[status_group].append(control.get_id())
 

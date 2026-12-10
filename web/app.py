@@ -1061,6 +1061,81 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         return jsonify({"task_id": task_id, "message": "Risk and control generation started."})
 
     # -----------------------------------------------------------------------
+    # Design-Phase Controls Checklist & Evaluation Endpoints
+    # -----------------------------------------------------------------------
+
+    @app.route("/api/design-controls", methods=["POST"])
+    def api_design_controls():
+        """Extract applicable controls for a design-phase app and provision them in 'to_do' status."""
+        payload = request.get_json() or {}
+        app_name = str(payload.get("app_name", "")).strip()
+        framework = str(payload.get("framework") or "").strip() or None
+        raw_groups = payload.get("implementation_groups")
+        if isinstance(raw_groups, str):
+            groups = [g.strip() for g in raw_groups.split(",") if g.strip()] or None
+        elif isinstance(raw_groups, list):
+            groups = [str(g).strip() for g in raw_groups if str(g).strip()] or None
+        else:
+            groups = None
+        eta = str(payload.get("eta") or "").strip() or None
+        owner_email = str(payload.get("owner_email") or "").strip() or None
+
+        if not app_name:
+            return jsonify({"error": "Missing 'app_name' parameter."}), 400
+
+        def _job():
+            print(f"---> Provisioning design-phase controls ('to_do') for '{app_name}'...")
+            res = manager.provision_design_phase_controls(
+                app_name=app_name,
+                framework_ref_or_name=framework,
+                implementation_groups=groups,
+                eta=eta,
+                owner_email=owner_email,
+            )
+            print(f"     [OK] Framework:              {res.get('framework')}")
+            print(f"     [OK] Implementation Groups:  {', '.join(res.get('implementation_groups', [])) or 'None'}")
+            print(f"     [OK] Applicable Controls:    {res.get('total_applicable', 0)}")
+            print(f"     [OK] Newly Created (to_do):  {res.get('created_count', 0)}")
+            print(f"     [OK] Already Existing:       {res.get('existing_count', 0)}")
+            if res.get("status_counts"):
+                breakdown = ", ".join(f"{k}={v}" for k, v in sorted(res["status_counts"].items()))
+                print(f"     [OK] Status Breakdown:       {breakdown}")
+            return res
+
+        task_id = TASK_MANAGER.create_task(f"Provision Design Controls for {app_name}", _job)
+        return jsonify({"task_id": task_id, "message": "Design-phase control provisioning started."})
+
+    @app.route("/api/evaluate-design", methods=["POST"])
+    def api_evaluate_design():
+        """Evaluate design-phase control decisions ('deprecated' controls -> Risk Scenarios)."""
+        payload = request.get_json() or {}
+        app_name = str(payload.get("app_name", "")).strip()
+        framework = str(payload.get("framework") or "").strip() or None
+
+        if not app_name:
+            return jsonify({"error": "Missing 'app_name' parameter."}), 400
+
+        def _job():
+            print(f"---> Evaluating design-phase control decisions for '{app_name}'...")
+            res = manager.evaluate_design_phase_controls(
+                app_name=app_name,
+                framework_ref_or_name=framework,
+            )
+            print(f"     [OK] Framework:                  {res.get('framework')}")
+            print(f"     [OK] Impact Level:               {res.get('impact_level')}/4")
+            print(f"     [OK] Accepted / Planned Controls: {res.get('accepted_count', 0)}")
+            print(f"     [OK] Declined ('deprecated'):     {res.get('declined_count', 0)}")
+            print(f"     [OK] Risk Scenarios Raised:       {len(res.get('risk_scenarios_created', []))}")
+            for sc in res.get("risk_scenarios_created", []):
+                print(f"          - {sc}")
+            if res.get("risk_scenarios_removed"):
+                print(f"     [OK] Stale Scenarios Pruned:      {len(res.get('risk_scenarios_removed', []))}")
+            return res
+
+        task_id = TASK_MANAGER.create_task(f"Evaluate Design Decisions for {app_name}", _job)
+        return jsonify({"task_id": task_id, "message": "Design-phase decision evaluation started."})
+
+    # -----------------------------------------------------------------------
     # Controls Linking Endpoint (Feature 6)
     # -----------------------------------------------------------------------
 
@@ -1468,6 +1543,12 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                 data["entity_dict"],
                 data["framework_dict"],
             )
+
+            data["compliance_assessment_dict"].provision_design_phase_controls_for_pre_production(
+                data["perimeter_dict"],
+                data["requirement_assessment_dict"],
+            )
+            data["applied_control_dict"].reload()
 
             data["compliance_assessment_dict"].create_risk_assessments(
                 data["risk_assessment_dict"],

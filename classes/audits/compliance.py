@@ -649,15 +649,39 @@ class ComplianceAssessmentDict:
                         answers = requirement_assessment.get_requirement_json().get('answers', {})
                         _, impact = derive_confidentiality_impact(answers, impact_mapping, quantity_multiplier_map)
 
-                # If either the likelihood or impact requirement assessment was never answered, clean up and skip
-                if (
-                    likelihood_assessment is None
-                    or not likelihood_assessment.has_selected_answer()
-                    or likelihood_assessment.is_unassessed_result()
-                    or impact_assessment is None
-                    or not impact_assessment.has_selected_answer()
-                    or impact_assessment.is_unassessed_result()
-                ):
+                # Identify requirement assessment IDs associated with this scenario's likelihood (mitigating controls)
+                requirement_assessment_ids = [
+                    requirement_assessment.get_id()
+                    for requirement_assessment in requirement_assessments.values()
+                    if requirement_assessment.get_compliance_assessment_id() == ca.get_id()
+                    and requirement_assessment.get_urn() == risk_scenario.get('likelihood', '')
+                ]
+                if not requirement_assessment_ids and likelihood_assessment is not None:
+                    requirement_assessment_ids = [likelihood_assessment.get_id()]
+
+                # Categorize linked applied controls into active ("existing"), planned ("to_do"/"in_progress"/"on_hold"), and declined ("deprecated")
+                controls_by_status = applied_control_dict.get_control_ids_by_status_for_requirement_assessments(
+                    requirement_assessment_ids
+                )
+                is_design_declined = (
+                    bool(controls_by_status.get("deprecated"))
+                    and not controls_by_status.get("existing")
+                    and not controls_by_status.get("planned")
+                )
+
+                likelihood_answered = (
+                    likelihood_assessment is not None
+                    and likelihood_assessment.has_selected_answer()
+                    and not likelihood_assessment.is_unassessed_result()
+                )
+                impact_answered = (
+                    impact_assessment is not None
+                    and impact_assessment.has_selected_answer()
+                    and not impact_assessment.is_unassessed_result()
+                )
+
+                # If neither answered nor explicitly declined ('deprecated' control), clean up and skip
+                if (not likelihood_answered or not impact_answered) and not is_design_declined:
                     utils.log(
                         f"Skipping risk scenario '{risk_scenario.get('name', '')}': "
                         "its likelihood or impact requirement has no selected answer"
@@ -673,23 +697,18 @@ class ComplianceAssessmentDict:
                     impact = requirement_assessment_dict.get_score_from_compliance_assessment_id_and_urn(
                         ca.get_id(), risk_scenario.get('impact', ''), refresh=False
                     )
+                if impact is None and is_design_declined:
+                    impact = 2
 
-                likelihood = requirement_assessment_dict.get_score_from_compliance_assessment_id_and_urn(
-                    ca.get_id(), risk_scenario.get('likelihood', ''), refresh=False
-                )
-
-                # Identify requirement assessment IDs associated with this scenario's likelihood (mitigating controls)
-                requirement_assessment_ids = [
-                    requirement_assessment.get_id()
-                    for requirement_assessment in requirement_assessments.values()
-                    if requirement_assessment.get_compliance_assessment_id() == ca.get_id()
-                    and requirement_assessment.get_urn() == risk_scenario.get('likelihood', '')
-                ]
-
-                # Categorize linked applied controls into active ("existing") and to_do ("planned")
-                controls_by_status = applied_control_dict.get_control_ids_by_status_for_requirement_assessments(
-                    requirement_assessment_ids
-                )
+                if likelihood_answered:
+                    likelihood = requirement_assessment_dict.get_score_from_compliance_assessment_id_and_urn(
+                        ca.get_id(), risk_scenario.get('likelihood', ''), refresh=False
+                    )
+                elif is_design_declined:
+                    # Declined ('deprecated') control -> maximum risk likelihood (score=0 -> scaled_likelihood=4)
+                    likelihood = 0
+                else:
+                    likelihood = None
                 asset_ids = ca.get_asset_id_list()
                 owner_ids = asset_dict.get_owner_ids_for_assets(asset_ids)
                 ca_asset_id = asset_ids[0] if asset_ids else None
@@ -756,6 +775,149 @@ class ComplianceAssessmentDict:
                         vulnerabilities=vuln_ids,
                         threats=threat_ids,
                     )
+
+    def provision_design_phase_controls_for_pre_production(
+        self,
+        perimeter_dict,
+        requirement_assessment_dict=None,
+        examples_manager=None,
+    ) -> list[dict]:
+        """Auto-provision 'to_do' design-phase controls for any pre-production compliance assessment.
+
+        Detects compliance assessments whose lifecycle stage (`application_description:q3`)
+        indicates a new application in Design / Pre-Go-Live, and provisions all applicable
+        framework controls in ``to_do`` status (preserving any existing statuses such as
+        ``in_progress``, ``active``, or ``deprecated``).
+        """
+        req_dict = requirement_assessment_dict or self.requirement_assessments
+        all_ras = (
+            req_dict.get_requirement_assessments().values()
+            if hasattr(req_dict, "get_requirement_assessments")
+            else []
+        )
+        ras_by_ca: dict[str, list] = {}
+        for ra in all_ras:
+            ca_id = ra.get_compliance_assessment_id() if hasattr(ra, "get_compliance_assessment_id") else None
+            if ca_id:
+                ras_by_ca.setdefault(ca_id, []).append(ra)
+
+        ca_collection = (
+            self.get_compliance_assessments()
+            if hasattr(self, "get_compliance_assessments") and hasattr(self, "compliance_assessments")
+            else getattr(self, "compliance_assessments", getattr(self, "assessments", {}))
+        )
+        ca_items = ca_collection.values() if isinstance(ca_collection, dict) else ca_collection
+
+        mgr = examples_manager
+        results: list[dict] = []
+        for ca in ca_items:
+            ca_id = ca.get_id()
+            app_ras = ras_by_ca.get(ca_id, [])
+            if not self._is_pre_production_lifecycle(app_ras):
+                continue
+            perim_id = ca.get_perimeter_id()
+            if not perim_id:
+                continue
+            app_name = perimeter_dict.get_name_from_id(perim_id) if hasattr(perimeter_dict, "get_name_from_id") else None
+            if not app_name:
+                continue
+            if mgr is None:
+                from ..examples_manager import ExamplesManager
+                mgr = ExamplesManager()
+            try:
+                res = mgr.provision_design_phase_controls(app_name=app_name)
+                results.append(res)
+                utils.log(
+                    f"Design-phase controls synced for '{app_name}': "
+                    f"created={res.get('created_count', 0)}, existing={res.get('existing_count', 0)}"
+                )
+            except Exception as exc:
+                utils.log(
+                    f"Failed to provision design-phase controls for '{app_name}': {exc}",
+                    level=logging.WARNING,
+                )
+        return results
+
+    @staticmethod
+    def _is_pre_production_lifecycle(app_ras: list) -> bool:
+        """Return True if the compliance assessment is for a new application in Design or Pre-Go-Live.
+
+        Checks the lifecycle stage question (`application_description:q3`) across the
+        assessment's requirement assessments. Defaults to False (production behavior)
+        when the question is absent or answered as an existing production application.
+        """
+        for ra in app_ras:
+            answers = ra.get_answers() if hasattr(ra, "get_answers") else None
+            if not isinstance(answers, dict) or not answers:
+                continue
+            for q_key, ans_val in answers.items():
+                q_str = str(q_key).lower()
+                if not (q_str.endswith("application_description:q3") or q_str == "q3" and (ra.get_requirement_ref_id() == "application_description")):
+                    continue
+                vals = ans_val if isinstance(ans_val, (list, tuple)) else [ans_val]
+                for v in vals:
+                    v_str = str(v).strip().lower()
+                    if (
+                        v_str.endswith("application_description:q3:c1")
+                        or "to be built" in v_str
+                        or "new application" in v_str
+                        or "design / architecture" in v_str
+                        or "pre-go-live" in v_str
+                    ):
+                        return True
+                    if (
+                        v_str.endswith("application_description:q3:c2")
+                        or v_str.endswith("application_description:q3:c3")
+                        or "existing app" in v_str
+                        or "existing application" in v_str
+                        or "in production" in v_str
+                    ):
+                        return False
+        return False
+
+    @staticmethod
+    def _is_planned_only_gap(ra, score: float | None, result: str) -> bool:
+        """Return True if a pre-production requirement's gap comes solely from 'Designed / Planned' answers.
+
+        Returns False (so an Audit Finding IS generated) when the requirement is explicitly
+        non_compliant, has a 0% score, has any rejected ('No' / ':c2') answer, or has no
+        identifiable planned choice answers.
+        """
+        if result == "non_compliant" or (score is not None and score <= 0.0):
+            return False
+
+        answers = ra.get_answers() if hasattr(ra, "get_answers") else None
+        if not isinstance(answers, dict) or not answers:
+            return False
+
+        planned_phrases = (
+            "planned for go-live",
+            "scheduled for go-live",
+            "planned prior to go-live",
+            "in negotiation",
+        )
+
+        has_planned = False
+        for q_key, ans_val in answers.items():
+            if ans_val is None or ans_val == "" or ans_val == []:
+                continue
+            vals = ans_val if isinstance(ans_val, (list, tuple)) else [ans_val]
+            for v in vals:
+                v_str = str(v).strip().lower()
+                if not v_str:
+                    continue
+                is_planned_choice = (
+                    v_str.endswith(":c_planned")
+                    or any(phrase in v_str for phrase in planned_phrases)
+                )
+                if is_planned_choice:
+                    has_planned = True
+                    continue
+                # Any explicit rejection ("No" or standard :c2 on Yes/Planned/No questions) is a real blocker
+                if v_str == "no" or v_str.startswith("no -") or v_str.endswith(":c2"):
+                    return False
+
+        return has_planned
 
     def create_findings_assessments(
         self,
@@ -854,6 +1016,8 @@ class ComplianceAssessmentDict:
                 if ra.get_compliance_assessment_id() == ca_id
             ]
 
+            is_pre_production = self._is_pre_production_lifecycle(app_ras)
+
             created_findings_count = 0
             for ra in app_ras:
                 if not ra.has_selected_answer() or ra.is_unassessed_result():
@@ -879,6 +1043,18 @@ class ComplianceAssessmentDict:
                     is_gap = True
 
                 if not is_gap:
+                    continue
+
+                # For new applications in Design / Pre-Go-Live, controls answered as
+                # "Designed / Planned for Go-Live" are tracked as to_do Applied Controls
+                # rather than Non-Compliance Audit Findings; true "No" / 0% gaps still
+                # spawn Audit Findings as design blockers.
+                if is_pre_production and self._is_planned_only_gap(ra, score, result):
+                    utils.log(
+                        f"Skipping audit finding for pre-production planned control "
+                        f"'{ra.get_name() or ra.get_urn()}' in '{ca_name}' (tracked as to_do Applied Control)",
+                        level=logging.INFO,
+                    )
                     continue
 
                 req_json = ra.get_requirement_json()
