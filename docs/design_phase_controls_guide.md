@@ -24,6 +24,8 @@ flowchart TD
     PROV --> DECISION{"<b>2. Engineering Decision on Each Control</b>"}
     DECISION -->|"Accepted:<br/>to_do / in_progress / on_hold / active"| OK["Tracked on Roadmap<br/>(Stale rejection scenarios pruned)"]
     DECISION -->|"Declined ('will not be done'):<br/><b>deprecated</b>"| EVAL["<b>3. Evaluate Design Decisions</b><br/>--evaluate-design / Option 16 / POST /api/evaluate-design<br/>Excluded from planned mitigations -> Raises Risk Scenario<br/>at <b>Likelihood = 4 (Very Likely)</b> + Data Classification Impact"]
+    OK & EVAL --> GATE{"<b>4. Go-Live Gate</b><br/>--check-go-live / --promote-to-production<br/>All controls active? No overdue ETAs?<br/>Declined risks formally accepted?"}
+    GATE -->|"Pass (or --force)"| PROMOTE["<b>Promote to Production</b><br/>Flips q3 -> Existing app<br/>Carries over design_hosting -> hosting<br/>Swaps IG new_app -> existing_app<br/>Preserves all AppliedControls &amp; RiskScenarios"]
 ```
 
 ---
@@ -68,8 +70,8 @@ During `ComplianceAssessmentDict.create_findings_assessments(...)`:
 
 ## 5. Step-by-Step Usage (CLI, Menu, Web UI, Python API)
 
-### Step A: Extract & Provision Applicable `to_do` Controls
-Extracts every deduplicated reference control mapped to the application's active Implementation Groups (auto-detected from profiling answers in `hosting:q1`/`q2`, `saas_contract_compliance:q2`, and selected IGs — or overridden with `--groups`) and creates missing `AppliedControl` objects in `to_do` status while preserving any existing statuses (`in_progress`, `active`, `deprecated`):
+### Step A: Extract & Provision Applicable `to_do` Controls (with P1–P4 Pre-Prioritization)
+Extracts every deduplicated reference control mapped to the application's active Implementation Groups (auto-detected from profiling answers in `design_hosting:q1`/`q2`/`q3`, `hosting:q1`/`q2`, `saas_contract_compliance:q2`, and selected IGs — or overridden with `--groups`) and creates missing `AppliedControl` objects in `to_do` status while preserving any existing statuses (`in_progress`, `active`, `deprecated`). Newly created controls are automatically **pre-prioritized (`P1` Urgent → `P4` Low)** from `data_classification` impact (`Impact 4 → P1`, `3 → P2`, `2 → P3`, `1 → P4`):
 
 ```bash
 # Auto-detect tracks from profiling answers and set Go-Live ETA
@@ -82,7 +84,7 @@ python3 main.py --design-controls App-Greenfield-Portal \
   --eta 2027-09-01
 ```
 
-*Note: Running the full orchestration pipeline (`--pipeline` or `POST /api/pipeline`) automatically calls `ComplianceAssessmentDict.provision_design_phase_controls_for_pre_production(...)` for all `To be built` assessments.*
+*Note: Running the full orchestration pipeline (`--pipeline` or `POST /api/pipeline`) automatically calls `ComplianceAssessmentDict.provision_design_phase_controls_for_pre_production(...)` for all `To be built` assessments, which both provisions missing `to_do` controls and runs `evaluate_design_phase_controls(...)` to keep `deprecated` Risk Scenarios synchronized.*
 
 ### Step B: Evaluate Control Decisions (`deprecated` → Risk Scenarios)
 After architects/engineers review the `to_do` checklist in CISO Assistant and mark any rejected controls as `deprecated`, run the evaluation pass:
@@ -94,17 +96,41 @@ python3 main.py --evaluate-design App-AppSec-New-Design
 What `--evaluate-design` does:
 1. Inspects every applied control linked to the application (by `RequirementAssessment` link or `reference_control` match).
 2. Derives the application's **Impact Level (1–4)** from its `data_classification` answers (falling back to `2` if unanswered).
-3. For each framework risk scenario whose requirement has **only `deprecated` controls** (no `active` or `planned` controls):
-   - Provisions linked threats and asset-scoped vulnerabilities.
-   - Creates or updates the Risk Scenario with **`current_proba = 4` (Very Likely)**, `current_impact = scaled_impact`, `existing_applied_controls = []`, and `applied_controls = []`.
+3. For each framework risk scenario whose requirement has declined (`deprecated`) controls:
+   - **Full Decline (100% of linked controls `deprecated`)**: Creates/updates the Risk Scenario at **`current_proba = 4` (Very Likely)** with `existing_applied_controls = []` and `applied_controls = []`.
+   - **Partial Decline (<100% of linked controls `deprecated`)**: Creates/updates the Risk Scenario at proportional likelihood (**`3` Likely** when ≥50% declined, **`2` Rather Unlikely** when <50% declined), keeping remaining non-declined `active`/`planned` controls linked as mitigations while excluding `deprecated` controls.
+   - Provisions linked threats and asset-scoped vulnerabilities in both cases.
 4. For any requirement whose controls were accepted (not `deprecated`) and not answered as non-compliant:
    - Automatically prunes any stale design-rejection Risk Scenario.
 
+### Step C: Go-Live Gate & Promote to Production (`To be built` → `Existing app`)
+When a greenfield application is ready to launch, run the read-only Go-Live readiness gate first, then promote it to production with zero data loss:
+
+```bash
+# 1. Read-only Go-Live readiness check (open controls, overdue ETAs, unaccepted risks)
+python3 main.py --check-go-live App-AppSec-New-Design
+
+# 2. Preview the promotion plan without modifying CISO Assistant
+python3 main.py --promote-to-production App-AppSec-New-Design --dry-run
+
+# 3. Promote to Production (blocks if open controls, overdue ETAs, or unaccepted risks exist)
+python3 main.py --promote-to-production App-AppSec-New-Design [--activate-tracks] [--force]
+```
+
+What `--promote-to-production` does:
+1. **Go-Live Gate Verification:** Checks for open pre-Go-Live controls (`to_do` / `in_progress` / `on_hold`), overdue ETAs, `deprecated` controls without evaluated Risk Scenarios, `deprecated` controls missing a written justification (`observation`), and open (`unaccepted`) Risk Scenarios. Blocks promotion unless all checks pass or `--force` is explicitly supplied.
+2. **Lifecycle Flip:** Updates `application_description:q3` from `c1` (*To be built*) to `c2` (*Existing app*) with `merge=True` and appends a timestamped promotion audit note.
+3. **Profiling Carry-Over:** Maps `design_hosting:q1`/`q2` answers into `hosting:q1`/`q2` so teams do not re-enter delivery model or network exposure.
+4. **Implementation Group Switch:** Replaces `new_app` with `existing_app` in `selected_implementation_groups` (and optionally activates inferred operational tracks when `--activate-tracks` is set).
+5. **Zero Data Loss:** Preserves all existing `AppliedControl` records, evidence, owners, ETAs, and linked `RiskScenario` records.
+
 ### Interactive Menu & Web UI REST API
-- **Interactive Menu**: Run `python3 main.py` → Option **`16) Design-Phase Controls (Provision 'to_do' Checklist / Evaluate 'deprecated')`**.
+- **Interactive Menu**: Run `python3 main.py` → Option **`16) Design-Phase Controls & Go-Live Gate`** (`1` Provision, `2` Evaluate, `3` Check Go-Live Gate, `4` Promote to Production).
 - **Web UI REST API**:
   - `POST /api/design-controls` — JSON payload: `{"app_name": "...", "framework": "appsec", "implementation_groups": [...], "eta": "YYYY-MM-DD", "owner_email": "..."}`
   - `POST /api/evaluate-design` — JSON payload: `{"app_name": "...", "framework": "appsec"}`
+  - `POST /api/go-live-readiness` — JSON payload: `{"app_name": "...", "framework": "appsec", "as_of_date": "YYYY-MM-DD"}`
+  - `POST /api/promote-to-production` — JSON payload: `{"app_name": "...", "framework": "appsec", "force": false, "dry_run": false, "activate_tracks": false}`
 
 ### Python API Example
 ```python

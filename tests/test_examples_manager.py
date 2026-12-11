@@ -2168,6 +2168,42 @@ class TestAuditAssignmentAndOrchestration(unittest.TestCase):
                 {"user_groups": ["grp-tp"], "is_third_party": False},
             )
 
+    def test_ensure_user_is_assignable_actor_adds_domain_reader_group(self):
+        """Verify ensure_user_is_assignable_actor also adds <Domain> - Reader so respondents can view linked assets."""
+        from classes.core.user import UserDict
+
+        with patch("classes.utils.get_all_results") as mock_get_all, \
+             patch("classes.utils.get_return") as mock_get_return:
+            mock_get_all.side_effect = [
+                # Initial UserDict() reload
+                [{"id": "u-2", "email": "resp@example.com", "is_third_party": False, "user_groups": [{"id": "grp-resp"}]}],
+                # /api/user-groups/
+                [
+                    {"id": "grp-resp", "name": "Example Applications - Respondent", "folder": {"id": "folder-1", "str": "Example Applications"}},
+                    {"id": "grp-read", "name": "Example Applications - Reader", "folder": {"id": "folder-1", "str": "Example Applications"}},
+                ],
+                # reload() after PATCH
+                [{"id": "u-2", "email": "resp@example.com", "is_third_party": False, "user_groups": [{"id": "grp-resp"}, {"id": "grp-read"}]}],
+            ]
+            mock_get_return.side_effect = [
+                # GET /api/users/u-2/
+                {"id": "u-2", "email": "resp@example.com", "is_third_party": False, "user_groups": [{"id": "grp-resp"}]},
+                # PATCH /api/users/u-2/
+                {"id": "u-2", "email": "resp@example.com", "is_third_party": False, "user_groups": ["grp-resp", "grp-read"]},
+            ]
+
+            ud = UserDict()
+            ok = ud.ensure_user_is_assignable_actor("u-2", folder_id="folder-1", prefer_third_party_group=False)
+            self.assertTrue(ok)
+
+            patch_call = mock_get_return.call_args_list[1]
+            self.assertEqual(patch_call.args[0], "/api/users/u-2/")
+            self.assertEqual(patch_call.kwargs["method"], "PATCH")
+            self.assertEqual(
+                patch_call.kwargs["payload"],
+                {"user_groups": ["grp-resp", "grp-read"]},
+            )
+
     def test_resolve_actor_id_refuses_wrong_user_fallback(self):
         """Verify resolve_actor_id does not silently fall back to default assignee when a specific user has no actor."""
         manager = ExamplesManager()

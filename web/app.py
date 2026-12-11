@@ -814,7 +814,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         user_email = payload.get("user_email", "").strip()
         first_name = payload.get("first_name", "").strip()
         last_name = payload.get("last_name", "").strip()
-        is_third_party = bool(payload.get("is_third_party", True))
+        is_third_party = bool(payload.get("is_third_party", False))
         framework = payload.get("framework", "").strip()
         target_domain = payload.get("domain")
 
@@ -1134,6 +1134,110 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
 
         task_id = TASK_MANAGER.create_task(f"Evaluate Design Decisions for {app_name}", _job)
         return jsonify({"task_id": task_id, "message": "Design-phase decision evaluation started."})
+
+    @app.route("/api/go-live-readiness/<path:app_name>", methods=["GET"])
+    def api_go_live_readiness_get(app_name: str):
+        """Synchronous read-only Go-Live readiness check for live UI inspection."""
+        app_name_clean = str(app_name or "").strip()
+        framework = str(request.args.get("framework") or "").strip() or None
+        as_of_date = str(request.args.get("as_of_date") or "").strip() or None
+        if not app_name_clean:
+            return jsonify({"error": "Missing 'app_name' parameter."}), 400
+        try:
+            res = manager.check_go_live_readiness(
+                app_name=app_name_clean,
+                framework_ref_or_name=framework,
+                as_of_date=as_of_date,
+            )
+            return jsonify(res)
+        except ValueError as ve:
+            return jsonify({"error": str(ve)}), 404
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
+
+    @app.route("/api/go-live-readiness", methods=["POST"])
+    def api_go_live_readiness():
+        """Run Go-Live readiness gate check for a design-phase application (read-only)."""
+        payload = request.get_json() or {}
+        app_name = str(payload.get("app_name", "")).strip()
+        framework = str(payload.get("framework") or "").strip() or None
+        as_of_date = str(payload.get("as_of_date") or "").strip() or None
+
+        if not app_name:
+            return jsonify({"error": "Missing 'app_name' parameter."}), 400
+
+        def _job():
+            print(f"---> Checking Go-Live readiness gate for '{app_name}'...")
+            res = manager.check_go_live_readiness(
+                app_name=app_name,
+                framework_ref_or_name=framework,
+                as_of_date=as_of_date,
+            )
+            gate_label = "READY FOR GO-LIVE" if res.get("ready") else "BLOCKED"
+            print(f"     Gate Status:        {gate_label}")
+            print(f"     Lifecycle Stage:    {res.get('lifecycle_stage')}")
+            if res.get("asset_lifecycle_stage"):
+                print(f"     Asset Lifecycle:    {res.get('asset_lifecycle_stage')}")
+            print(
+                f"     Control Completion: {res.get('completion_pct')}% "
+                f"({res.get('active_count', 0)} active / {res.get('open_count', 0)} open / {res.get('declined_count', 0)} deprecated)"
+            )
+            if res.get("overdue_count"):
+                print(f"     Overdue Controls:   {res.get('overdue_count')}")
+            if res.get("blockers"):
+                print("     [BLOCKERS]")
+                for b in res["blockers"]:
+                    print(f"       - {b}")
+            if res.get("warnings"):
+                print("     [WARNINGS]")
+                for w in res["warnings"]:
+                    print(f"       - {w}")
+            return res
+
+        task_id = TASK_MANAGER.create_task(f"Check Go-Live Readiness for {app_name}", _job)
+        return jsonify({"task_id": task_id, "message": "Go-Live readiness check started."})
+
+    @app.route("/api/promote-to-production", methods=["POST"])
+    def api_promote_to_production():
+        """Run Go-Live gate and promote a 'To be built' application to 'Existing app'."""
+        payload = request.get_json() or {}
+        app_name = str(payload.get("app_name", "")).strip()
+        framework = str(payload.get("framework") or "").strip() or None
+        force = bool(payload.get("force", False))
+        dry_run = bool(payload.get("dry_run", False))
+        activate_tracks = bool(payload.get("activate_tracks", False))
+        as_of_date = str(payload.get("as_of_date") or "").strip() or None
+
+        if not app_name:
+            return jsonify({"error": "Missing 'app_name' parameter."}), 400
+
+        def _job():
+            mode_str = " [DRY RUN]" if dry_run else (" [FORCE]" if force else "")
+            print(f"---> Promoting '{app_name}' to Production ('Existing app'){mode_str}...")
+            res = manager.promote_to_production(
+                app_name=app_name,
+                framework_ref_or_name=framework,
+                force=force,
+                dry_run=dry_run,
+                activate_tracks=activate_tracks,
+                as_of_date=as_of_date,
+            )
+            if res.get("blocked"):
+                print(f"     [BLOCKED] {res.get('message')}")
+                for b in (res.get("readiness") or {}).get("blockers", []):
+                    print(f"       - {b}")
+                return res
+
+            tag = "[DRY RUN]" if dry_run else "[OK]"
+            print(f"     {tag} {res.get('message')}")
+            print(f"     {tag} Selected IGs: {', '.join(res.get('selected_implementation_groups') or [])}")
+            print(f"     {tag} Controls Preserved: {res.get('preserved_controls_count', 0)}")
+            for act in res.get("actions") or []:
+                print(f"          - {act}")
+            return res
+
+        task_id = TASK_MANAGER.create_task(f"Promote {app_name} to Production", _job)
+        return jsonify({"task_id": task_id, "message": "Promote to production task started."})
 
     # -----------------------------------------------------------------------
     # Controls Linking Endpoint (Feature 6)
@@ -1547,6 +1651,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             data["compliance_assessment_dict"].provision_design_phase_controls_for_pre_production(
                 data["perimeter_dict"],
                 data["requirement_assessment_dict"],
+                asset_dict=data["asset_dict"],
             )
             data["applied_control_dict"].reload()
 

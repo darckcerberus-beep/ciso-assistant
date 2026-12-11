@@ -411,6 +411,20 @@ class FrameworkLoader:
                 if "objects" in data and isinstance(data["objects"], dict) and "framework" in data["objects"]:
                     data["objects"] = {"framework": data["objects"]["framework"]}
 
+            # Strip local-only orchestrator metadata fields from reference_controls
+            # (e.g. threats, is_recurrent, cadence, task) that CISO Assistant's
+            # ReferenceControl Django model rejects with TypeError when creating new controls
+            # during /api/loaded-libraries/{id}/update/.
+            objs = data.get("objects")
+            if isinstance(objs, dict) and isinstance(objs.get("reference_controls"), list):
+                _local_rc_keys = {"threats", "is_recurrent", "cadence", "task"}
+                objs["reference_controls"] = [
+                    {k: v for k, v in rc.items() if k not in _local_rc_keys}
+                    if isinstance(rc, dict)
+                    else rc
+                    for rc in objs["reference_controls"]
+                ]
+
             yaml_str = yaml.dump(data, sort_keys=False, allow_unicode=True)
             content_bytes = yaml_str.encode("utf-8")
 

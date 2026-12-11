@@ -122,7 +122,7 @@ answers:
   result: compliant
   observation: Cloud platform engineering lead assigned to hosting, OS patching, and secrets management.
 - requirement: hosting
-  question: Can you answer the Internet-Facing Application Track (edge Web Application Firewall [WAF], anti-DDoS, API rate limiting, and external penetration testing), or does somebody else have to?
+  question: Can you answer the Internet-Facing Application Track (Cloudflare WAF, anti-DDoS, API rate limiting, and external penetration testing), or does somebody else have to?
   answer: Somebody else has to answer this track
   result: compliant
   observation: SecOps edge defense engineer (edge-sec@example.com) will answer edge WAF and pentest controls.

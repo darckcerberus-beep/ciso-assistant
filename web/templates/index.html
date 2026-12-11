@@ -93,17 +93,17 @@
         <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
         <span>Dashboard & Inventory</span>
       </button>
+      <button onclick="switchTab('sbd')" id="tab-btn-sbd" class="tab-btn flex items-center space-x-2 px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap transition">
+        <i data-lucide="shield-plus" class="w-4 h-4 text-cyan-400"></i>
+        <span>Security by Design (New Apps)</span>
+      </button>
+      <button onclick="switchTab('generate-risks')" id="tab-btn-generate-risks" class="tab-btn flex items-center space-x-2 px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap transition">
+        <i data-lucide="zap" class="w-4 h-4 text-amber-400"></i>
+        <span>Production Audits (Existing Apps)</span>
+      </button>
       <button onclick="switchTab('domains')" id="tab-btn-domains" class="tab-btn flex items-center space-x-2 px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap transition">
         <i data-lucide="folder-tree" class="w-4 h-4 text-purple-400"></i>
         <span>Domains & Folders</span>
-      </button>
-      <button onclick="switchTab('audit-demo')" id="tab-btn-audit-demo" class="tab-btn flex items-center space-x-2 px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap transition">
-        <i data-lucide="user-check" class="w-4 h-4"></i>
-        <span>Audit Demo Intake</span>
-      </button>
-      <button onclick="switchTab('generate-risks')" id="tab-btn-generate-risks" class="tab-btn flex items-center space-x-2 px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap transition">
-        <i data-lucide="zap" class="w-4 h-4"></i>
-        <span>Risks & Controls Generator</span>
       </button>
       <button onclick="switchTab('offline-sim')" id="tab-btn-offline-sim" class="tab-btn flex items-center space-x-2 px-4 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap transition">
         <i data-lucide="flask-conical" class="w-4 h-4"></i>
@@ -366,173 +366,355 @@
     </div>
 
     <!-- --------------------------------------------------------------------- -->
-    <!-- TAB 2: AUDIT DEMO INTAKE (Workflow 4)                                 -->
+    <!-- TAB: SECURITY BY DESIGN (NEW APPS - TO BE BUILT)                      -->
     <!-- --------------------------------------------------------------------- -->
-    <div id="tab-audit-demo" class="hidden space-y-6">
-      <div class="bg-surface-900 border border-slate-800 rounded-xl p-6 shadow-lg max-w-3xl mx-auto">
-        <div class="border-b border-slate-800 pb-4 mb-6">
+    <div id="tab-sbd" class="hidden space-y-6">
+      <div class="bg-surface-900 border border-slate-800 rounded-xl p-6 shadow-lg">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-800 pb-5">
           <div class="flex items-center space-x-3">
             <div class="w-10 h-10 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center">
-              <i data-lucide="user-plus" class="w-5 h-5 text-cyan-400"></i>
+              <i data-lucide="shield-plus" class="w-5 h-5 text-cyan-400"></i>
             </div>
             <div>
-              <h2 class="text-base font-bold text-white">Create Application & Assign Audit to User</h2>
-              <p class="text-xs text-slate-400">Interactive demonstration mode (Feature 4 of main.py)</p>
+              <h2 class="text-base font-bold text-white">Security by Design — New Applications (<code class="text-cyan-300">To be built</code>)</h2>
+              <p class="text-xs text-slate-400">Guided pre-production lifecycle: Checklist Provisioning → Declined Control Risk Evaluation → Go-Live Gate → Production Promotion</p>
             </div>
           </div>
-          <div class="mt-4 p-3 bg-cyan-500/5 border border-cyan-500/20 rounded-lg text-xs text-cyan-300/90 leading-relaxed">
-            <strong>Intake Demonstration Workflow:</strong> Creates an external entity, perimeter, and asset, assigns the compliance assessment to a user email with <strong>0% completion</strong> (all questions unanswered), ready for live respondent input in the CISO Assistant web portal.
+          <div class="flex items-center space-x-2">
+            <button type="button" onclick="openIntakeModal('sbd')" class="px-3.5 py-2 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 text-xs font-medium flex items-center space-x-1.5 transition">
+              <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+              <span>Start New App Intake</span>
+            </button>
+            <button type="button" onclick="loadSbdReadiness()" class="px-3 py-2 rounded-lg bg-surface-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium flex items-center space-x-1.5 transition">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>Refresh Gate</span>
+            </button>
           </div>
         </div>
 
-        <form id="audit-demo-form" onsubmit="submitAuditDemo(event)" class="space-y-5">
-          <!-- Application Name -->
-          <div>
-            <label class="block text-xs font-medium text-slate-300 mb-1.5">Application / Entity Name</label>
-            <input type="text" id="audit-app-name" value="App-Audit-Demo" required class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition">
-            <div class="mt-2 flex items-center space-x-2 text-[11px] text-slate-500">
-              <span>Quick Presets:</span>
-              <button type="button" onclick="setAuditDemoPreset('App-Audit-Demo')" class="hover:text-brand-400 underline">App-Audit-Demo</button>
-              <span>•</span>
-              <button type="button" onclick="setAuditDemoPreset('Vendor-Due-Diligence-Demo')" class="hover:text-brand-400 underline">Vendor-Due-Diligence-Demo</button>
-              <span>•</span>
-              <button type="button" onclick="setAuditDemoPreset('FinTech-Core-Banking')" class="hover:text-brand-400 underline">FinTech-Core-Banking</button>
-            </div>
-          </div>
-
-          <!-- User Email -->
-          <div>
-            <label class="block text-xs font-medium text-slate-300 mb-1.5">Respondent User Email</label>
-            <input type="email" id="audit-user-email" placeholder="respondent@example.com" required class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition">
-            <p class="text-[11px] text-slate-500 mt-1">If this email is already registered, the assessment will be assigned to the existing user.</p>
-          </div>
-
-          <!-- New User Details (Shown if user created) -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 bg-surface-800/50 border border-slate-700/60 rounded-lg">
-            <div>
-              <label class="block text-xs font-medium text-slate-300 mb-1">First Name (if new user)</label>
-              <input type="text" id="audit-user-first" placeholder="Audit" class="w-full px-3 py-1.5 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500">
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-slate-300 mb-1">Last Name (if new user)</label>
-              <input type="text" id="audit-user-last" placeholder="Respondent" class="w-full px-3 py-1.5 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500">
-            </div>
-            <div class="sm:col-span-2 flex items-center space-x-2 pt-1">
-              <input type="checkbox" id="audit-user-tprm" checked class="w-4 h-4 rounded text-brand-500 bg-surface-800 border-slate-700 focus:ring-0">
-              <label for="audit-user-tprm" class="text-xs text-slate-300">Designate as Third-Party Respondent & Entity Representative</label>
-            </div>
-          </div>
-
-          <!-- Framework Selection -->
-          <div>
-            <div class="flex items-center justify-between mb-1.5">
-              <label class="block text-xs font-medium text-slate-300">Compliance Framework</label>
-              <span id="audit-framework-status-badge" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">Checking...</span>
-            </div>
-            <select id="audit-framework-select" onchange="renderAuditImplementationGroups(this.value)" class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-brand-500 transition">
-              <option value="" disabled selected>Loading installed frameworks...</option>
+        <!-- Target New Application Selector -->
+        <div class="mt-5 grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+          <div class="md:col-span-2">
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Target New Application (Design Phase)</label>
+            <select id="sbd-app-select" onchange="loadSbdReadiness()" class="w-full px-3.5 py-2.5 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-cyan-500">
+              <option value="">Select a new application...</option>
             </select>
-            <div id="audit-framework-warning" class="hidden mt-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs flex items-center space-x-2">
-              <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
-              <span id="audit-framework-warning-text">No compliance frameworks are currently installed in CISO Assistant. Please load or import a framework first.</span>
+          </div>
+          <div class="flex flex-wrap items-center justify-end gap-4 pb-2">
+            <label class="inline-flex items-center space-x-2 text-xs text-slate-400 cursor-pointer select-none">
+              <input id="sbd-show-all" type="checkbox" onchange="populateDropdowns()" class="rounded bg-surface-800 border-slate-700 text-cyan-500 focus:ring-0">
+              <span>Include production apps</span>
+            </label>
+            <label class="inline-flex items-center space-x-2 text-xs text-slate-400 cursor-pointer select-none" title="Override contextual filtering and display all 4 SbD workflow cards">
+              <input id="sbd-show-all-steps" type="checkbox" onchange="applySbdContextualVisibility()" class="rounded bg-surface-800 border-slate-700 text-cyan-500 focus:ring-0">
+              <span>Show all steps</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Contextual Progress Stepper (shown when an app is selected) -->
+        <div id="sbd-stepper" class="mt-5 hidden grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px]">
+          <div id="sbd-pill-1" class="px-3 py-2 rounded-lg border border-slate-800 bg-surface-950/60 text-slate-400 flex items-center space-x-2">
+            <span class="w-5 h-5 rounded-full bg-slate-800 text-[10px] font-bold flex items-center justify-center">1</span>
+            <span>Profiling</span>
+          </div>
+          <div id="sbd-pill-2" class="px-3 py-2 rounded-lg border border-slate-800 bg-surface-950/60 text-slate-400 flex items-center space-x-2">
+            <span class="w-5 h-5 rounded-full bg-slate-800 text-[10px] font-bold flex items-center justify-center">2</span>
+            <span>Checklist (to_do)</span>
+          </div>
+          <div id="sbd-pill-3" class="px-3 py-2 rounded-lg border border-slate-800 bg-surface-950/60 text-slate-400 flex items-center space-x-2">
+            <span class="w-5 h-5 rounded-full bg-slate-800 text-[10px] font-bold flex items-center justify-center">3</span>
+            <span>Review &amp; Risks</span>
+          </div>
+          <div id="sbd-pill-4" class="px-3 py-2 rounded-lg border border-slate-800 bg-surface-950/60 text-slate-400 flex items-center space-x-2">
+            <span class="w-5 h-5 rounded-full bg-slate-800 text-[10px] font-bold flex items-center justify-center">4</span>
+            <span>Go-Live &amp; Promote</span>
+          </div>
+        </div>
+
+        <!-- Live Go-Live Readiness Summary -->
+        <div id="sbd-readiness-panel" class="mt-5 hidden rounded-xl bg-surface-800/60 border border-slate-700/80 p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center space-x-3">
+              <span id="sbd-gate-badge" class="px-2.5 py-1 rounded-full text-xs font-bold border">Checking...</span>
+              <span id="sbd-lifecycle-text" class="text-xs text-slate-300 font-mono"></span>
+              <span id="sbd-asset-lifecycle-badge" class="hidden px-2 py-0.5 rounded text-[10px] font-mono border bg-slate-800/80 text-slate-300 border-slate-700"></span>
+            </div>
+            <div class="text-xs text-slate-400">
+              Checklist Completion: <strong id="sbd-completion-pct" class="text-white">0%</strong>
             </div>
           </div>
 
-          <!-- Implementation Groups Selection (Initial Profiling Stage) -->
-          <div id="audit-ig-container" class="hidden space-y-2 p-3.5 bg-surface-800/40 border border-slate-700/60 rounded-lg">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center space-x-2">
-                <label class="block text-xs font-semibold text-slate-300">Initial Implementation Groups (Step 1)</label>
-                <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">Profiling</span>
+          <div class="w-full bg-slate-900 rounded-full h-2 overflow-hidden border border-slate-800">
+            <div id="sbd-completion-bar" class="h-full bg-cyan-500 transition-all duration-300" style="width: 0%"></div>
+          </div>
+
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div class="p-3 rounded-lg bg-surface-900 border border-slate-800">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Active (Done)</div>
+              <div id="sbd-stat-active" class="text-lg font-bold text-emerald-400 mt-0.5">0</div>
+            </div>
+            <div class="p-3 rounded-lg bg-surface-900 border border-slate-800">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Open (to_do / in_progress)</div>
+              <div id="sbd-stat-open" class="text-lg font-bold text-amber-400 mt-0.5">0</div>
+            </div>
+            <div class="p-3 rounded-lg bg-surface-900 border border-slate-800">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Overdue ETA</div>
+              <div id="sbd-stat-overdue" class="text-lg font-bold text-rose-400 mt-0.5">0</div>
+            </div>
+            <div class="p-3 rounded-lg bg-surface-900 border border-slate-800">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Declined (deprecated)</div>
+              <div id="sbd-stat-declined" class="text-lg font-bold text-purple-400 mt-0.5">0</div>
+            </div>
+          </div>
+
+          <div id="sbd-blockers-box" class="hidden p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 space-y-1">
+            <div class="font-bold text-rose-300 flex items-center space-x-1.5">
+              <i data-lucide="alert-octagon" class="w-4 h-4"></i>
+              <span>Go-Live Blockers</span>
+            </div>
+            <ul id="sbd-blockers-list" class="list-disc list-inside space-y-0.5 text-[11px]"></ul>
+          </div>
+
+          <div id="sbd-warnings-box" class="hidden p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 space-y-1">
+            <div class="font-semibold text-amber-300">Warnings</div>
+            <ul id="sbd-warnings-list" class="list-disc list-inside space-y-0.5 text-[11px]"></ul>
+          </div>
+
+          <div id="sbd-tracks-row" class="hidden flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+            <span class="font-medium text-slate-300 mr-1">Inferred Operational Tracks:</span>
+            <div id="sbd-tracks-badges" class="flex flex-wrap gap-1.5"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Empty State (no app selected) -->
+      <div id="sbd-empty-state" class="bg-surface-900 border border-dashed border-slate-700 rounded-xl p-8 text-center space-y-2">
+        <i data-lucide="mouse-pointer-click" class="w-7 h-7 text-cyan-400/70 mx-auto"></i>
+        <h3 class="text-sm font-semibold text-white">Select a New Application Above</h3>
+        <p class="text-xs text-slate-400 max-w-md mx-auto">
+          Only the fields and actions relevant to the application's current lifecycle status will be displayed.
+        </p>
+      </div>
+
+      <!-- Contextual State Banner: Not Deployed / No Audit -->
+      <div id="sbd-state-not-deployed" class="hidden bg-surface-900 border border-amber-500/30 rounded-xl p-6 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <h3 class="text-sm font-bold text-amber-300 flex items-center space-x-2">
+            <i data-lucide="folder-plus" class="w-4 h-4"></i>
+            <span>Application Not Deployed Yet</span>
+          </h3>
+          <p class="text-xs text-slate-400">
+            This application does not have an active compliance assessment in CISO Assistant yet. Start the intake to create its perimeter, asset, and initial <code>info</code> profiling questionnaire.
+          </p>
+        </div>
+        <button type="button" onclick="openIntakeForSelectedSbd()" class="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs flex items-center space-x-2 shrink-0 transition">
+          <i data-lucide="plus-circle" class="w-4 h-4"></i>
+          <span>Start New App Intake</span>
+        </button>
+      </div>
+
+      <!-- Contextual State Banner: Waiting for Profiling Answers -->
+      <div id="sbd-state-profiling-pending" class="hidden bg-surface-900 border border-cyan-500/30 rounded-xl p-6 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <h3 class="text-sm font-bold text-cyan-300 flex items-center space-x-2">
+            <i data-lucide="file-question" class="w-4 h-4"></i>
+            <span>Step 1 Waiting: Complete Initial Profiling in CISO Assistant</span>
+          </h3>
+          <p class="text-xs text-slate-400">
+            The respondent needs to answer <code>application_description:q3</code> (<em>To be built</em>), <code>data_classification</code>, and <code>design_hosting</code> in CISO Assistant before applicable controls can be auto-detected. (You can also toggle <em>Show all steps</em> above to provision with explicit groups.)
+          </p>
+        </div>
+        <a href="{{ base_url }}" target="_blank" class="px-4 py-2 rounded-lg bg-surface-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 font-medium text-xs flex items-center space-x-2 shrink-0 transition">
+          <i data-lucide="external-link" class="w-4 h-4"></i>
+          <span>Open CISO Assistant</span>
+        </a>
+      </div>
+
+      <!-- Contextual State Banner: Already Promoted to Production -->
+      <div id="sbd-state-already-prod" class="hidden bg-surface-900 border border-emerald-500/30 rounded-xl p-6 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <h3 class="text-sm font-bold text-emerald-300 flex items-center space-x-2">
+            <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+            <span>Already in Production (<code>Existing app</code>)</span>
+          </h3>
+          <p class="text-xs text-slate-400">
+            This application is already in the production lifecycle. Use the <strong>Production Audits</strong> workspace to delegate operational tracks and generate risks, findings, and controls.
+          </p>
+        </div>
+        <button type="button" onclick="openGenerateRisksModal(_getSbdAppName())" class="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium text-xs flex items-center space-x-2 shrink-0 transition">
+          <i data-lucide="zap" class="w-4 h-4"></i>
+          <span>Open in Production Audits</span>
+        </button>
+      </div>
+
+      <!-- 4-Step Guided SbD Workflow (dynamically filtered by current app status) -->
+      <div id="sbd-steps-grid" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Step 1: Provision to_do Checklist -->
+        <div id="sbd-step-1" class="hidden bg-surface-900 border border-slate-800 rounded-xl p-5 shadow-lg flex flex-col justify-between space-y-4">
+          <div class="space-y-3">
+            <div class="flex items-center space-x-2.5">
+              <span class="w-6 h-6 rounded-full bg-cyan-500/20 text-cyan-300 text-xs font-bold flex items-center justify-center border border-cyan-500/30">1</span>
+              <h3 class="text-sm font-bold text-white">Provision Design Control Checklist (<code class="text-cyan-300">to_do</code>)</h3>
+            </div>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Extracts applicable controls from <code>design_hosting</code> profiling (or explicit groups), creates them in <code>to_do</code> status, and pre-prioritizes them (<strong>P1–P4</strong>) from Data Classification impact while preserving existing statuses.
+            </p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
+                <label class="block text-[11px] font-medium text-slate-300 mb-1">Implementation Groups (optional)</label>
+                <input id="design-groups-input" type="text" placeholder="Auto-detect, or baseline,custom_app,infra" class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500">
               </div>
-              <div class="space-x-2 text-[11px] text-slate-400">
-                <button type="button" onclick="toggleAllAuditIgs(true)" class="hover:text-brand-400 underline">Select All</button>
-                <span>•</span>
-                <button type="button" onclick="resetAuditIgsToDefaults()" class="hover:text-brand-400 underline">Reset Defaults</button>
+              <div>
+                <label class="block text-[11px] font-medium text-slate-300 mb-1">Target Go-Live ETA (optional)</label>
+                <input id="design-eta-input" type="date" class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-cyan-500">
               </div>
             </div>
-            <p class="text-[11px] text-slate-400">Showing default governance and untriggered groups for initial application profiling. Dynamic tracks (e.g. custom development, COTS, internet-facing) are triggered by questionnaire answers and can be assigned in Step 2.</p>
-            <div id="audit-ig-checkboxes" class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-              <!-- Populated dynamically when framework is selected -->
-            </div>
           </div>
-
-          <!-- Target Domain / Folder Selection -->
-          <div>
-            <label class="block text-xs font-medium text-slate-300 mb-1.5">Target Domain / Organizational Folder (Optional)</label>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <select id="audit-domain-select" onchange="syncAuditDomainInput()" class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-brand-500">
-                <option value="">Default ({{ target_folder }})</option>
-              </select>
-              <input type="text" id="audit-domain-name" placeholder="Or custom domain name..." class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition">
-            </div>
-            <p class="text-[11px] text-slate-500 mt-1">Select an existing organizational domain or enter a new one.</p>
-          </div>
-
-          <!-- Submit Button -->
-          <div class="pt-3 flex items-center justify-end space-x-3">
-            <button type="submit" id="audit-submit-btn" class="px-5 py-2.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-brand-600/20">
-              <i data-lucide="check" class="w-4 h-4"></i>
-              <span>Create Application & Assign Audit</span>
+          <div class="flex justify-end pt-2">
+            <button type="button" onclick="triggerDesignControls()" class="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-cyan-600/20">
+              <i data-lucide="list-checks" class="w-4 h-4"></i>
+              <span>Provision Design Controls (to_do)</span>
             </button>
           </div>
-        </form>
+        </div>
 
-        <!-- Result Card -->
-        <div id="audit-result-card" class="hidden mt-6 pt-6 border-t border-slate-800 space-y-4">
-          <div class="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl space-y-2">
-            <div class="flex items-center space-x-2 text-emerald-400 font-bold text-sm">
-              <i data-lucide="check-circle" class="w-5 h-5"></i>
-              <span>Audit Demonstration Successfully Created!</span>
+        <!-- Step 2: Evaluate Declined Controls -->
+        <div id="sbd-step-2" class="hidden bg-surface-900 border border-slate-800 rounded-xl p-5 shadow-lg flex flex-col justify-between space-y-4">
+          <div class="space-y-3">
+            <div class="flex items-center space-x-2.5">
+              <span class="w-6 h-6 rounded-full bg-rose-500/20 text-rose-300 text-xs font-bold flex items-center justify-center border border-rose-500/30">2</span>
+              <h3 class="text-sm font-bold text-white">Evaluate Declined Controls (<code class="text-rose-300">deprecated</code> → Risks)</h3>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-300 pt-2 font-mono">
-              <div>App Name: <span id="res-app-name" class="text-white font-semibold">-</span></div>
-              <div>Domain: <span id="res-domain-name" class="text-white font-semibold">-</span></div>
-              <div>Assigned User: <span id="res-user-email" class="text-white font-semibold">-</span></div>
-              <div>Perimeter ID: <span id="res-perimeter-id" class="text-white">-</span></div>
-              <div>Assessment: <span id="res-assessment-name" class="text-white">-</span></div>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Scans applied controls for items marked <code>deprecated</code> ("will not be done"). Full declines raise Risk Scenarios at <strong>Likelihood 4</strong>; partial declines raise proportional Risk Scenarios (<strong>L2–L3</strong>) while keeping remaining active/planned mitigations linked.
+            </p>
+            <div class="p-3 rounded-lg bg-rose-500/5 border border-rose-500/20 text-[11px] text-rose-200/90">
+              <strong>Reminder:</strong> Add a written justification in each <code>deprecated</code> control's <em>Observation</em> field — the Go-Live Gate requires it for risk acceptance.
             </div>
-            <div class="pt-3 flex items-center space-x-3">
-              <a id="res-open-link" href="#" target="_blank" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center space-x-2 transition">
-                <i data-lucide="external-link" class="w-4 h-4"></i>
-                <span>Open in CISO Assistant UI</span>
-              </a>
-              <button onclick="switchTab('dashboard')" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium border border-slate-700 transition">
-                Return to Dashboard
-              </button>
+          </div>
+          <div class="flex justify-end pt-2">
+            <button type="button" onclick="triggerEvaluateDesign()" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-rose-600/20">
+              <i data-lucide="shield-alert" class="w-4 h-4"></i>
+              <span>Evaluate Design Decisions</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Step 3: Go-Live Readiness Gate -->
+        <div id="sbd-step-3" class="hidden bg-surface-900 border border-slate-800 rounded-xl p-5 shadow-lg flex flex-col justify-between space-y-4">
+          <div class="space-y-3">
+            <div class="flex items-center space-x-2.5">
+              <span class="w-6 h-6 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold flex items-center justify-center border border-amber-500/30">3</span>
+              <h3 class="text-sm font-bold text-white">Run Go-Live Readiness Gate (Read-Only)</h3>
             </div>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Verifies that all required pre-Go-Live controls are <code>active</code>, no ETAs are overdue, all <code>deprecated</code> controls have written justifications, and every declined Risk Scenario has formal treatment/acceptance.
+            </p>
+          </div>
+          <div class="flex justify-end pt-2">
+            <button type="button" onclick="triggerGoLiveReadiness()" class="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-amber-600/20">
+              <i data-lucide="clipboard-check" class="w-4 h-4"></i>
+              <span>Run Go-Live Gate Log</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Step 4: Promote to Production -->
+        <div id="sbd-step-4" class="hidden bg-surface-900 border border-emerald-500/30 rounded-xl p-5 shadow-lg flex flex-col justify-between space-y-4">
+          <div class="space-y-3">
+            <div class="flex items-center space-x-2.5">
+              <span class="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold flex items-center justify-center border border-emerald-500/30">4</span>
+              <h3 class="text-sm font-bold text-white">Promote to Production (<code class="text-emerald-300">Existing app</code>)</h3>
+            </div>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Flips <code>application_description:q3</code> to <code>Existing app</code>, carries over <code>design_hosting → hosting</code> answers, switches IG <code>new_app → existing_app</code>, and preserves all existing controls &amp; risk scenarios.
+            </p>
+            <div class="flex flex-wrap gap-x-4 gap-y-2 pt-1 text-xs text-slate-300">
+              <label class="inline-flex items-center space-x-1.5 cursor-pointer">
+                <input id="promote-dry-run" type="checkbox" class="rounded bg-surface-800 border-slate-700 text-emerald-500 focus:ring-0">
+                <span>Dry-Run Preview</span>
+              </label>
+              <label class="inline-flex items-center space-x-1.5 cursor-pointer">
+                <input id="promote-activate-tracks" type="checkbox" class="rounded bg-surface-800 border-slate-700 text-emerald-500 focus:ring-0">
+                <span>Activate Operational Tracks</span>
+              </label>
+              <label id="promote-force-wrap" class="inline-flex items-center space-x-1.5 cursor-pointer text-rose-300">
+                <input id="promote-force" type="checkbox" class="rounded bg-surface-800 border-slate-700 text-rose-500 focus:ring-0">
+                <span>Force Override Blockers</span>
+              </label>
+            </div>
+          </div>
+          <div class="flex justify-end pt-2">
+            <button type="button" onclick="triggerPromoteToProduction()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-emerald-600/20">
+              <i data-lucide="rocket" class="w-4 h-4"></i>
+              <span>Promote to Production</span>
+            </button>
           </div>
         </div>
       </div>
     </div>
 
     <!-- --------------------------------------------------------------------- -->
-    <!-- TAB 3: DYNAMIC RISK & CONTROLS GENERATOR (Workflow 5)                 -->
+    <!-- TAB: PRODUCTION AUDITS (EXISTING APPS)                                -->
     <!-- --------------------------------------------------------------------- -->
     <div id="tab-generate-risks" class="hidden space-y-6">
-      <div class="bg-surface-900 border border-slate-800 rounded-xl p-6 shadow-lg max-w-3xl mx-auto">
+      <div class="bg-surface-900 border border-slate-800 rounded-xl p-6 shadow-lg max-w-4xl mx-auto">
         <div class="border-b border-slate-800 pb-4 mb-6">
-          <div class="flex items-center space-x-3">
-            <div class="w-10 h-10 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center">
-              <i data-lucide="zap" class="w-5 h-5 text-amber-400"></i>
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div class="flex items-center space-x-3">
+              <div class="w-10 h-10 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center">
+                <i data-lucide="zap" class="w-5 h-5 text-amber-400"></i>
+              </div>
+              <div>
+                <h2 class="text-base font-bold text-white">Production Audits — Existing Applications (<code class="text-amber-300">Existing app</code>)</h2>
+                <p class="text-xs text-slate-400">Operational track delegation, automated Risk Derivation, Audit Findings &amp; P1–P4 Control Synchronization</p>
+              </div>
             </div>
-            <div>
-              <h2 class="text-base font-bold text-white">Generate Applied Controls & Risk Scenarios</h2>
-              <p class="text-xs text-slate-400">Automated Risk Derivation & Priority Engine (Feature 5 of main.py)</p>
+            <div class="flex items-center space-x-2">
+              <button type="button" onclick="openIntakeModal('production')" class="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-medium flex items-center space-x-1.5 transition">
+                <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+                <span>New Production Audit Intake</span>
+              </button>
             </div>
           </div>
           <div class="mt-4 p-3 bg-amber-500/5 border border-amber-500/20 rounded-lg text-xs text-amber-300/90 leading-relaxed">
-            <strong>Dynamic Risk Modeling Workflow:</strong> Evaluates compliance questionnaire scores, maps data classification to impact ratings, calculates inverse likelihood, generates active risk scenarios on the <strong>4x4 Risk Matrix</strong>, and provisions applied controls with dynamic <strong>P1–P4 priorities</strong>.
+            <strong>Production Audit Workflow:</strong> Assign delegated operational tracks (<code>baseline</code>, <code>custom_app</code>, <code>cots_app</code>, <code>infra</code>, <code>internet_facing</code>, <code>internal_internet_exposed</code>, <code>saas_app</code>), then evaluate questionnaire answers to generate active Risk Scenarios on the <strong>4×4 Risk Matrix</strong>, Audit Findings, and <strong>P1–P4</strong> applied controls.
           </div>
         </div>
 
         <form id="generate-risks-form" onsubmit="submitGenerateRisks(event)" class="space-y-5">
-          <!-- Target Application -->
-          <div>
-            <label class="block text-xs font-medium text-slate-300 mb-1.5">Target Application</label>
-            <select id="gen-app-select" required class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-brand-500">
-              <option value="">Select an application...</option>
-            </select>
+          <!-- Target Existing Application -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+            <div class="md:col-span-2">
+              <label class="block text-xs font-medium text-slate-300 mb-1.5">Target Production Application</label>
+              <select id="gen-app-select" required class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-brand-500">
+                <option value="">Select an application...</option>
+              </select>
+            </div>
+            <div class="flex items-center justify-end pb-2">
+              <label class="inline-flex items-center space-x-2 text-xs text-slate-400 cursor-pointer select-none">
+                <input id="prod-show-all" type="checkbox" onchange="populateDropdowns()" class="rounded bg-surface-800 border-slate-700 text-amber-500 focus:ring-0">
+                <span>Include new design apps</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Quick Track Delegation & Control Linking Bar -->
+          <div class="flex flex-wrap items-center gap-2.5 p-3 rounded-lg bg-surface-800/50 border border-slate-700/70">
+            <span class="text-[11px] font-semibold text-slate-300 mr-1">Track &amp; Control Actions:</span>
+            <button type="button" onclick="openSelectedProdGroupsModal('manage')" class="px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 text-xs font-medium flex items-center space-x-1.5 transition">
+              <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+              <span>Manage Implementation Groups</span>
+            </button>
+            <button type="button" onclick="openSelectedProdGroupsModal('assign')" class="px-3 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 text-xs font-medium flex items-center space-x-1.5 transition">
+              <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+              <span>Assign Delegated Tracks</span>
+            </button>
+            <button type="button" onclick="triggerLinkSelectedProdApp()" class="px-3 py-1.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 text-xs font-medium flex items-center space-x-1.5 transition">
+              <i data-lucide="link" class="w-3.5 h-3.5"></i>
+              <span>Link Controls to Risks</span>
+            </button>
           </div>
 
           <!-- Answers Source -->
@@ -551,7 +733,7 @@
                 <input type="radio" name="answers_source" value="profile" onchange="toggleAnswersSource()" class="mt-0.5 text-brand-500 bg-surface-800 border-slate-700 focus:ring-0">
                 <div>
                   <div class="text-xs font-semibold text-white">Example Profile Answers (Simulated Responses)</div>
-                  <div class="text-[11px] text-slate-400">Loads standardized responses from one of the 12 pre-configured test profiles.</div>
+                  <div class="text-[11px] text-slate-400">Loads standardized responses from one of the pre-configured reference profiles.</div>
                 </div>
               </label>
 
@@ -583,50 +765,10 @@
           <div class="pt-3 flex items-center justify-end">
             <button type="submit" id="gen-submit-btn" class="px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-amber-600/20">
               <i data-lucide="play" class="w-4 h-4"></i>
-              <span>Evaluate Risks & Generate Controls</span>
+              <span>Evaluate Risks, Findings &amp; Generate Controls</span>
             </button>
           </div>
         </form>
-      </div>
-
-      <!-- Design-Phase Controls Checklist & Evaluation Card -->
-      <div class="bg-surface-900 border border-slate-800 rounded-xl p-6 shadow-lg max-w-3xl mx-auto">
-        <div class="border-b border-slate-800 pb-4 mb-5">
-          <div class="flex items-center space-x-3">
-            <div class="w-10 h-10 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center">
-              <i data-lucide="clipboard-check" class="w-5 h-5 text-cyan-400"></i>
-            </div>
-            <div>
-              <h2 class="text-base font-bold text-white">Design-Phase Security Controls (to_do / deprecated)</h2>
-              <p class="text-xs text-slate-400">Extract applicable controls for new applications in Design phase &amp; evaluate declined controls</p>
-            </div>
-          </div>
-          <div class="mt-4 p-3 bg-cyan-500/5 border border-cyan-500/20 rounded-lg text-xs text-cyan-200/90 leading-relaxed">
-            <strong>Design-Phase Workflow:</strong> Provision all applicable controls in <strong><code>to_do</code></strong> status from Chapter 1 profiling answers (or explicit groups). Keep accepted controls in <code>to_do</code>/<code>in_progress</code>, mark declined ("will not be done") controls as <strong><code>deprecated</code></strong>, then click <strong>Evaluate Design Decisions</strong> to raise Risk Scenarios only for declined controls.
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
-          <div>
-            <label class="block text-xs font-medium text-slate-300 mb-1.5">Implementation Groups (optional, comma-separated)</label>
-            <input id="design-groups-input" type="text" placeholder="Auto-detect from profiling answers, or e.g. baseline,custom_app,infra,design_sbd" class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500">
-          </div>
-          <div>
-            <label class="block text-xs font-medium text-slate-300 mb-1.5">Target Go-Live ETA (optional, YYYY-MM-DD)</label>
-            <input id="design-eta-input" type="date" class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-cyan-500">
-          </div>
-        </div>
-
-        <div class="flex flex-wrap items-center justify-end gap-3">
-          <button type="button" onclick="triggerDesignControls()" class="px-4 py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-cyan-600/20">
-            <i data-lucide="list-checks" class="w-4 h-4"></i>
-            <span>Provision Design Controls (to_do)</span>
-          </button>
-          <button type="button" onclick="triggerEvaluateDesign()" class="px-4 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-rose-600/20">
-            <i data-lucide="shield-alert" class="w-4 h-4"></i>
-            <span>Evaluate Design Decisions (deprecated → Risks)</span>
-          </button>
-        </div>
       </div>
     </div>
 
@@ -1167,10 +1309,6 @@
               </div>
             </div>
             <input type="email" id="mg-custom-email" placeholder="Respondent Email (e.g. dev.lead@company.local)" class="w-full px-3 py-1.5 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition">
-            <div class="grid grid-cols-2 gap-2">
-              <input type="text" id="mg-custom-first" placeholder="First Name (optional)" class="w-full px-3 py-1.5 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition">
-              <input type="text" id="mg-custom-last" placeholder="Last Name (optional)" class="w-full px-3 py-1.5 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition">
-            </div>
           </div>
 
           <div class="pt-1 flex items-center space-x-2">
@@ -1223,6 +1361,137 @@
             <button onclick="submitManageGroups('replace')" id="mg-replace-btn" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center space-x-1.5 transition shadow-md shadow-brand-600/20" title="Set exact selection of implementation groups">
               <i data-lucide="check" class="w-3.5 h-3.5"></i>
               <span>Save Selection</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lifecycle-Aware Application & Audit Intake Modal (dispatched from SbD & Production Audits) -->
+  <div id="audit-intake-modal" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-surface-900 border border-slate-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-5 my-8 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+        <div class="flex items-center space-x-3">
+          <div id="intake-modal-icon-wrap" class="w-10 h-10 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center">
+            <i data-lucide="user-plus" class="w-5 h-5 text-cyan-400"></i>
+          </div>
+          <div>
+            <div class="flex items-center space-x-2">
+              <h3 id="intake-modal-title" class="text-base font-bold text-white">New Application Intake</h3>
+              <span id="intake-modal-lifecycle-pill" class="px-2 py-0.5 rounded-full text-[10px] font-mono border bg-cyan-500/15 text-cyan-300 border-cyan-500/30">new_app • Asset: planned</span>
+            </div>
+            <p id="intake-modal-subtitle" class="text-xs text-slate-400">Create application entity, perimeter, asset, and assign initial compliance assessment</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal('audit-intake-modal')" class="text-slate-400 hover:text-white transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div id="intake-modal-banner" class="p-3 bg-cyan-500/5 border border-cyan-500/20 rounded-lg text-xs text-cyan-300/90 leading-relaxed">
+        Creates an external entity, perimeter, and primary asset with lifecycle materialized in CISO Assistant, and assigns an unanswered compliance assessment to the respondent email.
+      </div>
+
+      <form id="audit-demo-form" onsubmit="submitAuditDemo(event)" class="space-y-4">
+        <!-- Application Name -->
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Application / Entity Name</label>
+          <input type="text" id="audit-app-name" value="App-New-Design" required class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition">
+          <div id="intake-presets-row" class="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+            <span>Quick Presets:</span>
+            <button type="button" onclick="setAuditDemoPreset('App-New-Design')" class="hover:text-brand-400 underline">App-New-Design</button>
+          </div>
+        </div>
+
+        <!-- User Email -->
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Respondent User Email</label>
+          <input type="email" id="audit-user-email" placeholder="respondent@example.com" required class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition">
+          <p class="text-[11px] text-slate-500 mt-1">If this email is not registered yet, the user is created automatically (first &amp; last name are populated by SSO on login).</p>
+        </div>
+
+        <!-- Framework Selection -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="block text-xs font-medium text-slate-300">Compliance Framework</label>
+            <span id="audit-framework-status-badge" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">Checking...</span>
+          </div>
+          <select id="audit-framework-select" onchange="renderAuditImplementationGroups(this.value)" class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-brand-500 transition">
+            <option value="" disabled selected>Loading installed frameworks...</option>
+          </select>
+          <div id="audit-framework-warning" class="hidden mt-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs flex items-center space-x-2">
+            <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
+            <span id="audit-framework-warning-text">No compliance frameworks are currently installed in CISO Assistant. Please load or import a framework first.</span>
+          </div>
+        </div>
+
+        <!-- Implementation Groups Selection (Initial Profiling Stage) -->
+        <div id="audit-ig-container" class="hidden space-y-2 p-3.5 bg-surface-800/40 border border-slate-700/60 rounded-lg">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <label class="block text-xs font-semibold text-slate-300">Initial Implementation Groups (Step 1)</label>
+              <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">Profiling</span>
+            </div>
+            <div class="space-x-2 text-[11px] text-slate-400">
+              <button type="button" onclick="toggleAllAuditIgs(true)" class="hover:text-brand-400 underline">Select All</button>
+              <span>•</span>
+              <button type="button" onclick="resetAuditIgsToDefaults()" class="hover:text-brand-400 underline">Reset Defaults</button>
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-400">The lifecycle track for this workspace is applied automatically. Additional dynamic tracks can be triggered from questionnaire answers or delegated afterward.</p>
+          <div id="audit-ig-checkboxes" class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1"></div>
+        </div>
+
+        <!-- Target Domain / Folder Selection -->
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Target Domain / Organizational Folder (Optional)</label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <select id="audit-domain-select" onchange="syncAuditDomainInput()" class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-brand-500">
+              <option value="">Default ({{ target_folder }})</option>
+            </select>
+            <input type="text" id="audit-domain-name" placeholder="Or custom domain name..." class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition">
+          </div>
+          <p class="text-[11px] text-slate-500 mt-1">Select an existing organizational domain or enter a new one.</p>
+        </div>
+
+        <!-- Submit Button -->
+        <div class="pt-3 border-t border-slate-800 flex items-center justify-end space-x-3">
+          <button type="button" onclick="closeModal('audit-intake-modal')" class="px-4 py-2 rounded-lg bg-surface-800 hover:bg-slate-700 text-slate-300 text-xs font-medium">Cancel</button>
+          <button type="submit" id="audit-submit-btn" class="px-5 py-2.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-brand-600/20 disabled:opacity-75 disabled:cursor-wait">
+            <span id="audit-submit-icon" class="inline-flex items-center">
+              <i data-lucide="check" class="w-4 h-4"></i>
+            </span>
+            <svg id="audit-submit-spinner" class="hidden animate-spin w-4 h-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+            </svg>
+            <span id="audit-submit-label">Create Application &amp; Assign Audit</span>
+          </button>
+        </div>
+      </form>
+
+      <!-- Result Card -->
+      <div id="audit-result-card" class="hidden pt-4 border-t border-slate-800 space-y-4">
+        <div class="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl space-y-2">
+          <div class="flex items-center space-x-2 text-emerald-400 font-bold text-sm">
+            <i data-lucide="check-circle" class="w-5 h-5"></i>
+            <span>Application &amp; Audit Successfully Created!</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-300 pt-2 font-mono">
+            <div>App Name: <span id="res-app-name" class="text-white font-semibold">-</span></div>
+            <div>Domain: <span id="res-domain-name" class="text-white font-semibold">-</span></div>
+            <div>Assigned User: <span id="res-user-email" class="text-white font-semibold">-</span></div>
+            <div>Perimeter ID: <span id="res-perimeter-id" class="text-white">-</span></div>
+            <div>Assessment: <span id="res-assessment-name" class="text-white">-</span></div>
+          </div>
+          <div class="pt-3 flex flex-wrap items-center gap-2.5">
+            <a id="res-open-link" href="#" target="_blank" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center space-x-2 transition">
+              <i data-lucide="external-link" class="w-4 h-4"></i>
+              <span>Open in CISO Assistant UI</span>
+            </a>
+            <button type="button" id="res-continue-workspace-btn" onclick="continueAfterIntake()" class="px-4 py-2 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 text-xs font-medium transition">
+              Continue in Workspace
             </button>
           </div>
         </div>
@@ -1292,11 +1561,12 @@
         activeBtn.classList.add("border-brand-500", "text-brand-400");
       }
 
-      ['dashboard', 'domains', 'audit-demo', 'generate-risks', 'offline-sim', 'backups', 'tools'].forEach(id => {
+      ['dashboard', 'sbd', 'domains', 'generate-risks', 'offline-sim', 'backups', 'tools'].forEach(id => {
         const el = document.getElementById(`tab-${id}`);
         if (el) el.classList.toggle("hidden", id !== tabId);
       });
 
+      if (tabId === 'sbd') loadSbdReadiness();
       if (tabId === 'domains') renderDomainsView();
       if (tabId === 'backups') loadBackups();
       if (tabId === 'offline-sim') runOfflineSimulation();
@@ -1457,8 +1727,14 @@
         tr.innerHTML = `
           <td class="py-3 px-4 text-slate-500 font-mono">${idx + 1}</td>
           <td class="py-3 px-4">
-            <div class="font-bold text-white">${app.name}</div>
-            <div class="text-[10px] text-slate-400 truncate max-w-[200px]">${app.description || app.label || ''}</div>
+            <div class="flex items-center space-x-1.5">
+              <span class="font-bold text-white">${app.name}</span>
+              ${app.is_pre_production
+                ? `<span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30" title="New Application (To be built - Security by Design)">Design</span>`
+                : `<span class="px-1.5 py-0.2 rounded text-[9px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/25" title="Existing Production Application">Prod</span>`
+              }
+            </div>
+            <div class="text-[10px] text-slate-400 truncate max-w-[220px]">${app.description || app.label || ''}</div>
           </td>
           <td class="py-3 px-4">${domainDisplay}</td>
           <td class="py-3 px-4">
@@ -1512,9 +1788,15 @@
                   ` : ''}
                 </button>
                 ` : ''}
-                <button onclick="openGenerateRisksModal('${app.name}')" class="p-1.5 rounded hover:bg-surface-800 text-amber-400" title="Generate Risks & Controls">
+                ${app.is_pre_production ? `
+                <button onclick="openSbdWorkspace('${app.name}')" class="p-1.5 rounded hover:bg-surface-800 text-cyan-400" title="Open Security by Design Workspace">
+                  <i data-lucide="shield-plus" class="w-3.5 h-3.5"></i>
+                </button>
+                ` : `
+                <button onclick="openGenerateRisksModal('${app.name}')" class="p-1.5 rounded hover:bg-surface-800 text-amber-400" title="Open Production Audit & Risk Workspace">
                   <i data-lucide="zap" class="w-3.5 h-3.5"></i>
                 </button>
+                `}
                 <button onclick="triggerLinkControls('${app.id}')" class="p-1.5 rounded hover:bg-surface-800 text-cyan-400" title="Link Controls">
                   <i data-lucide="link" class="w-3.5 h-3.5"></i>
                 </button>
@@ -1679,20 +1961,43 @@
     }
 
     function populateDropdowns() {
-      // Deployed Apps for Risk Generator
+      const showAllProd = Boolean(document.getElementById("prod-show-all")?.checked);
+      const showAllSbd = Boolean(document.getElementById("sbd-show-all")?.checked);
+
+      // Existing Production Apps for Production Audits Workspace
       const genSelect = document.getElementById("gen-app-select");
       if (genSelect) {
         const cur = genSelect.value;
-        genSelect.innerHTML = `<option value="">Select an application...</option>`;
-        APP_STATE.applications.forEach(app => {
+        genSelect.innerHTML = `<option value="">Select a production application...</option>`;
+        const prodApps = APP_STATE.applications.filter(app => showAllProd || !app.is_pre_production);
+        prodApps.forEach(app => {
           const opt = document.createElement("option");
           opt.value = app.name;
           const statusText = app.exists ? (app.audit_answered ? "Answered" : "Deployed (Unanswered)") : "Not Created";
           const domText = (app.domain_name || app.domain) ? ` [${app.domain_name || app.domain}]` : "";
-          opt.innerText = `${app.name}${domText} (${statusText})`;
+          const modeTag = app.is_pre_production ? " [Design]" : "";
+          opt.innerText = `${app.name}${domText}${modeTag} (${statusText})`;
           genSelect.appendChild(opt);
         });
         genSelect.value = cur;
+      }
+
+      // New Design-Phase Apps for Security by Design Workspace
+      const sbdSelect = document.getElementById("sbd-app-select");
+      if (sbdSelect) {
+        const cur = sbdSelect.value;
+        sbdSelect.innerHTML = `<option value="">Select a new application...</option>`;
+        const sbdApps = APP_STATE.applications.filter(app => showAllSbd || app.is_pre_production);
+        sbdApps.forEach(app => {
+          const opt = document.createElement("option");
+          opt.value = app.name;
+          const statusText = app.exists ? (app.lifecycle_status || "Deployed") : "Not Created";
+          const domText = (app.domain_name || app.domain) ? ` [${app.domain_name || app.domain}]` : "";
+          const modeTag = app.is_pre_production ? " [Design]" : " [Prod]";
+          opt.innerText = `${app.name}${domText}${modeTag} (${statusText})`;
+          sbdSelect.appendChild(opt);
+        });
+        if (cur) sbdSelect.value = cur;
       }
 
       // Catalog Profiles for Risk Generator
@@ -1948,6 +2253,131 @@
       startTaskPost("/api/provision/app", { app_id: appId });
     }
 
+    let CURRENT_INTAKE_MODE = "sbd"; // "sbd" (new_app) or "production" (existing_app)
+    let LAST_CREATED_INTAKE_APP = null;
+
+    function openIntakeModal(mode = "sbd", prefillAppName = "") {
+      CURRENT_INTAKE_MODE = (mode === "production") ? "production" : "sbd";
+      const isSbd = CURRENT_INTAKE_MODE === "sbd";
+
+      const titleEl = document.getElementById("intake-modal-title");
+      const subEl = document.getElementById("intake-modal-subtitle");
+      const pillEl = document.getElementById("intake-modal-lifecycle-pill");
+      const bannerEl = document.getElementById("intake-modal-banner");
+      const iconWrap = document.getElementById("intake-modal-icon-wrap");
+      const presetsRow = document.getElementById("intake-presets-row");
+      const submitBtn = document.getElementById("audit-submit-btn");
+      const submitLabel = document.getElementById("audit-submit-label");
+      const nameInput = document.getElementById("audit-app-name");
+      const resultCard = document.getElementById("audit-result-card");
+      const continueBtn = document.getElementById("res-continue-workspace-btn");
+
+      if (resultCard) resultCard.classList.add("hidden");
+      setAuditSubmitLoading(false);
+
+      if (isSbd) {
+        if (titleEl) titleEl.innerText = "New Application Intake — Security by Design";
+        if (subEl) subEl.innerText = "Pre-production design intake (To be built • Asset lifecycle: planned)";
+        if (pillEl) {
+          pillEl.className = "px-2 py-0.5 rounded-full text-[10px] font-mono border bg-cyan-500/15 text-cyan-300 border-cyan-500/30";
+          pillEl.innerText = "new_app • Asset: planned";
+        }
+        if (bannerEl) {
+          bannerEl.className = "p-3 bg-cyan-500/5 border border-cyan-500/20 rounded-lg text-xs text-cyan-300/90 leading-relaxed";
+          bannerEl.innerHTML = "<strong>Security by Design Intake:</strong> Creates the application perimeter, primary asset (<code>lifecycle_stage: planned</code>), and initial <code>info</code> + <code>new_app</code> profiling assessment assigned to the respondent.";
+        }
+        if (iconWrap) iconWrap.className = "w-10 h-10 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center";
+        if (submitBtn) submitBtn.className = "px-5 py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-cyan-600/20 disabled:opacity-75 disabled:cursor-wait";
+        if (submitLabel) submitLabel.innerText = "Create New App & Start SbD Intake";
+        if (continueBtn) {
+          continueBtn.className = "px-4 py-2 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 text-xs font-medium transition";
+          continueBtn.innerText = "Open in Security by Design";
+        }
+        if (presetsRow) {
+          presetsRow.innerHTML = `
+            <span>Quick Presets:</span>
+            <button type="button" onclick="setAuditDemoPreset('App-New-Design')" class="hover:text-cyan-400 underline">App-New-Design</button>
+            <span>•</span>
+            <button type="button" onclick="setAuditDemoPreset('App-Greenfield-API')" class="hover:text-cyan-400 underline">App-Greenfield-API</button>
+            <span>•</span>
+            <button type="button" onclick="setAuditDemoPreset('SecureTransport')" class="hover:text-cyan-400 underline">SecureTransport</button>
+          `;
+        }
+        if (nameInput) nameInput.value = prefillAppName || "App-New-Design";
+      } else {
+        if (titleEl) titleEl.innerText = "New Production Audit Intake — Existing App";
+        if (subEl) subEl.innerText = "Production audit intake (Existing app • Asset lifecycle: active)";
+        if (pillEl) {
+          pillEl.className = "px-2 py-0.5 rounded-full text-[10px] font-mono border bg-amber-500/15 text-amber-300 border-amber-500/30";
+          pillEl.innerText = "existing_app • Asset: active";
+        }
+        if (bannerEl) {
+          bannerEl.className = "p-3 bg-amber-500/5 border border-amber-500/20 rounded-lg text-xs text-amber-300/90 leading-relaxed";
+          bannerEl.innerHTML = "<strong>Production Audit Intake:</strong> Creates the application perimeter, primary asset (<code>lifecycle_stage: active</code>), and an unanswered <code>info</code> + <code>existing_app</code> compliance assessment ready for live respondent input and risk/control derivation.";
+        }
+        if (iconWrap) iconWrap.className = "w-10 h-10 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center";
+        if (submitBtn) submitBtn.className = "px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-amber-600/20 disabled:opacity-75 disabled:cursor-wait";
+        if (submitLabel) submitLabel.innerText = "Create Production App & Assign Audit";
+        if (continueBtn) {
+          continueBtn.className = "px-4 py-2 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 text-xs font-medium transition";
+          continueBtn.innerText = "Open in Production Audits";
+        }
+        if (presetsRow) {
+          presetsRow.innerHTML = `
+            <span>Quick Presets:</span>
+            <button type="button" onclick="setAuditDemoPreset('App-Audit-Demo')" class="hover:text-amber-400 underline">App-Audit-Demo</button>
+            <span>•</span>
+            <button type="button" onclick="setAuditDemoPreset('Vendor-Due-Diligence-Demo')" class="hover:text-amber-400 underline">Vendor-Due-Diligence-Demo</button>
+            <span>•</span>
+            <button type="button" onclick="setAuditDemoPreset('FinTech-Core-Banking')" class="hover:text-amber-400 underline">FinTech-Core-Banking</button>
+          `;
+        }
+        if (nameInput) nameInput.value = prefillAppName || "App-Audit-Demo";
+      }
+
+      openModal("audit-intake-modal");
+      lucide.createIcons();
+    }
+
+    function continueAfterIntake() {
+      closeModal("audit-intake-modal");
+      const appName = LAST_CREATED_INTAKE_APP;
+      refreshAll().then(() => {
+        if (!appName) return;
+        if (CURRENT_INTAKE_MODE === "sbd") {
+          openSbdWorkspace(appName);
+        } else {
+          openGenerateRisksModal(appName);
+        }
+      });
+    }
+
+    function setAuditSubmitLoading(isLoading, statusText) {
+      const btn = document.getElementById("audit-submit-btn");
+      const icon = document.getElementById("audit-submit-icon");
+      const spinner = document.getElementById("audit-submit-spinner");
+      const label = document.getElementById("audit-submit-label");
+      if (!btn) return;
+
+      if (isLoading) {
+        if (label && !btn.dataset.originalLabel) {
+          btn.dataset.originalLabel = label.innerText;
+        }
+        btn.disabled = true;
+        if (icon) icon.classList.add("hidden");
+        if (spinner) spinner.classList.remove("hidden");
+        if (label) label.innerText = statusText || "Creating application...";
+      } else {
+        btn.disabled = false;
+        if (icon) icon.classList.remove("hidden");
+        if (spinner) spinner.classList.add("hidden");
+        if (label && btn.dataset.originalLabel) {
+          label.innerText = btn.dataset.originalLabel;
+        }
+        delete btn.dataset.originalLabel;
+      }
+    }
+
     function submitAuditDemo(e) {
       e.preventDefault();
       const fwSelect = document.getElementById("audit-framework-select");
@@ -1966,29 +2396,40 @@
 
       const igCheckboxes = document.querySelectorAll("#audit-ig-checkboxes input[type='checkbox']:checked");
       const selectedIgs = Array.from(igCheckboxes).map(cb => cb.value);
+      const lifecycleGroup = CURRENT_INTAKE_MODE === "sbd" ? "new_app" : "existing_app";
+      if (!selectedIgs.some(g => g.toLowerCase() === lifecycleGroup)) {
+        selectedIgs.push(lifecycleGroup);
+      }
 
       const payload = {
         app_name: document.getElementById("audit-app-name").value.trim(),
         user_email: document.getElementById("audit-user-email").value.trim(),
-        first_name: document.getElementById("audit-user-first").value.trim(),
-        last_name: document.getElementById("audit-user-last").value.trim(),
-        is_third_party: document.getElementById("audit-user-tprm").checked,
+        is_third_party: false,
         framework: selectedFw,
         domain: selectedDomain || null,
         implementation_groups: selectedIgs.length > 0 ? selectedIgs : null,
       };
 
-      startTaskPost("/api/audit-demo", payload, (res) => {
-        // Display result card
-        document.getElementById("res-app-name").innerText = payload.app_name;
-        document.getElementById("res-domain-name").innerText = res?.data?.domain_name || res?.domain_name || selectedDomain || "{{ target_folder }}";
-        document.getElementById("res-user-email").innerText = payload.user_email;
-        document.getElementById("res-perimeter-id").innerText = res?.data?.perimeter_id || res?.perimeter_id || "Created";
-        document.getElementById("res-assessment-name").innerText = res?.data?.compliance_assessment_name || "Assigned";
-        document.getElementById("res-open-link").href = "{{ base_url }}";
-        document.getElementById("audit-result-card").classList.remove("hidden");
-        showToast("Audit demonstration successfully created!", "success");
-      });
+      setAuditSubmitLoading(true, CURRENT_INTAKE_MODE === "sbd" ? "Creating app & starting SbD intake..." : "Creating app & assigning audit...");
+      document.getElementById("audit-result-card")?.classList.add("hidden");
+
+      startTaskPost(
+        "/api/audit-demo",
+        payload,
+        (res) => {
+          LAST_CREATED_INTAKE_APP = payload.app_name;
+          // Display result card
+          document.getElementById("res-app-name").innerText = payload.app_name;
+          document.getElementById("res-domain-name").innerText = res?.data?.domain_name || res?.domain_name || selectedDomain || "{{ target_folder }}";
+          document.getElementById("res-user-email").innerText = payload.user_email;
+          document.getElementById("res-perimeter-id").innerText = res?.data?.perimeter_id || res?.perimeter_id || "Created";
+          document.getElementById("res-assessment-name").innerText = res?.data?.compliance_assessment_name || "Assigned";
+          document.getElementById("res-open-link").href = "{{ base_url }}";
+          document.getElementById("audit-result-card").classList.remove("hidden");
+          showToast("Application & audit successfully created!", "success");
+        },
+        () => setAuditSubmitLoading(false)
+      );
     }
 
     function setAuditDemoPreset(name) {
@@ -2549,12 +2990,8 @@
       // Determine default fallback assignee
       const isCustom = document.getElementById("mg-assignee-custom")?.checked;
       let defaultEmail = "";
-      let defaultFirst = "";
-      let defaultLast = "";
       if (isCustom) {
         defaultEmail = document.getElementById("mg-custom-email")?.value.trim() || "";
-        defaultFirst = document.getElementById("mg-custom-first")?.value.trim() || "";
-        defaultLast = document.getElementById("mg-custom-last")?.value.trim() || "";
       } else {
         defaultEmail = CURRENT_AUDIT_DATA?.app_owner_email || "";
       }
@@ -2579,8 +3016,6 @@
         assignments.push({
           groups: [trackName],
           user_email: trackEmail,
-          first_name: defaultFirst,
-          last_name: defaultLast,
         });
       }
 
@@ -2671,10 +3106,302 @@
       startTaskPost("/api/link-controls", { target });
     }
 
-    function triggerDesignControls() {
+    function openSbdWorkspace(appName) {
+      switchTab("sbd");
+      const sel = document.getElementById("sbd-app-select");
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === appName)) {
+          const chk = document.getElementById("sbd-show-all");
+          if (chk) { chk.checked = true; populateDropdowns(); }
+        }
+        sel.value = appName;
+      }
+      loadSbdReadiness();
+    }
+
+    function openSelectedProdGroupsModal(mode) {
       const appName = (document.getElementById("gen-app-select")?.value || "").trim();
       if (!appName) {
-        alert("Please select a Target Application above first.");
+        alert("Please select a Target Production Application first.");
+        return;
+      }
+      openManageGroupsModal(appName, mode === "assign" ? "assign" : undefined);
+    }
+
+    function triggerLinkSelectedProdApp() {
+      const appName = (document.getElementById("gen-app-select")?.value || "").trim();
+      if (!appName) {
+        alert("Please select a Target Production Application first.");
+        return;
+      }
+      startTaskPost("/api/link-controls", { target: appName });
+    }
+
+    let CURRENT_SBD_READINESS = null;
+
+    function openIntakeForSelectedSbd() {
+      openIntakeModal("sbd", _getSbdAppName());
+    }
+
+    function _setSbdPillState(pillNum, state) {
+      const pill = document.getElementById(`sbd-pill-${pillNum}`);
+      if (!pill) return;
+      pill.className = "px-3 py-2 rounded-lg border flex items-center space-x-2 transition";
+      if (state === "done") {
+        pill.classList.add("border-emerald-500/30", "bg-emerald-500/10", "text-emerald-300");
+      } else if (state === "active") {
+        pill.classList.add("border-cyan-500/50", "bg-cyan-500/15", "text-cyan-200", "font-semibold");
+      } else {
+        pill.classList.add("border-slate-800", "bg-surface-950/60", "text-slate-500");
+      }
+    }
+
+    function applySbdContextualVisibility() {
+      const appName = (document.getElementById("sbd-app-select")?.value || "").trim();
+      const showAllSteps = Boolean(document.getElementById("sbd-show-all-steps")?.checked);
+      const data = CURRENT_SBD_READINESS;
+
+      const emptyEl = document.getElementById("sbd-empty-state");
+      const stepperEl = document.getElementById("sbd-stepper");
+      const notDepEl = document.getElementById("sbd-state-not-deployed");
+      const profPendEl = document.getElementById("sbd-state-profiling-pending");
+      const alreadyProdEl = document.getElementById("sbd-state-already-prod");
+      const stepsGrid = document.getElementById("sbd-steps-grid");
+      const s1 = document.getElementById("sbd-step-1");
+      const s2 = document.getElementById("sbd-step-2");
+      const s3 = document.getElementById("sbd-step-3");
+      const s4 = document.getElementById("sbd-step-4");
+      const forceWrap = document.getElementById("promote-force-wrap");
+
+      // Reset all panels hidden
+      [emptyEl, stepperEl, notDepEl, profPendEl, alreadyProdEl, stepsGrid, s1, s2, s3, s4].forEach(el => {
+        if (el) el.classList.add("hidden");
+      });
+
+      if (!appName) {
+        if (emptyEl) emptyEl.classList.remove("hidden");
+        return;
+      }
+
+      if (stepperEl) stepperEl.classList.remove("hidden");
+
+      // Not deployed / API returned 404
+      if (!data || data._not_deployed) {
+        _setSbdPillState(1, "active");
+        _setSbdPillState(2, "pending");
+        _setSbdPillState(3, "pending");
+        _setSbdPillState(4, "pending");
+        if (notDepEl) notDepEl.classList.remove("hidden");
+        if (showAllSteps && stepsGrid) {
+          stepsGrid.classList.remove("hidden");
+          [s1, s2, s3, s4].forEach(el => el && el.classList.remove("hidden"));
+        }
+        return;
+      }
+
+      // Already promoted to Existing app
+      if (!data.is_pre_production) {
+        _setSbdPillState(1, "done");
+        _setSbdPillState(2, "done");
+        _setSbdPillState(3, "done");
+        _setSbdPillState(4, "done");
+        if (alreadyProdEl) alreadyProdEl.classList.remove("hidden");
+        if (showAllSteps && stepsGrid) {
+          stepsGrid.classList.remove("hidden");
+          [s1, s2, s3, s4].forEach(el => el && el.classList.remove("hidden"));
+        }
+        return;
+      }
+
+      const appMeta = (APP_STATE.applications || []).find(a => a.name === appName);
+      const inferredTracks = ((data.carryover || {}).inferred_tracks || []);
+      const totalControls = Number(data.total_controls || 0);
+      const openControls = Number(data.open_count || 0);
+      const declinedControls = Number(data.declined_count || 0);
+      const isReady = Boolean(data.ready);
+      const profilingDone = Boolean(inferredTracks.length > 0 || (appMeta && appMeta.audit_answered));
+
+      // Show/hide Force Override checkbox only when blockers exist
+      if (forceWrap) {
+        forceWrap.classList.toggle("hidden", isReady && !showAllSteps);
+      }
+
+      if (showAllSteps) {
+        _setSbdPillState(1, profilingDone ? "done" : "active");
+        _setSbdPillState(2, totalControls > 0 ? "done" : (profilingDone ? "active" : "pending"));
+        _setSbdPillState(3, isReady && totalControls > 0 ? "done" : (totalControls > 0 ? "active" : "pending"));
+        _setSbdPillState(4, isReady && totalControls > 0 ? "active" : "pending");
+        if (stepsGrid) stepsGrid.classList.remove("hidden");
+        [s1, s2, s3, s4].forEach(el => el && el.classList.remove("hidden"));
+        return;
+      }
+
+      // Stage 1: Profiling not answered yet & no controls provisioned
+      if (!profilingDone && totalControls === 0) {
+        _setSbdPillState(1, "active");
+        _setSbdPillState(2, "pending");
+        _setSbdPillState(3, "pending");
+        _setSbdPillState(4, "pending");
+        if (profPendEl) profPendEl.classList.remove("hidden");
+        return;
+      }
+
+      // Stage 2: Profiling answered, 0 controls provisioned -> ONLY Step 1
+      if (totalControls === 0) {
+        _setSbdPillState(1, "done");
+        _setSbdPillState(2, "active");
+        _setSbdPillState(3, "pending");
+        _setSbdPillState(4, "pending");
+        if (stepsGrid) stepsGrid.classList.remove("hidden");
+        if (s1) s1.classList.remove("hidden");
+        return;
+      }
+
+      // Stage 4: All controls done & Go-Live Gate READY -> ONLY Step 4 (Promote to Production)
+      if (isReady) {
+        _setSbdPillState(1, "done");
+        _setSbdPillState(2, "done");
+        _setSbdPillState(3, "done");
+        _setSbdPillState(4, "active");
+        if (stepsGrid) stepsGrid.classList.remove("hidden");
+        if (s4) s4.classList.remove("hidden");
+        return;
+      }
+
+      // Stage 3: Controls provisioned, work or declined-risk review still in progress
+      _setSbdPillState(1, "done");
+      _setSbdPillState(2, "done");
+      _setSbdPillState(3, "active");
+      _setSbdPillState(4, "pending");
+      if (stepsGrid) stepsGrid.classList.remove("hidden");
+      if (declinedControls > 0 && s2) {
+        s2.classList.remove("hidden");
+      }
+      if (s3) s3.classList.remove("hidden");
+      if (openControls === 0 && declinedControls > 0 && s4) {
+        // Only declined-risk blockers remain; allow Dry-Run / Force Promote visibility
+        s4.classList.remove("hidden");
+      }
+    }
+
+    async function loadSbdReadiness() {
+      const appName = (document.getElementById("sbd-app-select")?.value || "").trim();
+      const panel = document.getElementById("sbd-readiness-panel");
+      if (!panel) return;
+      if (!appName) {
+        CURRENT_SBD_READINESS = null;
+        panel.classList.add("hidden");
+        applySbdContextualVisibility();
+        return;
+      }
+      panel.classList.remove("hidden");
+      const badge = document.getElementById("sbd-gate-badge");
+      if (badge) {
+        badge.className = "px-2.5 py-1 rounded-full text-xs font-bold border bg-slate-800 text-slate-300 border-slate-700";
+        badge.innerText = "Checking Go-Live Gate...";
+      }
+      try {
+        const res = await fetch(`/api/go-live-readiness/${encodeURIComponent(appName)}`);
+        const data = await res.json();
+        if (!res.ok) {
+          CURRENT_SBD_READINESS = { _not_deployed: true, error: data.error };
+          if (badge) {
+            badge.className = "px-2.5 py-1 rounded-full text-xs font-bold border bg-amber-500/15 text-amber-300 border-amber-500/30";
+            badge.innerText = "NOT DEPLOYED";
+          }
+          document.getElementById("sbd-lifecycle-text").innerText = data.error || "Application not found in CISO Assistant.";
+          document.getElementById("sbd-blockers-box").classList.add("hidden");
+          document.getElementById("sbd-warnings-box").classList.add("hidden");
+          applySbdContextualVisibility();
+          lucide.createIcons();
+          return;
+        }
+        CURRENT_SBD_READINESS = data;
+        const totalControls = Number(data.total_controls || 0);
+        if (data.ready) {
+          badge.className = "px-2.5 py-1 rounded-full text-xs font-bold border bg-emerald-500/15 text-emerald-300 border-emerald-500/30";
+          badge.innerText = "READY FOR GO-LIVE";
+        } else if (totalControls === 0 && data.is_pre_production) {
+          badge.className = "px-2.5 py-1 rounded-full text-xs font-bold border bg-amber-500/15 text-amber-300 border-amber-500/30";
+          badge.innerText = "CHECKLIST NOT PROVISIONED";
+        } else {
+          badge.className = "px-2.5 py-1 rounded-full text-xs font-bold border bg-rose-500/15 text-rose-300 border-rose-500/30";
+          badge.innerText = `BLOCKED (${(data.blockers || []).length})`;
+        }
+        document.getElementById("sbd-lifecycle-text").innerText = data.lifecycle_stage || "";
+        const assetLcBadge = document.getElementById("sbd-asset-lifecycle-badge");
+        if (assetLcBadge) {
+          const assetLc = (data.asset_lifecycle_stage || "").trim();
+          if (assetLc) {
+            assetLcBadge.classList.remove("hidden");
+            const lcColor = assetLc === "active"
+              ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+              : (assetLc === "implementing"
+                ? "bg-cyan-500/15 text-cyan-300 border-cyan-500/30"
+                : "bg-amber-500/15 text-amber-300 border-amber-500/30");
+            assetLcBadge.className = `px-2 py-0.5 rounded text-[10px] font-mono border ${lcColor}`;
+            assetLcBadge.innerText = `Asset: ${assetLc}`;
+          } else {
+            assetLcBadge.classList.add("hidden");
+          }
+        }
+        const pct = Number(data.completion_pct || 0);
+        document.getElementById("sbd-completion-pct").innerText = `${pct}%`;
+        const bar = document.getElementById("sbd-completion-bar");
+        if (bar) {
+          bar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+          bar.className = `h-full transition-all duration-300 ${data.ready ? 'bg-emerald-500' : 'bg-cyan-500'}`;
+        }
+        document.getElementById("sbd-stat-active").innerText = data.active_count ?? 0;
+        document.getElementById("sbd-stat-open").innerText = data.open_count ?? 0;
+        document.getElementById("sbd-stat-overdue").innerText = data.overdue_count ?? 0;
+        document.getElementById("sbd-stat-declined").innerText = data.declined_count ?? 0;
+
+        const bBox = document.getElementById("sbd-blockers-box");
+        const bList = document.getElementById("sbd-blockers-list");
+        if ((data.blockers || []).length > 0) {
+          bBox.classList.remove("hidden");
+          bList.innerHTML = data.blockers.map(b => `<li>${escapeHtml(b)}</li>`).join("");
+        } else {
+          bBox.classList.add("hidden");
+        }
+
+        const wBox = document.getElementById("sbd-warnings-box");
+        const wList = document.getElementById("sbd-warnings-list");
+        if ((data.warnings || []).length > 0) {
+          wBox.classList.remove("hidden");
+          wList.innerHTML = data.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join("");
+        } else {
+          wBox.classList.add("hidden");
+        }
+
+        const tracks = (data.carryover || {}).inferred_tracks || [];
+        const tRow = document.getElementById("sbd-tracks-row");
+        const tBadges = document.getElementById("sbd-tracks-badges");
+        if (tracks.length > 0) {
+          tRow.classList.remove("hidden");
+          tBadges.innerHTML = tracks.map(t => `<span class="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-mono text-[10px]">${escapeHtml(t)}</span>`).join("");
+        } else {
+          tRow.classList.add("hidden");
+        }
+        applySbdContextualVisibility();
+        lucide.createIcons();
+      } catch (err) {
+        if (badge) {
+          badge.className = "px-2.5 py-1 rounded-full text-xs font-bold border bg-rose-500/15 text-rose-300 border-rose-500/30";
+          badge.innerText = "ERROR";
+        }
+      }
+    }
+
+    function _getSbdAppName() {
+      return (document.getElementById("sbd-app-select")?.value || document.getElementById("gen-app-select")?.value || "").trim();
+    }
+
+    function triggerDesignControls() {
+      const appName = _getSbdAppName();
+      if (!appName) {
+        alert("Please select a Target New Application above first.");
         return;
       }
       const groups = (document.getElementById("design-groups-input")?.value || "").trim();
@@ -2686,12 +3413,44 @@
     }
 
     function triggerEvaluateDesign() {
-      const appName = (document.getElementById("gen-app-select")?.value || "").trim();
+      const appName = _getSbdAppName();
       if (!appName) {
-        alert("Please select a Target Application above first.");
+        alert("Please select a Target New Application above first.");
         return;
       }
       startTaskPost("/api/evaluate-design", { app_name: appName });
+    }
+
+    function triggerGoLiveReadiness() {
+      const appName = _getSbdAppName();
+      if (!appName) {
+        alert("Please select a Target New Application above first.");
+        return;
+      }
+      startTaskPost("/api/go-live-readiness", { app_name: appName });
+    }
+
+    function triggerPromoteToProduction() {
+      const appName = _getSbdAppName();
+      if (!appName) {
+        alert("Please select a Target New Application above first.");
+        return;
+      }
+      const dryRun = Boolean(document.getElementById("promote-dry-run")?.checked);
+      const activateTracks = Boolean(document.getElementById("promote-activate-tracks")?.checked);
+      const force = Boolean(document.getElementById("promote-force")?.checked);
+      if (!dryRun) {
+        const msg = force
+          ? `FORCE promote '${appName}' to Production ('Existing app') despite open Go-Live blockers?`
+          : `Run Go-Live gate and promote '${appName}' from 'To be built' to 'Existing app'?`;
+        if (!confirm(msg)) return;
+      }
+      startTaskPost("/api/promote-to-production", {
+        app_name: appName,
+        dry_run: dryRun,
+        activate_tracks: activateTracks,
+        force: force,
+      });
     }
 
     function confirmRemoveAll() {
@@ -2736,7 +3495,8 @@
     // -----------------------------------------------------------------------
     // Background Task Stream & Terminal Controller
     // -----------------------------------------------------------------------
-    async function startTaskPost(url, payload, onSuccess) {
+    async function startTaskPost(url, payload, onSuccess, onFinally) {
+      let subscribed = false;
       try {
         const res = await fetch(url, {
           method: "POST",
@@ -2747,18 +3507,21 @@
         if (!res.ok) throw new Error(data.error || "Request failed");
 
         if (data.task_id) {
+          subscribed = true;
           openTerminal();
-          subscribeToTask(data.task_id, onSuccess);
+          subscribeToTask(data.task_id, onSuccess, onFinally);
         } else {
           showToast(data.message || "Action completed", "success");
           refreshAll();
+          if (onFinally) onFinally();
         }
       } catch (err) {
         showToast(err.message, "error");
+        if (!subscribed && onFinally) onFinally();
       }
     }
 
-    function subscribeToTask(taskId, onCompleteCallback) {
+    function subscribeToTask(taskId, onCompleteCallback, onFinallyCallback) {
       APP_STATE.activeTaskId = taskId;
       document.getElementById("active-task-badge").classList.remove("hidden");
       document.getElementById("active-task-badge").innerText = "Queued";
@@ -2812,6 +3575,7 @@
             } else {
               showToast(`Operation failed: ${data.error}`, "error");
             }
+            if (onFinallyCallback) onFinallyCallback();
           }
         } catch (e) {
           console.error("SSE parse error:", e);
@@ -2820,6 +3584,7 @@
 
       evtSource.onerror = () => {
         evtSource.close();
+        if (onFinallyCallback) onFinallyCallback();
       };
     }
 

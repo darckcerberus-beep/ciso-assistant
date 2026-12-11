@@ -121,7 +121,7 @@ answers:
   result: compliant
   observation: Hosting operations lead assigned to infrastructure, OS patching, and backup questions.
 - requirement: hosting
-  question: Can you answer the Internet-Facing Application Track (edge Web Application Firewall [WAF], anti-DDoS, API rate limiting, and external penetration testing), or does somebody else have to?
+  question: Can you answer the Internet-Facing Application Track (Cloudflare WAF, anti-DDoS, API rate limiting, and external penetration testing), or does somebody else have to?
   answer: Somebody else has to answer this track
   result: compliant
   observation: Cloud security engineer (cloudsec@example.com) will answer edge WAF and penetration testing controls.

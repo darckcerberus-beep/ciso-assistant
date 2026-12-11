@@ -781,13 +781,19 @@ class ComplianceAssessmentDict:
         perimeter_dict,
         requirement_assessment_dict=None,
         examples_manager=None,
+        evaluate_decisions: bool = True,
+        asset_dict=None,
     ) -> list[dict]:
-        """Auto-provision 'to_do' design-phase controls for any pre-production compliance assessment.
+        """Auto-provision 'to_do' design-phase controls and evaluate 'deprecated' decisions
+        for any pre-production compliance assessment, and materialize Asset lifecycle_stage.
 
         Detects compliance assessments whose lifecycle stage (`application_description:q3`)
-        indicates a new application in Design / Pre-Go-Live, and provisions all applicable
+        indicates a new application in Design / Pre-Go-Live, provisions all applicable
         framework controls in ``to_do`` status (preserving any existing statuses such as
-        ``in_progress``, ``active``, or ``deprecated``).
+        ``in_progress``, ``active``, or ``deprecated``), and automatically evaluates
+        declined controls into Risk Scenarios when ``evaluate_decisions=True``.
+        When ``asset_dict`` is supplied, also ensures production (``Existing app``)
+        applications have their Asset ``lifecycle_stage`` materialized as ``active``.
         """
         req_dict = requirement_assessment_dict or self.requirement_assessments
         all_ras = (
@@ -813,9 +819,16 @@ class ComplianceAssessmentDict:
         for ca in ca_items:
             ca_id = ca.get_id()
             app_ras = ras_by_ca.get(ca_id, [])
-            if not self._is_pre_production_lifecycle(app_ras):
-                continue
             perim_id = ca.get_perimeter_id()
+            if not self._is_pre_production_lifecycle(app_ras):
+                if asset_dict and perim_id and hasattr(asset_dict, "set_asset_lifecycle_stage"):
+                    try:
+                        asset_id = asset_dict.get_asset_id_from_perimeter_id(perim_id, perimeter_dict)
+                        if asset_id:
+                            asset_dict.set_asset_lifecycle_stage(asset_id, "active")
+                    except Exception as exc:
+                        utils.log(f"Failed to materialize 'active' lifecycle_stage for perimeter {perim_id}: {exc}", level=logging.WARNING)
+                continue
             if not perim_id:
                 continue
             app_name = perimeter_dict.get_name_from_id(perim_id) if hasattr(perimeter_dict, "get_name_from_id") else None
@@ -826,6 +839,21 @@ class ComplianceAssessmentDict:
                 mgr = ExamplesManager()
             try:
                 res = mgr.provision_design_phase_controls(app_name=app_name)
+                if evaluate_decisions and hasattr(mgr, "evaluate_design_phase_controls"):
+                    try:
+                        eval_res = mgr.evaluate_design_phase_controls(app_name=app_name)
+                        if isinstance(res, dict):
+                            res["evaluation"] = eval_res
+                        utils.log(
+                            f"Design-phase decisions evaluated for '{app_name}': "
+                            f"declined={eval_res.get('declined_count', 0)}, "
+                            f"scenarios_raised={len(eval_res.get('risk_scenarios_created', []))}"
+                        )
+                    except Exception as eval_exc:
+                        utils.log(
+                            f"Failed to evaluate design-phase decisions for '{app_name}': {eval_exc}",
+                            level=logging.WARNING,
+                        )
                 results.append(res)
                 utils.log(
                     f"Design-phase controls synced for '{app_name}': "
@@ -894,6 +922,8 @@ class ComplianceAssessmentDict:
             "planned for go-live",
             "scheduled for go-live",
             "planned prior to go-live",
+            "remediation planned",
+            "remediation in progress",
             "in negotiation",
         )
 

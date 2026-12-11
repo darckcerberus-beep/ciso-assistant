@@ -30,6 +30,40 @@ class Asset:
     def get_asset_type(self):
         return self.json_object.get('type', '')
 
+    def get_lifecycle_stage(self):
+        """Return normalized asset lifecycle stage name (e.g. 'planned', 'implementing', 'active') or None."""
+        raw = self.json_object.get('lifecycle_stage')
+        if isinstance(raw, dict):
+            return raw.get('name') or raw.get('str') or raw.get('id')
+        return str(raw) if raw else None
+
+    def get_lifecycle_stage_id(self):
+        """Return the Terminology UUID of the asset lifecycle stage, if set."""
+        raw = self.json_object.get('lifecycle_stage')
+        if isinstance(raw, dict):
+            return raw.get('id')
+        return str(raw) if raw else None
+
+    def set_lifecycle_stage(self, stage_id):
+        """Update the asset's lifecycle_stage Terminology UUID via PATCH."""
+        if not stage_id:
+            return self.json_object
+
+        response = utils.get_return(
+            f"/api/assets/{self.get_id()}/",
+            method="PATCH",
+            payload={"lifecycle_stage": stage_id},
+            log_errors=False,
+        )
+        if isinstance(response, dict) and not response.get("error"):
+            self.json_object = response
+        else:
+            utils.log(
+                f"Failed to update lifecycle_stage for asset '{self.get_name()}': {response}",
+                level=logging.WARNING,
+            )
+        return response
+
     def get_owner(self):
         return self.json_object.get('owner', '')
 
@@ -130,6 +164,7 @@ class AssetDict:
     """Handles collections of assets and synchronization with perimeters."""
 
     def __init__(self):
+        self._lifecycle_stage_map = None
         self.reload()
 
     def reload(self):
@@ -140,11 +175,92 @@ class AssetDict:
                 continue
             self.assets.append(Asset(a))
 
-    def create_asset(self, name, asset_type, folder, owner_id=None):
+    def get_lifecycle_stage_map(self, force_reload=False):
+        """Return mapping of assetLifecycleStage terminology names to UUIDs.
+
+        CISO Assistant stores Asset lifecycle stages as built-in Terminology records
+        under ``field_path='assetLifecycleStage'`` (e.g. ``planned``, ``implementing``,
+        ``active``, ``phasing_out``, ``retired``, ``archived``).
+        """
+        if self._lifecycle_stage_map is not None and not force_reload:
+            return self._lifecycle_stage_map
+
+        stage_map = {}
+        try:
+            terminologies = utils.get_all_results("/api/terminologies/", force_reload=force_reload) or []
+            for item in terminologies:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("field_path") in ("assetLifecycleStage", "asset_lifecycle_stage"):
+                    name = str(item.get("name") or "").strip().lower()
+                    tid = item.get("id")
+                    if name and tid:
+                        stage_map[name] = tid
+        except Exception as exc:
+            utils.log(f"Unable to fetch assetLifecycleStage terminologies: {exc}", level=logging.WARNING)
+
+        self._lifecycle_stage_map = stage_map
+        return stage_map
+
+    def resolve_lifecycle_stage_id(self, stage_name_or_id):
+        """Resolve a lifecycle stage name (e.g. 'active') or UUID to its Terminology UUID."""
+        if not stage_name_or_id:
+            return None
+        val = str(stage_name_or_id).strip()
+        if not val:
+            return None
+        stage_map = self.get_lifecycle_stage_map()
+        lower = val.lower()
+        if lower in stage_map:
+            return stage_map[lower]
+        if val in stage_map.values():
+            return val
+        return None
+
+    def get_asset_by_id(self, asset_id):
+        """Return the Asset object matching ``asset_id``, or None."""
+        for a in self.assets:
+            if a.get_id() == asset_id:
+                return a
+        return None
+
+    def set_asset_lifecycle_stage(self, asset_id, stage_name_or_id):
+        """Set the lifecycle_stage on an asset by ID using a stage name or Terminology UUID.
+
+        Returns True when updated (or already matching), False otherwise.
+        """
+        if not asset_id or not stage_name_or_id:
+            return False
+        stage_id = self.resolve_lifecycle_stage_id(stage_name_or_id)
+        if not stage_id:
+            utils.log(
+                f"Asset lifecycle stage '{stage_name_or_id}' not found in CISO Assistant terminologies; skipping.",
+                level=logging.WARNING,
+            )
+            return False
+
+        asset = self.get_asset_by_id(asset_id)
+        if asset:
+            if asset.get_lifecycle_stage_id() == stage_id:
+                return True
+            res = asset.set_lifecycle_stage(stage_id)
+            return isinstance(res, dict) and not res.get("error")
+
+        res = utils.get_return(
+            f"/api/assets/{asset_id}/",
+            method="PATCH",
+            payload={"lifecycle_stage": stage_id},
+            log_errors=False,
+        )
+        return isinstance(res, dict) and not res.get("error")
+
+    def create_asset(self, name, asset_type, folder, owner_id=None, lifecycle_stage=None):
         """Create a new asset if it does not already exist."""
         for a in self.assets:
             if a.get_name() == name:
                 utils.log("Asset already exists")
+                if lifecycle_stage:
+                    self.set_asset_lifecycle_stage(a.get_id(), lifecycle_stage)
                 return a
 
         if not utils.get_return(f"/api/folders/{folder}/"):
@@ -153,9 +269,16 @@ class AssetDict:
         payload = {'name': name, 'type': asset_type, 'folder': folder}
         if owner_id:
             payload['owner'] = [owner_id]
+        if lifecycle_stage:
+            stage_id = self.resolve_lifecycle_stage_id(lifecycle_stage)
+            if stage_id:
+                payload['lifecycle_stage'] = stage_id
         res = utils.get_return("/api/assets/", method="POST", payload=payload)
         if isinstance(res, dict) and res.get("error") and "owner" in str(res.get("details", "")):
             payload.pop('owner', None)
+            res = utils.get_return("/api/assets/", method="POST", payload=payload)
+        if isinstance(res, dict) and res.get("error") and "lifecycle_stage" in str(res.get("details", "")):
+            payload.pop('lifecycle_stage', None)
             res = utils.get_return("/api/assets/", method="POST", payload=payload)
         self.reload()
         return Asset(res)

@@ -402,26 +402,14 @@ def create_audit_demo_ui(
     user_id = user_dict.get_id_from_email(user_email) if user_dict else None
     first_name = ""
     last_name = ""
-    is_third_party = True
+    is_third_party = False
 
     if user_id:
         user_obj = next((u for u in user_dict.get_users() if u.get_id() == user_id), None)
         full_name = user_obj.get_full_name() if user_obj else ""
         print(f"\n[INFO] Found existing user in CISO Assistant: {full_name} ({user_email}) [ID: {user_id}]")
     else:
-        print(f"\n[INFO] User '{user_email}' does not exist in CISO Assistant. Let's create this user:")
-        parts = user_email.split("@")[0].replace(".", " ").replace("-", " ").replace("_", " ").split()
-        default_first = parts[0].capitalize() if parts else "Audit"
-        default_last = parts[1].capitalize() if len(parts) > 1 else "Respondent"
-
-        first_input = input(f"  First Name [default: {default_first}]: ").strip()
-        first_name = first_input or default_first
-
-        last_input = input(f"  Last Name [default: {default_last}]: ").strip()
-        last_name = last_input or default_last
-
-        tp_input = input("  Create as Third-Party Respondent? [Y/n]: ").strip().lower()
-        is_third_party = tp_input not in ("n", "no")
+        print(f"\n[INFO] User '{user_email}' does not exist in CISO Assistant; will be created (first/last name populated by SSO on login).")
 
     # 4. Prompt for Framework Selection if not provided
     if not framework_ref_or_name:
@@ -1658,6 +1646,7 @@ def run_pipeline():
     data["compliance_assessment_dict"].provision_design_phase_controls_for_pre_production(
         data["perimeter_dict"],
         data["requirement_assessment_dict"],
+        asset_dict=data["asset_dict"],
     )
     data["applied_control_dict"].reload()
 
@@ -1723,6 +1712,8 @@ def design_phase_controls_ui(
         )
         print(f"     [OK] Framework:              {res['framework']}")
         print(f"     [OK] Implementation Groups:  {', '.join(res['implementation_groups']) or 'None'}")
+        if res.get("initial_priority") is not None:
+            print(f"     [OK] Initial Priority:       P{res['initial_priority']} (from Data Classification Impact {res.get('impact_level', 2)}/4)")
         print(f"     [OK] Applicable Controls:    {res['total_applicable']}")
         print(f"     [OK] Newly Created (to_do):  {res['created_count']}")
         print(f"     [OK] Already Existing:       {res['existing_count']}")
@@ -1762,12 +1753,100 @@ def evaluate_design_phase_controls_ui(
         print(f"     [OK] Accepted / Planned Controls: {res['accepted_count']}")
         print(f"     [OK] Declined ('deprecated'):     {res['declined_count']}")
         print(f"     [OK] Risk Scenarios Raised:       {len(res['risk_scenarios_created'])}")
+        if res.get("partial_decline_scenarios"):
+            print(f"     [OK]   (Partial Declines):        {len(res['partial_decline_scenarios'])}")
         for sc in res["risk_scenarios_created"]:
             print(f"          - {sc}")
         if res["risk_scenarios_removed"]:
             print(f"     [OK] Stale Scenarios Pruned:      {len(res['risk_scenarios_removed'])}")
     except Exception as e:
         print(f"[ERROR] Failed to evaluate design-phase decisions for {app_name}: {e}")
+
+
+def check_go_live_readiness_ui(
+    manager: ExamplesManager,
+    app_name: str,
+    framework_ref_or_name: str | None = None,
+):
+    """Run Go-Live readiness gate check for a design-phase application without mutating state."""
+    ok, msg = manager.test_connection()
+    if not ok:
+        print(f"\n[ERROR] API Connection Failed: {msg}")
+        return
+
+    print(f"\n---> Checking Go-Live readiness for {app_name}...")
+    try:
+        res = manager.check_go_live_readiness(
+            app_name=app_name,
+            framework_ref_or_name=framework_ref_or_name,
+        )
+        gate_label = "READY FOR GO-LIVE" if res["ready"] else "BLOCKED"
+        print(f"     Gate Status:          {gate_label}")
+        print(f"     Lifecycle Stage:      {res['lifecycle_stage']}")
+        if res.get("asset_lifecycle_stage"):
+            print(f"     Asset Lifecycle:      {res['asset_lifecycle_stage']}")
+        print(f"     Control Completion:   {res['completion_pct']}% ({res['active_count']} active / {res['open_count']} open / {res['declined_count']} deprecated)")
+        if res["overdue_count"]:
+            print(f"     Overdue Controls:     {res['overdue_count']} (as of {res['as_of_date']})")
+        print(f"     Risk Scenarios:       {len(res['accepted_risk_scenarios'])} treated/accepted, {len(res['unaccepted_risk_scenarios'])} open")
+
+        if res["blockers"]:
+            print("\n     [BLOCKERS]")
+            for b in res["blockers"]:
+                print(f"       - {b}")
+        if res["warnings"]:
+            print("\n     [WARNINGS]")
+            for w in res["warnings"]:
+                print(f"       - {w}")
+
+        carryover = res.get("carryover") or {}
+        if carryover.get("inferred_tracks"):
+            print(f"\n     Inferred Operational Tracks: {', '.join(carryover['inferred_tracks'])}")
+    except Exception as e:
+        print(f"[ERROR] Failed to check Go-Live readiness for {app_name}: {e}")
+
+
+def promote_to_production_ui(
+    manager: ExamplesManager,
+    app_name: str,
+    framework_ref_or_name: str | None = None,
+    force: bool = False,
+    dry_run: bool = False,
+    activate_tracks: bool = False,
+):
+    """Run Go-Live gate and promote a 'To be built' application to 'Existing app'."""
+    ok, msg = manager.test_connection()
+    if not ok:
+        print(f"\n[ERROR] API Connection Failed: {msg}")
+        return
+
+    mode_str = " [DRY RUN]" if dry_run else (" [FORCE]" if force else "")
+    print(f"\n---> Promoting {app_name} to Production ('Existing app'){mode_str}...")
+    try:
+        res = manager.promote_to_production(
+            app_name=app_name,
+            framework_ref_or_name=framework_ref_or_name,
+            force=force,
+            dry_run=dry_run,
+            activate_tracks=activate_tracks,
+        )
+        if res.get("blocked"):
+            print(f"     [BLOCKED] {res['message']}")
+            for b in res["readiness"]["blockers"]:
+                print(f"       - {b}")
+            print("\n     Resolve these blockers or re-run with '--force' to override the Go-Live gate.")
+            return
+
+        status_tag = "[DRY RUN]" if dry_run else "[OK]"
+        print(f"     {status_tag} {res['message']}")
+        if res.get("forced"):
+            print("     [WARN] Promotion was forced despite open Go-Live blockers.")
+        print(f"     {status_tag} Selected IGs:        {', '.join(res.get('selected_implementation_groups') or [])}")
+        print(f"     {status_tag} Controls Preserved:  {res.get('preserved_controls_count', 0)}")
+        for act in res.get("actions") or []:
+            print(f"          - {act}")
+    except Exception as e:
+        print(f"[ERROR] Failed to promote {app_name} to production: {e}")
 
 
 def interactive_menu(manager: ExamplesManager):
@@ -2023,10 +2102,12 @@ def interactive_menu(manager: ExamplesManager):
                 force = input("Force reload if already loaded? [y/N]: ").strip().lower() == "y"
                 load_framework_ui(manager, target=f_path, backup_type=b_type, force_reload=force)
         elif choice == "16":
-            print("\nSelect Design-Phase Controls action:")
+            print("\nSelect Design-Phase Controls & Go-Live Gate action:")
             print(" 1) Provision applicable controls in 'to_do' status from profiling/tracks")
             print(" 2) Evaluate design decisions ('deprecated' controls -> Risk Scenarios)")
-            d_choice = input("Enter choice [1-2, default: 1] (or 'c' to cancel): ").strip()
+            print(" 3) Check Go-Live readiness gate (read-only)")
+            print(" 4) Promote to Production ('To be built' -> 'Existing app')")
+            d_choice = input("Enter choice [1-4, default: 1] (or 'c' to cancel): ").strip()
             if d_choice.lower() in ("c", "cancel"):
                 pass
             elif d_choice == "2":
@@ -2034,6 +2115,26 @@ def interactive_menu(manager: ExamplesManager):
                 if app_n:
                     fw_n = input("Framework ref_id/name [default: auto / appsec]: ").strip() or None
                     evaluate_design_phase_controls_ui(manager, app_name=app_n, framework_ref_or_name=fw_n)
+            elif d_choice == "3":
+                app_n = input("Enter application name: ").strip()
+                if app_n:
+                    fw_n = input("Framework ref_id/name [default: auto / appsec]: ").strip() or None
+                    check_go_live_readiness_ui(manager, app_name=app_n, framework_ref_or_name=fw_n)
+            elif d_choice == "4":
+                app_n = input("Enter application name: ").strip()
+                if app_n:
+                    fw_n = input("Framework ref_id/name [default: auto / appsec]: ").strip() or None
+                    act_t = input("Activate inferred operational tracks immediately? [y/N]: ").strip().lower() == "y"
+                    dry_r = input("Dry-run preview only? [y/N]: ").strip().lower() == "y"
+                    frc = input("Force promote even if Go-Live blockers exist? [y/N]: ").strip().lower() == "y"
+                    promote_to_production_ui(
+                        manager,
+                        app_name=app_n,
+                        framework_ref_or_name=fw_n,
+                        force=frc,
+                        dry_run=dry_r,
+                        activate_tracks=act_t,
+                    )
             else:
                 app_n = input("Enter application name: ").strip()
                 if app_n:
@@ -2300,6 +2401,26 @@ def main():
         metavar="YYYY-MM-DD",
         help="Optional target Go-Live ETA date applied to newly provisioned design-phase controls (--design-controls).",
     )
+    parser.add_argument(
+        "--check-go-live",
+        metavar="APP_NAME",
+        help="Run Go-Live readiness gate check for a design-phase ('To be built') application without modifying state.",
+    )
+    parser.add_argument(
+        "--promote-to-production",
+        metavar="APP_NAME",
+        help="Promote a design-phase ('To be built') application to production ('Existing app') after verifying the Go-Live readiness gate.",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Force promotion to production even when Go-Live readiness blockers exist (used with --promote-to-production).",
+    )
+    parser.add_argument(
+        "--activate-tracks",
+        action="store_true",
+        help="Also activate inferred operational tracks (e.g. baseline, custom_app, infra) immediately upon --promote-to-production.",
+    )
     args = parser.parse_args()
 
     if args.log_level:
@@ -2452,6 +2573,25 @@ def main():
             manager,
             app_name=args.evaluate_design,
             framework_ref_or_name=args.framework,
+        )
+        return
+
+    if args.check_go_live:
+        check_go_live_readiness_ui(
+            manager,
+            app_name=args.check_go_live,
+            framework_ref_or_name=args.framework,
+        )
+        return
+
+    if args.promote_to_production:
+        promote_to_production_ui(
+            manager,
+            app_name=args.promote_to_production,
+            framework_ref_or_name=args.framework,
+            force=args.force,
+            dry_run=args.dry_run,
+            activate_tracks=args.activate_tracks,
         )
         return
 

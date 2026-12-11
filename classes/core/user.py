@@ -171,7 +171,7 @@ class UserDict:
         group = user_dict.get('group', '')
         return self.upsert_user(first_name, last_name, email, group)
 
-    def create_user_if_missing(self, email, first_name="", last_name="", is_third_party=True):
+    def create_user_if_missing(self, email, first_name="", last_name="", is_third_party=False):
         """Create a user account if one with the specified email does not exist."""
         norm_email = (email or "").strip().lower()
         for u in self.users:
@@ -195,15 +195,19 @@ class UserDict:
         self,
         user_id: str,
         folder_id: str | None = None,
-        prefer_third_party_group: bool = True,
+        prefer_third_party_group: bool = False,
+        include_reader_group: bool = True,
     ) -> bool:
-        """Ensure a user has an Actor record in CISO Assistant and respondent group access.
+        """Ensure a user has an Actor record in CISO Assistant and respondent + reader group access.
 
         In CISO Assistant, users with ``is_third_party=True`` are not exposed in ``/api/actors/``
-        and therefore cannot be assigned to requirement assignments or perimeters. This helper
-        ensures the user belongs to the target domain's respondent group (preferring
+        and therefore cannot be assigned to requirement assignments or perimeters. Furthermore,
+        the built-in ``Respondent`` role lacks ``view_asset``, so respondents cannot see the asset
+        linked to their applied controls unless they also belong to ``<Domain> - Reader``.
+        This helper ensures the user belongs to the target domain's respondent group (preferring
         ``<Domain> - Third-party respondent`` when ``prefer_third_party_group=True``) and
-        clears ``is_third_party`` when needed so an Actor record is created.
+        ``<Domain> - Reader`` (when ``include_reader_group=True``), and clears ``is_third_party``
+        when needed so an Actor record is created.
         """
         if not user_id:
             return False
@@ -221,14 +225,29 @@ class UserDict:
             if gid and gid not in existing_group_ids:
                 existing_group_ids.append(str(gid))
 
+        user_groups = utils.get_all_results("/api/user-groups/", force_reload=False)
         target_group_id = self._find_respondent_group_id(
             folder_id=folder_id,
             prefer_third_party=prefer_third_party_group,
+            user_groups=user_groups,
+        )
+        reader_group_id = (
+            self._find_reader_group_id(
+                folder_id=folder_id,
+                user_groups=user_groups,
+            )
+            if include_reader_group
+            else None
         )
 
+        new_group_ids = list(existing_group_ids)
+        for gid in (target_group_id, reader_group_id):
+            if gid and gid not in new_group_ids:
+                new_group_ids.append(gid)
+
         patch_payload: dict[str, object] = {}
-        if target_group_id and target_group_id not in existing_group_ids:
-            patch_payload["user_groups"] = existing_group_ids + [target_group_id]
+        if new_group_ids != existing_group_ids:
+            patch_payload["user_groups"] = new_group_ids
         if user_data.get("is_third_party") is True:
             patch_payload["is_third_party"] = False
 
@@ -255,10 +274,12 @@ class UserDict:
     @staticmethod
     def _find_respondent_group_id(
         folder_id: str | None = None,
-        prefer_third_party: bool = True,
+        prefer_third_party: bool = False,
+        user_groups: list | None = None,
     ) -> str | None:
         """Find the best matching respondent UserGroup UUID for a folder (or Global fallback)."""
-        user_groups = utils.get_all_results("/api/user-groups/", force_reload=False)
+        if user_groups is None:
+            user_groups = utils.get_all_results("/api/user-groups/", force_reload=False)
         if not user_groups:
             return None
 
@@ -303,6 +324,32 @@ class UserDict:
             or str(g.get("name") or "").strip().lower().startswith("global -")
         ]
         return _pick_from(global_groups)
+
+    @staticmethod
+    def _find_reader_group_id(
+        folder_id: str | None = None,
+        user_groups: list | None = None,
+    ) -> str | None:
+        """Find the matching `<Domain> - Reader` UserGroup UUID for a folder (never falls back to Global)."""
+        if not folder_id:
+            return None
+        if user_groups is None:
+            user_groups = utils.get_all_results("/api/user-groups/", force_reload=False)
+        if not user_groups:
+            return None
+
+        for g in user_groups:
+            if not isinstance(g, dict):
+                continue
+            f = g.get("folder")
+            fid = str(f.get("id") or "") if isinstance(f, dict) else str(f or "")
+            if fid != str(folder_id):
+                continue
+            name = str(g.get("name") or g.get("str") or "").strip().lower()
+            gid = g.get("id")
+            if gid and (name.endswith("- reader") or name == "reader"):
+                return str(gid)
+        return None
 
     def delete_user_by_id(self, user_id, allow_admin=False):
         """Delete user account by ID.

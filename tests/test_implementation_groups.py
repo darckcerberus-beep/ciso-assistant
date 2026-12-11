@@ -891,16 +891,17 @@ class TestImplementationGroupsTriggeredByOthers(unittest.TestCase):
         hosting_node = next(n for n in fw["requirement_nodes"] if n.get("ref_id") == "hosting")
         questions = hosting_node["questions"]
 
-        # 1. Verify hosting has 14 questions (q1-q2 profiling + q4-q9 choice questions + q4_delegate-q9_delegate text fields)
-        self.assertEqual(len(questions), 14)
+        # 1. Verify hosting has 16 questions (q1-q2 profiling + q4-q9/q8b choice questions + delegate text fields)
+        self.assertEqual(len(questions), 16)
 
-        # 2. Verify each of the 6 triggered IGs in hosting has a corresponding choice question and free text delegate field
+        # 2. Verify each of the 7 triggered IGs in hosting has a corresponding choice question and free text delegate field
         expected_tracks = {
             "q4": ("baseline", ["c1", "c2", "c3"]),
             "q5": ("custom_app", ["c1"]),
             "q6": ("cots_app", ["c2"]),
             "q7": ("infra", ["c1", "c2"]),
             "q8": ("internet_facing", ["c2"]),
+            "q8b": ("internal_internet_exposed", ["c3"]),
             "q9": ("saas_app", ["c3"]),
         }
 

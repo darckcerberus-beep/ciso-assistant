@@ -684,10 +684,10 @@ class TestYamlIntegrity(unittest.TestCase):
         if not appsec_fw:
             return
 
-        # 1. In merged model, hosting questions q4-q9 dynamically trigger IGs when respondent can self-answer (c1)
+        # 1. In merged model, hosting questions q4-q9 (including q8b) dynamically trigger IGs when respondent can self-answer (c1)
         hosting_node = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:hosting")
         self.assertIsNotNone(hosting_node, "hosting node missing in AppSec")
-        self.assertEqual(len(hosting_node.get("questions", {})), 14)
+        self.assertEqual(len(hosting_node.get("questions", {})), 16)
         q1_hosting = hosting_node.get("questions", {}).get("urn:intuitem:risk:req_node:appsec:hosting:q1")
         self.assertIsNotNone(q1_hosting)
         saas_choice = next(c for c in q1_hosting["choices"] if c["urn"] == "urn:intuitem:risk:req_node:appsec:hosting:q1:c3")
@@ -756,25 +756,45 @@ class TestYamlIntegrity(unittest.TestCase):
         self.assertNotIn("urn:intuitem:risk:req_node:appsec:network_exposure", appsec_fw["req_nodes"])
 
         q2_choices = {c["urn"]: c for c in q2_hosting.get("choices", [])}
-        self.assertEqual(len(q2_choices), 2, "hosting:q2 should only have Internal and Internet-facing choices for self-hosted apps")
+        self.assertEqual(len(q2_choices), 3, "hosting:q2 should have Internal, Public Internet-facing, and Internal Internet-exposed choices for self-hosted apps")
         internal_choice_urn = "urn:intuitem:risk:req_node:appsec:hosting:q2:c1"
         external_choice_urn = "urn:intuitem:risk:req_node:appsec:hosting:q2:c2"
+        internal_exposed_choice_urn = "urn:intuitem:risk:req_node:appsec:hosting:q2:c3"
         self.assertIn(internal_choice_urn, q2_choices)
         self.assertIn(external_choice_urn, q2_choices)
+        self.assertIn(internal_exposed_choice_urn, q2_choices)
 
-        # Both Internal and Internet-facing choices receive full 100 points
+        # All 3 network exposure choices receive full 100 points
         self.assertEqual(q2_choices[internal_choice_urn]["add_score"], 100)
         self.assertTrue(q2_choices[internal_choice_urn]["compute_result"])
         self.assertEqual(q2_choices[external_choice_urn]["add_score"], 100)
         self.assertTrue(q2_choices[external_choice_urn]["compute_result"])
-        # q2 choices don't directly select implementation groups; q8:c1 does
+        self.assertEqual(q2_choices[internal_exposed_choice_urn]["add_score"], 100)
+        self.assertTrue(q2_choices[internal_exposed_choice_urn]["compute_result"])
+        # q2 choices don't directly select implementation groups; q8:c1 and q8b:c1 do
         self.assertNotIn("select_implementation_groups", q2_choices[external_choice_urn])
+        self.assertNotIn("select_implementation_groups", q2_choices[internal_exposed_choice_urn])
         q8_hosting = hosting_node.get("questions", {}).get("urn:intuitem:risk:req_node:appsec:hosting:q8")
         self.assertIsNotNone(q8_hosting)
         q8_c1 = next(c for c in q8_hosting["choices"] if c["urn"] == "urn:intuitem:risk:req_node:appsec:hosting:q8:c1")
         q8_c2 = next(c for c in q8_hosting["choices"] if c["urn"] == "urn:intuitem:risk:req_node:appsec:hosting:q8:c2")
         self.assertEqual(q8_c1.get("select_implementation_groups"), ["internet_facing"])
         self.assertNotIn("select_implementation_groups", q8_c2)
+        q8b_hosting = hosting_node.get("questions", {}).get("urn:intuitem:risk:req_node:appsec:hosting:q8b")
+        self.assertIsNotNone(q8b_hosting)
+        q8b_c1 = next(c for c in q8b_hosting["choices"] if c["urn"] == "urn:intuitem:risk:req_node:appsec:hosting:q8b:c1")
+        q8b_c2 = next(c for c in q8b_hosting["choices"] if c["urn"] == "urn:intuitem:risk:req_node:appsec:hosting:q8b:c2")
+        self.assertEqual(q8b_c1.get("select_implementation_groups"), ["internal_internet_exposed"])
+        self.assertNotIn("select_implementation_groups", q8b_c2)
+
+        # Validate internal_remote_access_proxy_vpn requirement (internal_internet_exposed track -> Azure App Proxy or VPN)
+        proxy_vpn_node = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:internal_remote_access_proxy_vpn")
+        self.assertIsNotNone(proxy_vpn_node, "internal_remote_access_proxy_vpn requirement node missing in AppSec")
+        self.assertEqual(proxy_vpn_node.get("implementation_groups"), ["internal_internet_exposed"])
+        q1_proxy = proxy_vpn_node.get("questions", {}).get("urn:intuitem:risk:req_node:appsec:internal_remote_access_proxy_vpn:q1")
+        self.assertIsNotNone(q1_proxy)
+        self.assertIn("azure app proxy", q1_proxy.get("text", "").lower())
+        self.assertIn("vpn", q1_proxy.get("text", "").lower())
 
         # Validate edge_network_protection was consolidated into api_security_and_rate_limiting (internet_facing track)
         self.assertNotIn("urn:intuitem:risk:req_node:appsec:edge_network_protection", appsec_fw["req_nodes"])
@@ -893,7 +913,7 @@ class TestYamlIntegrity(unittest.TestCase):
         self.assertEqual(choices[2].get("add_score"), 0)
         self.assertIn("machine-to-machine", choices[3].get("value", "").lower())
         self.assertEqual(choices[3].get("add_score"), 100)
-        self.assertIn("planned for go-live", choices[4].get("value", "").lower())
+        self.assertIn("remediation planned", choices[4].get("value", "").lower())
         self.assertEqual(choices[4].get("add_score"), 50)
 
         hybrid_choice_urn = choices[1].get("urn")
@@ -1428,9 +1448,9 @@ class TestYamlIntegrity(unittest.TestCase):
         avail_node = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:availability_classification")
         self.assertIsNone(avail_node, "availability_classification must be removed to focus on confidentiality only")
 
-        # All 49 risk scenarios route impact to data_classification
+        # All 46 risk scenarios route impact to data_classification
         scenarios = {s["ref_id"]: s for s in appsec_fw["scenarios"].values()}
-        self.assertEqual(len(scenarios), 45)
+        self.assertEqual(len(scenarios), 46)
         for sc_ref, sc in scenarios.items():
             self.assertEqual(
                 sc.get("impact"),
@@ -1543,6 +1563,7 @@ class TestYamlIntegrity(unittest.TestCase):
             "urn:intuitem:risk:req_node:appsec:hosting:q6:c1": ["cots_app"],
             "urn:intuitem:risk:req_node:appsec:hosting:q7:c1": ["infra"],
             "urn:intuitem:risk:req_node:appsec:hosting:q8:c1": ["internet_facing"],
+            "urn:intuitem:risk:req_node:appsec:hosting:q8b:c1": ["internal_internet_exposed"],
             "urn:intuitem:risk:req_node:appsec:hosting:q9:c1": ["saas_app"],
             "urn:intuitem:risk:req_node:appsec:saas_contract_compliance:q3:c1": ["saas_uncertified"],
         }
@@ -1594,7 +1615,7 @@ class TestYamlIntegrity(unittest.TestCase):
         hosting_node = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:hosting")
         self.assertIsNotNone(hosting_node, "Node hosting missing in appsec")
         self.assertEqual(hosting_node.get("implementation_groups"), ["existing_app"])
-        self.assertEqual(len(hosting_node.get("questions", {})), 14)
+        self.assertEqual(len(hosting_node.get("questions", {})), 16)
         self.assertNotIn("urn:intuitem:risk:req_node:appsec:hosting:q3", hosting_node.get("questions", {}))
         self.assertNotIn("urn:intuitem:risk:req_node:appsec:hosting:q10", hosting_node.get("questions", {}))
         self.assertNotIn("urn:intuitem:risk:req_node:appsec:hosting:q10_delegate", hosting_node.get("questions", {}))
@@ -1640,6 +1661,11 @@ class TestYamlIntegrity(unittest.TestCase):
                 "track": "internet_facing",
                 "dep_q": "urn:intuitem:risk:req_node:appsec:hosting:q2",
                 "dep_answers": ["urn:intuitem:risk:req_node:appsec:hosting:q2:c2"],
+            },
+            "q8b": {
+                "track": "internal_internet_exposed",
+                "dep_q": "urn:intuitem:risk:req_node:appsec:hosting:q2",
+                "dep_answers": ["urn:intuitem:risk:req_node:appsec:hosting:q2:c3"],
             },
             "q9": {
                 "track": "saas_app",
@@ -1730,12 +1756,12 @@ class TestYamlIntegrity(unittest.TestCase):
         # network_exposure is no longer a standalone node
         self.assertNotIn("urn:intuitem:risk:req_node:appsec:network_exposure", appsec_fw["req_nodes"])
 
-        # 4. Total requirement nodes (62) and scenarios (45)
-        self.assertEqual(len(appsec_fw["req_nodes"]), 62)
-        self.assertEqual(len(appsec_fw["scenarios"]), 45)
+        # 4. Total requirement nodes (63) and scenarios (46)
+        self.assertEqual(len(appsec_fw["req_nodes"]), 63)
+        self.assertEqual(len(appsec_fw["scenarios"]), 46)
         self.assertEqual(len(appsec_fw["threats"]), 9)
-        self.assertEqual(len(appsec_fw["vulns"]), 19)
-        self.assertEqual(len(appsec_fw["ref_ctrls"]), 27)
+        self.assertEqual(len(appsec_fw["vulns"]), 20)
+        self.assertEqual(len(appsec_fw["ref_ctrls"]), 28)
 
         # 5. Universal IAM nodes are grouped under the 'baseline' track
         for ref_id in ["authentication_and_mfa", "access_control_and_rbac"]:
@@ -2202,7 +2228,7 @@ class TestYamlIntegrity(unittest.TestCase):
             self.assertEqual(choices[2]["add_score"], 0)
             self.assertIn("machine-to-machine", choices[3]["value"].lower())
             self.assertEqual(choices[3]["add_score"], 100)
-            self.assertIn("planned for go-live", choices[4]["value"].lower())
+            self.assertIn("remediation planned", choices[4]["value"].lower())
             self.assertEqual(choices[4]["add_score"], 50)
 
             dep_answers = [choices[1]["urn"], choices[2]["urn"]]
@@ -2290,7 +2316,7 @@ class TestYamlIntegrity(unittest.TestCase):
             self.assertIsNotNone(fw, f"Framework {fw_ref} missing")
 
             scenarios = fw["scenarios"]
-            self.assertEqual(len(scenarios), 45, f"Framework {fw_ref} must have 45 risk scenarios")
+            self.assertEqual(len(scenarios), 46, f"Framework {fw_ref} must have 46 risk scenarios")
 
             # Collect all likelihood target nodes
             linked_req_urns = {s.get("likelihood") for s in scenarios.values() if s.get("likelihood")}
@@ -2305,7 +2331,7 @@ class TestYamlIntegrity(unittest.TestCase):
                 )
             }
 
-            self.assertEqual(len(assessable_sec_nodes), 45, f"Expected 45 assessable security nodes in {fw_ref}")
+            self.assertEqual(len(assessable_sec_nodes), 46, f"Expected 46 assessable security nodes in {fw_ref}")
 
             unlinked_nodes = [
                 ref_id for ref_id in assessable_sec_nodes
@@ -2339,20 +2365,21 @@ class TestYamlIntegrity(unittest.TestCase):
                     f"application_description must belong to ['info'] in {fw_ref}",
                 )
 
-                # Question structure assertions (q1, q1_other, q2, q3 lifecycle stage, q4 design_sbd readiness, q4_delegate)
+                # Question structure assertions (q3 lifecycle stage, q1 functional domain, q1_other; intended users merged into hosting:q2 / design_hosting:q2)
                 questions = node.get("questions", {})
-                self.assertEqual(len(questions), 4, f"application_description must have 4 questions in {fw_ref}")
+                self.assertEqual(len(questions), 3, f"application_description must have 3 questions in {fw_ref}")
 
                 q1_urn = f"urn:intuitem:risk:req_node:{fw_ref}:application_description:q1"
                 q1_other_urn = f"urn:intuitem:risk:req_node:{fw_ref}:application_description:q1_other"
                 q2_urn = f"urn:intuitem:risk:req_node:{fw_ref}:application_description:q2"
+                q3_urn = f"urn:intuitem:risk:req_node:{fw_ref}:application_description:q3"
                 self.assertIn(q1_urn, questions, f"q1 missing in {fw_ref}")
                 self.assertIn(q1_other_urn, questions, f"q1_other missing in {fw_ref}")
-                self.assertIn(q2_urn, questions, f"q2 missing in {fw_ref}")
+                self.assertIn(q3_urn, questions, f"q3 missing in {fw_ref}")
+                self.assertNotIn(q2_urn, questions, f"q2 should be merged into hosting:q2 / design_hosting:q2 in {fw_ref}")
 
                 q1 = questions[q1_urn]
                 q1_other = questions[q1_other_urn]
-                q2 = questions[q2_urn]
                 self.assertEqual(q1.get("type"), "unique_choice")
                 self.assertEqual(q1_other.get("type"), "text")
                 self.assertEqual(
@@ -2365,15 +2392,11 @@ class TestYamlIntegrity(unittest.TestCase):
                     [f"{q1_urn}:c6"],
                     f"q1_other must trigger on q1:c6 (Other) in {fw_ref}",
                 )
-                self.assertEqual(q2.get("type"), "unique_choice")
                 self.assertGreaterEqual(len(q1.get("choices", [])), 5)
-                self.assertGreaterEqual(len(q2.get("choices", [])), 4)
 
                 # Check unique choice URNs
                 q1_choice_urns = {c["urn"] for c in q1.get("choices", [])}
-                q2_choice_urns = {c["urn"] for c in q2.get("choices", [])}
                 self.assertEqual(len(q1_choice_urns), len(q1.get("choices", [])))
-                self.assertEqual(len(q2_choice_urns), len(q2.get("choices", [])))
 
     def test_appsec_software_patchability_and_obsolescence(self):
         """Verify software_patchability_and_obsolescence node, scoring (4x25=100), scoping, and risk linkage."""

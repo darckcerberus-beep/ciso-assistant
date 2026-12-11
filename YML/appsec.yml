@@ -31,8 +31,8 @@ description: >
   applications and SaaS solutions whose security controls are defined with a contract
   and certified via third-party audit reports (SOC 2, ISO 27001).
 copyright: DCME Corp
-version: 66
-publication_date: 2026-12-10
+version: 71
+publication_date: 2026-12-11
 provider: DCME Corp
 packager: DCME Corp
 
@@ -95,8 +95,13 @@ objects:
       - urn: urn:intuitem:risk:ig:appsec:internet_facing
         name: "Internet-Facing Application Track"
         ref_id: "internet_facing"
-        description: "Perimeter and edge defense requirements for self-hosted applications exposed to the public Internet (Edge WAF, anti-DDoS, rate limiting, external penetration testing). Excluded for SaaS apps where edge controls are maintained by the cloud provider."
+        description: "Perimeter and edge defense requirements for self-hosted public applications exposed to the Internet (Cloudflare WAF, anti-DDoS, API rate limiting, external penetration testing). Excluded for SaaS apps where edge controls are maintained by the cloud provider."
         delegate_answer: "urn:intuitem:risk:req_node:appsec:hosting:q8_delegate"
+      - urn: urn:intuitem:risk:ig:appsec:internal_internet_exposed
+        name: "Internal Internet-Exposed Application Track"
+        ref_id: "internal_internet_exposed"
+        description: "Secure remote access requirements for self-hosted applications accessed over the Internet by internal users (incl. work-from-home) and/or outsourced contractors such as accounting or call centers (Azure App Proxy with Entra ID pre-authentication & MFA/Conditional Access, or corporate VPN / VDI)."
+        delegate_answer: "urn:intuitem:risk:req_node:appsec:hosting:q8b_delegate"
 
     # Implementation groups dependencies define conditions under which tracks become relevant
     # without choice-level auto-triggering in respondent questionnaires, allowing orchestrator-driven assignment.
@@ -161,8 +166,17 @@ objects:
         question_ref_id: "hosting:q2"
         choice_urn: "urn:intuitem:risk:req_node:appsec:hosting:q2:c2"
         choice_ref_id: "c2"
-        choice_value: "Internet-facing (Public Web / Mobile API)"
-        prompt: "Application is exposed to the public Internet. Trigger Internet-Facing Application Track?"
+        choice_value: "Public / External users (B2C customers, B2B partners, or public APIs) — Internet-facing"
+        prompt: "Application is exposed to public/external users over the Internet. Trigger Internet-Facing Application Track (Cloudflare WAF)?"
+
+      - target_implementation_group: "internal_internet_exposed"
+        name: "Internal Internet-Exposed Application Track"
+        question_urn: "urn:intuitem:risk:req_node:appsec:hosting:q2"
+        question_ref_id: "hosting:q2"
+        choice_urn: "urn:intuitem:risk:req_node:appsec:hosting:q2:c3"
+        choice_ref_id: "c3"
+        choice_value: "Internal users (incl. work-from-home) and/or outsourced contractors (e.g. accounting, call centers) — Internet-exposed"
+        prompt: "Application is accessed over the Internet by remote/WFH internal users and/or outsourced contractors. Trigger Internal Internet-Exposed Application Track (Azure App Proxy or VPN / VDI)?"
 
       - target_implementation_group: "baseline"
         name: "Application Security Baseline"
@@ -238,13 +252,13 @@ objects:
         parent_urn: urn:intuitem:risk:req_node:appsec:info
         ref_id: application_description
         name: Application Description & Business Purpose
-        description: "Describe what the application is doing, including its primary functional domain, business capabilities, intended users, and operational scope."
+        description: "Describe what the application is doing, including its lifecycle stage, primary functional domain, business capabilities, and operational scope."
         annotation: >
           High-level functional description and operational context of the application:
           - Business Purpose: Core business goals, problem domain, and functional services delivered by the application.
           - Functional Capabilities: Key business transactions, workflows, data processing pipelines, and system integrations.
-          - User & Consumer Base: Target audience (internal workforce, external business partners, retail customers, or automated API clients).
           - Descriptive Details: Provide a clear narrative summary and architecture reference in the assessment observations.
+          (Intended users and network exposure are captured together in Application Delivery & Network Exposure.)
         typical_evidence: >
           - Solution Architecture Document (SAD) or System Overview
           - Application Portfolio Management / LeanIX fact sheet description
@@ -296,22 +310,6 @@ objects:
               answers:
                 - urn:intuitem:risk:req_node:appsec:application_description:q1:c6
               condition: any
-          urn:intuitem:risk:req_node:appsec:application_description:q2:
-            type: unique_choice
-            text: "Who are the primary intended users or consumers of the application?"
-            choices:
-              - urn: urn:intuitem:risk:req_node:appsec:application_description:q2:c1
-                value: "Internal workforce (employees, internal contractors)"
-                color: "#17a2b8"
-              - urn: urn:intuitem:risk:req_node:appsec:application_description:q2:c2
-                value: "Business partners and vendors (B2B suppliers, distributors, affiliates)"
-                color: "#17a2b8"
-              - urn: urn:intuitem:risk:req_node:appsec:application_description:q2:c3
-                value: "External public consumers and customers (B2C)"
-                color: "#17a2b8"
-              - urn: urn:intuitem:risk:req_node:appsec:application_description:q2:c4
-                value: "Automated systems / Machine-to-Machine clients only (APIs, daemons, backend services)"
-                color: "#17a2b8"
 
       # Requirement: Identify stakeholders for the application
       - urn: urn:intuitem:risk:req_node:appsec:stakeholder_identification
@@ -568,7 +566,7 @@ objects:
                 color: "#17a2b8"
           urn:intuitem:risk:req_node:appsec:design_hosting:q2:
             type: unique_choice
-            text: "What is the planned network exposure of the application?"
+            text: "Who are the intended users and what is the planned network exposure of the application?"
             depends_on:
               question: urn:intuitem:risk:req_node:appsec:design_hosting:q1
               answers:
@@ -577,15 +575,20 @@ objects:
               condition: any
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:design_hosting:q2:c1
-                value: "Internal / Restricted Network only"
+                value: "Internal network / M2M systems only (no remote or Internet access)"
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:design_hosting:q2:c2
-                value: "Internet-facing (Public Web / Mobile API)"
+                value: "Public / External users (B2C customers, B2B partners, or public APIs) — Internet-facing"
                 add_score: 100
                 compute_result: true
                 color: "#fd7e14"
+              - urn: urn:intuitem:risk:req_node:appsec:design_hosting:q2:c3
+                value: "Internal users (incl. work-from-home) and/or outsourced contractors (e.g. accounting, call centers) — Internet-exposed"
+                add_score: 100
+                compute_result: true
+                color: "#ffc107"
           urn:intuitem:risk:req_node:appsec:design_hosting:q3:
             type: unique_choice
             text: "Is the planned SaaS vendor ISO/IEC 27001 or SOC 2 Type II certified?"
@@ -627,7 +630,7 @@ objects:
             * Custom software created and deployed by my teams: In-house developed software where source code is written and maintained internally. Subject to internal DevSecOps (SAST, DAST, SCA/SBOM, peer code review) and self-hosted network exposure discrimination.
             * Bought software deployed by my teams: Commercial Off-The-Shelf (COTS) or vendor software package deployed on internal infrastructure. Subject to vendor security patch management, CVE tracking, deployment configuration hardening, and self-hosted network exposure discrimination.
             * SaaS: Third-party software hosted and operated by a vendor. SaaS applications are inherently hosted on external cloud infrastructure and governed via Chapter 10 (saas_app). If the SaaS vendor is not ISO/IEC 27001 or SOC 2 Type II certified, the detailed Uncertified SaaS Vendor Track (saas_uncertified) is triggered during the SaaS evaluation.
-            * Network exposure tier for self-hosted apps: Internal / Restricted (accessible only within corporate networks/VPN) vs Internet-facing (accessible over the public Internet, used to assign the internet_facing track).
+            * Network exposure tier for self-hosted apps: Internal network / M2M only (strictly private corporate LAN/VPC, no remote or Internet access), Internal users (incl. work-from-home) and/or outsourced contractors (e.g. accounting, call centers) accessing over the Internet (requiring Azure App Proxy with Entra ID pre-auth & MFA/Conditional Access, or corporate VPN / VDI via the internal_internet_exposed track), or Public / External Internet-facing (B2C customers, B2B partners, or public APIs, requiring Cloudflare WAF via the internet_facing track).
             * Implementation track assignment (Q4–Q9): For each triggered implementation group (track), specify whether you can answer the section directly or if somebody else has to. If somebody else has to answer, a dedicated free text form field allows designating the contact person or team (name, email address, or team) for audit assignment routing.
         typical_evidence: >
           - Architecture design document (ADD) / System topology diagram
@@ -650,7 +653,7 @@ objects:
                 color: "#17a2b8"
           urn:intuitem:risk:req_node:appsec:hosting:q2:
             type: unique_choice
-            text: "What is the network exposure of the application?"
+            text: "Who are the intended users and what is the network exposure of the application?"
             depends_on:
               question: urn:intuitem:risk:req_node:appsec:hosting:q1
               answers:
@@ -659,15 +662,20 @@ objects:
               condition: any
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:hosting:q2:c1
-                value: "Internal / Restricted Network only"
+                value: "Internal network / M2M systems only (no remote or Internet access)"
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:hosting:q2:c2
-                value: "Internet-facing (Public Web / Mobile API)"
+                value: "Public / External users (B2C customers, B2B partners, or public APIs) — Internet-facing"
                 add_score: 100
                 compute_result: true
                 color: "#fd7e14"
+              - urn: urn:intuitem:risk:req_node:appsec:hosting:q2:c3
+                value: "Internal users (incl. work-from-home) and/or outsourced contractors (e.g. accounting, call centers) — Internet-exposed"
+                add_score: 100
+                compute_result: true
+                color: "#ffc107"
           urn:intuitem:risk:req_node:appsec:hosting:q4:
             type: unique_choice
             text: "Can you answer the Application Security Baseline track (SSO federation, administrative MFA, and Role-Based Access Control [RBAC]), or does somebody else have to?"
@@ -777,7 +785,7 @@ objects:
               condition: any
           urn:intuitem:risk:req_node:appsec:hosting:q8:
             type: unique_choice
-            text: "Can you answer the Internet-Facing Application Track (edge Web Application Firewall [WAF], anti-DDoS, API rate limiting, and external penetration testing), or does somebody else have to?"
+            text: "Can you answer the Internet-Facing Application Track (Cloudflare WAF, anti-DDoS, API rate limiting, and external penetration testing), or does somebody else have to?"
             depends_on:
               question: urn:intuitem:risk:req_node:appsec:hosting:q2
               answers:
@@ -800,6 +808,32 @@ objects:
               question: urn:intuitem:risk:req_node:appsec:hosting:q8
               answers:
                 - urn:intuitem:risk:req_node:appsec:hosting:q8:c2
+              condition: any
+          urn:intuitem:risk:req_node:appsec:hosting:q8b:
+            type: unique_choice
+            text: "Can you answer the Internal Internet-Exposed Application Track (Azure App Proxy with Entra ID pre-authentication & MFA/Conditional Access, or corporate VPN / VDI for WFH users and outsourced contractors), or does somebody else have to?"
+            depends_on:
+              question: urn:intuitem:risk:req_node:appsec:hosting:q2
+              answers:
+                - urn:intuitem:risk:req_node:appsec:hosting:q2:c3
+              condition: any
+            choices:
+              - urn: urn:intuitem:risk:req_node:appsec:hosting:q8b:c1
+                value: "I can answer this track"
+                select_implementation_groups: ["internal_internet_exposed"]
+                color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:hosting:q8b:c2
+                value: "Somebody else has to answer this track"
+                color: "#17a2b8"
+          urn:intuitem:risk:req_node:appsec:hosting:q8b_delegate:
+            type: text
+            text: "Internal Internet-Exposed Application Track: please specify who can answer (name, email address, or team):"
+            annotation: "Designated point of contact or team responsible for completing the Internal Internet-Exposed Application Track questions."
+            required: false
+            depends_on:
+              question: urn:intuitem:risk:req_node:appsec:hosting:q8b
+              answers:
+                - urn:intuitem:risk:req_node:appsec:hosting:q8b:c2
               condition: any
           urn:intuitem:risk:req_node:appsec:hosting:q9:
             type: unique_choice
@@ -855,7 +889,8 @@ objects:
           | **Bought Software Track (`cots_app`)** | Triggered if **Bought software (COTS package)** | **Q6**: Bought Software Readiness | Deployment configuration hardening baselines, vendor security patch management SLAs, vulnerability tracking, and vendor support contracts. |
           | **Infrastructure & Hosting Track (`infra`)** | Triggered if **Self-hosted** (Custom or COTS) | **Q7**: Infrastructure & Hosting Readiness | Server and hosting security: secrets vault management, encryption at rest and in transit, centralized SIEM audit logging, OS patching, and backup & disaster recovery resilience. |
           | **SaaS Application Track (`saas_app`)** | Triggered if **Third-party SaaS** | **Q9**: SaaS Application Readiness | SaaS governance and contractual security exhibits: Master SaaS Agreement (MSA), encryption, tenant isolation, admin MFA, EU data residency, audit rights (SOC 2 / ISO 27001), and 48-hour incident SLAs. Note: If the vendor lacks active ISO 27001 / SOC 2 certification, the detailed Uncertified SaaS Vendor Track (`saas_uncertified`) is routed within the SaaS track. |
-          | **Internet-Facing Track (`internet_facing`)** | Triggered if **Internet-facing** (Self-hosted) | **Q8**: Internet-Facing Readiness | Perimeter and edge defenses: Edge Web Application Firewall (WAF, e.g. Cloudflare, AWS WAF), anti-DDoS mitigation, automated API rate limiting/bot protection, and external penetration testing. |
+          | **Internet-Facing Track (`internet_facing`)** | Triggered if **Internet-facing (Public)** (Self-hosted) | **Q8**: Internet-Facing Readiness | Perimeter and edge defenses for public applications: **Cloudflare WAF** (reverse proxy, WAF, anti-DDoS, bot protection), automated API rate limiting, and external penetration testing. |
+          | **Internal Internet-Exposed Track (`internal_internet_exposed`)** | Triggered if **Internal (WFH) / Outsourced Contractors, Internet-exposed** (Self-hosted) | **Q8b**: Internal Internet-Exposed Readiness | Secure remote access for internal users (incl. WFH) and outsourced contractors (e.g. accounting, call centers): **Azure App Proxy** (Entra ID pre-auth + MFA/Conditional Access) or **corporate VPN / VDI**. |
 
           ---
 
@@ -875,8 +910,11 @@ objects:
             - **Recommended Respondents:** **SaaS Application Administrator**, **Vendor Risk Manager**, **IT Procurement / Legal Contact**, or **Business Application Owner**.
             - *Rationale:* Requires access to the executed Master Services Agreement (MSA), Data Processing Agreement (DPA), vendor SOC 2 / ISO reports, and tenant administration settings.
           - 🌐 **Internet-Facing Track (`internet_facing`)** *(Question Q8)*:
-            - **Recommended Respondents:** **Network Security Engineer**, **Cloud Edge / WAF Administrator (e.g. Cloudflare, AWS WAF)**, or **Security Operations Center (SOC)**.
-            - *Rationale:* Requires knowledge of edge reverse proxy rules, DDoS mitigation thresholds, API gateway rate limiting, and external penetration test findings.
+            - **Recommended Respondents:** **Network Security Engineer**, **Cloudflare / Edge WAF Administrator**, or **Security Operations Center (SOC)**.
+            - *Rationale:* Requires knowledge of Cloudflare WAF and reverse proxy rules, DDoS mitigation thresholds, API gateway rate limiting, and external penetration test findings.
+          - 🔐 **Internal Internet-Exposed Track (`internal_internet_exposed`)** *(Question Q8b)*:
+            - **Recommended Respondents:** **Network Security Engineer**, **IAM / Microsoft Entra Administrator**, or **Cloud / Infrastructure Engineer**.
+            - *Rationale:* Requires knowledge of Azure App Proxy (Microsoft Entra Application Proxy) publishing connectors, pre-authentication policies, or corporate VPN routing rules.
           - 🔑 **Application Security Baseline (`baseline`)** *(Question Q4)*:
             - **Recommended Respondents:** **Identity & Access Management (IAM) Administrator**, **System Owner**, or **IT Security Lead**.
             - *Rationale:* Evaluates enterprise identity federation (SAML/OIDC), administrative MFA enforcement, and access governance.
@@ -961,7 +999,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q1:c_planned
-                value: "Designed / Planned for Go-Live: Enterprise SSO federation (SAML 2.0 / OIDC) or M2M authentication planned prior to launch"
+                value: "Remediation planned / In progress: Enterprise SSO federation (SAML 2.0 / OIDC) or M2M authentication migration scheduled"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -981,7 +1019,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q2:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 15
                 compute_result: true
                 color: "#f0ad4e"
@@ -1006,7 +1044,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q3:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 15
                 compute_result: true
                 color: "#f0ad4e"
@@ -1044,7 +1082,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -1063,7 +1101,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q2:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 12
                 compute_result: true
                 color: "#f0ad4e"
@@ -1086,7 +1124,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q3:c_planned
-                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
                 add_score: 12
                 compute_result: true
                 color: "#f0ad4e"
@@ -1126,7 +1164,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:session_management:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -1182,7 +1220,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:owasp_top_10_defenses:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -1201,7 +1239,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:owasp_top_10_defenses:q2:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -1261,7 +1299,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:file_upload_security:q2:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -1284,7 +1322,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:file_upload_security:q3:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -1332,7 +1370,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:secrets_management:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -1371,7 +1409,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:data_in_transit:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -1409,7 +1447,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:data_at_rest:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -1461,7 +1499,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:automated_security_testing:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -1480,7 +1518,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:automated_security_testing:q2:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -1519,7 +1557,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:supply_chain_and_dependencies:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -1538,7 +1576,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:supply_chain_and_dependencies:q2:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -1577,7 +1615,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:code_review_and_ci_cd_integrity:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -1596,7 +1634,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:code_review_and_ci_cd_integrity:q2:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -1636,7 +1674,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:vendor_secure_development:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -1652,25 +1690,27 @@ objects:
         depth: 1
         ref_id: api_chapter
         name: "API Security & Edge Protections"
-        description: "Protect application interfaces and APIs against abuse, volumetric attacks, and automated bots."
+        description: "Protect public application interfaces and APIs with Cloudflare WAF and rate limiting, and restrict internal internet-exposed applications behind Azure App Proxy or corporate VPN."
         annotation: >
-          Edge and gateway protections for web services and APIs aligned with OWASP API Security Top 10.
-        implementation_groups: ["internet_facing"]
+          Edge and remote-access perimeter protections for self-hosted applications:
+          - Public internet-facing apps (`internet_facing`): Cloudflare WAF (reverse proxy, WAF, anti-DDoS, bot protection) and API rate limiting aligned with OWASP API Security Top 10.
+          - Internal-use internet-exposed apps (`internal_internet_exposed`): Azure App Proxy (Microsoft Entra Application Proxy) with pre-authentication or corporate VPN.
+        implementation_groups: ["internet_facing", "internal_internet_exposed"]
 
-      # Requirement: Edge Network Protection, Reverse Proxy, WAF & API Rate Limiting
+      # Requirement: Edge Network Protection, Cloudflare WAF & API Rate Limiting (Public Internet-Facing)
       - urn: urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting
         assessable: true
         depth: 2
         parent_urn: urn:intuitem:risk:req_node:appsec:api_chapter
         ref_id: api_security_and_rate_limiting
-        name: Edge Network Protection, Reverse Proxy, WAF & API Rate Limiting
-        description: "Route inbound HTTP/HTTPS traffic through an edge reverse proxy with Edge WAF, anti-DDoS, and bot protection (e.g. Cloudflare, AWS WAF & Shield), and enforce API rate limiting and throttling controls. (Applicable to self-hosted internet-facing apps; SaaS providers implicitly manage edge and rate limiting protections)."
+        name: Edge Network Protection, Cloudflare WAF & API Rate Limiting
+        description: "Route inbound HTTP/HTTPS traffic for public internet-facing applications through Cloudflare reverse proxy with Cloudflare WAF, anti-DDoS, and bot protection, and enforce API rate limiting and throttling controls. (Applicable to self-hosted public internet-facing apps; SaaS providers implicitly manage edge and rate limiting protections)."
         annotation: >
-          Shields origin servers from direct exposure via edge reverse proxying (e.g. Cloudflare with origin IP restriction), absorbs volumetric DDoS attacks, inspects inbound HTTP/HTTPS payloads via Edge WAF (e.g. Cloudflare, AWS WAF & Shield, Azure WAF, Cloud Armor), and guards against automated scraping, credential stuffing, and bot abuse via API gateway rate limiting.
-          Applicable strictly to self-hosted internet-facing applications (Custom and COTS). Excluded from SaaS questionnaires as rate limiting and edge infrastructure protections are implicitly maintained by the SaaS provider to protect their own infrastructure.
+          Shields origin servers from direct exposure via Cloudflare edge reverse proxying (with origin IP restriction to Cloudflare IP ranges), absorbs volumetric DDoS attacks, inspects inbound HTTP/HTTPS payloads via Cloudflare WAF, and guards against automated scraping, credential stuffing, and bot abuse via API gateway rate limiting.
+          Applicable strictly to self-hosted public internet-facing applications (Custom and COTS). Excluded from SaaS questionnaires as rate limiting and edge infrastructure protections are implicitly maintained by the SaaS provider to protect their own infrastructure.
         typical_evidence: >
-          - Edge reverse proxy / DNS proxy routing rules and origin firewall rules restricting inbound access to edge IP ranges (e.g. Cloudflare)
-          - Edge WAF, anti-DDoS, and bot protection rule configuration (e.g. Cloudflare, AWS WAF & Shield, Google Cloud Armor, Azure WAF)
+          - Cloudflare DNS proxy / reverse proxy routing rules and origin firewall rules restricting inbound access strictly to Cloudflare IP ranges
+          - Cloudflare WAF managed rulesets, anti-DDoS, and bot protection configuration
           - API gateway rate limiting, throttling, and payload quota policy definition
         implementation_groups: ["internet_facing"]
         reference_controls:
@@ -1678,7 +1718,7 @@ objects:
         questions:
           urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q1:
             type: unique_choice
-            text: "Is inbound HTTP/HTTPS traffic routed through an edge reverse proxy with Edge WAF, anti-DDoS, and bot protection (e.g. Cloudflare, AWS WAF & Shield)?"
+            text: "Is inbound HTTP/HTTPS traffic routed through Cloudflare reverse proxy with Cloudflare WAF, anti-DDoS, and bot protection (with origin servers restricted to Cloudflare IPs)?"
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q1:c1
                 value: "Yes"
@@ -1686,7 +1726,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -1705,11 +1745,53 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q2:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q2:c2
+                value: "No"
+                add_score: 0
+                compute_result: false
+                color: "#dc3545"
+
+      # Requirement: Internal Internet-Exposed Remote Access (Azure App Proxy or VPN / VDI)
+      - urn: urn:intuitem:risk:req_node:appsec:internal_remote_access_proxy_vpn
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:appsec:api_chapter
+        ref_id: internal_remote_access_proxy_vpn
+        name: Remote & Contractor Access via Azure App Proxy or VPN / VDI
+        description: "Publish self-hosted applications accessed over the Internet by internal users (including work-from-home) and/or outsourced contractors (e.g. accounting, call centers) exclusively through Azure App Proxy (Microsoft Entra Application Proxy with pre-authentication & MFA/Conditional Access) or a corporate VPN / VDI, preventing direct unauthenticated Internet exposure of origin servers."
+        annotation: >
+          For self-hosted applications accessed over the Internet by internal employees working from home (WFH) and/or outsourced contractors (such as external accounting firms or outsourced call centers / BPO), direct unauthenticated public exposure is prohibited.
+          Traffic must be gated through either:
+          - Azure App Proxy (Microsoft Entra Application Proxy) with Microsoft Entra ID pre-authentication, MFA, and Conditional Access (including B2B/contractor account policies and unmanaged-device/session controls where applicable), OR
+          - Corporate VPN or managed VDI (e.g. Azure Virtual Desktop / Citrix) with MFA and network segmentation restricting access to authorized internal users and contractor accounts.
+          Origin servers must not be directly reachable from the public Internet.
+        typical_evidence: >
+          - Microsoft Entra Application Proxy (Azure App Proxy) enterprise application configuration showing Entra ID pre-authentication, MFA, and Conditional Access policies (covering WFH employees and/or contractor B2B accounts), OR
+          - Corporate VPN or VDI (AVD/Citrix) access policy, MFA enforcement, and firewall rules restricting application access to authorized VPN/VDI subnets
+          - Network firewall / NSG rules confirming no direct public inbound exposure to the origin server
+        implementation_groups: ["internal_internet_exposed"]
+        reference_controls:
+          - urn:intuitem:risk:control:appsec:azure_app_proxy_or_vpn
+        questions:
+          urn:intuitem:risk:req_node:appsec:internal_remote_access_proxy_vpn:q1:
+            type: unique_choice
+            text: "Is external Internet access for remote/WFH internal users and/or outsourced contractors (e.g. accounting, call centers) restricted exclusively through Azure App Proxy (Entra ID pre-authentication + MFA/Conditional Access) or a corporate VPN / VDI, with no direct public exposure of the origin server?"
+            choices:
+              - urn: urn:intuitem:risk:req_node:appsec:internal_remote_access_proxy_vpn:q1:c1
+                value: "Yes"
+                add_score: 100
+                compute_result: true
+                color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:internal_remote_access_proxy_vpn:q1:c_planned
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
+                add_score: 50
+                compute_result: true
+                color: "#f0ad4e"
+              - urn: urn:intuitem:risk:req_node:appsec:internal_remote_access_proxy_vpn:q1:c2
                 value: "No"
                 add_score: 0
                 compute_result: false
@@ -1776,7 +1858,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:data_exchange:q2:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -1867,7 +1949,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:non_prod_data:q3:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 20
                 compute_result: true
                 color: "#f0ad4e"
@@ -1907,7 +1989,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:data_destruction:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -1930,7 +2012,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:data_destruction:q2:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -1978,7 +2060,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:security_event_logging:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -1997,7 +2079,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:security_event_logging:q2:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2036,7 +2118,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:centralized_monitoring_and_alerting:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -2088,7 +2170,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:penetration_testing_and_vulnerability_management:q1:c_planned
-                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -2125,7 +2207,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2148,7 +2230,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q2:c_planned
-                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2192,7 +2274,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q1:c_planned
-                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2215,7 +2297,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q2:c_planned
-                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2234,7 +2316,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q3:c_planned
-                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2276,7 +2358,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q1:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 20
                 compute_result: true
                 color: "#f0ad4e"
@@ -2295,7 +2377,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q2:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 15
                 compute_result: true
                 color: "#f0ad4e"
@@ -2318,7 +2400,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q3:c_planned
-                value: "Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment)"
+                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
                 add_score: 15
                 compute_result: true
                 color: "#f0ad4e"
@@ -2361,7 +2443,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q1:c_planned
-                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
                 add_score: 12
                 compute_result: true
                 color: "#f0ad4e"
@@ -2380,7 +2462,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q2:c_planned
-                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
                 add_score: 12
                 compute_result: true
                 color: "#f0ad4e"
@@ -2399,7 +2481,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q3:c_planned
-                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
                 add_score: 12
                 compute_result: true
                 color: "#f0ad4e"
@@ -2418,7 +2500,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q4:c_planned
-                value: "Pre-production – Process/SLA defined and scheduled for Go-Live"
+                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
                 add_score: 12
                 compute_result: true
                 color: "#f0ad4e"
@@ -2483,7 +2565,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_contract_compliance:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -2561,7 +2643,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_governance_and_policy:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2580,7 +2662,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_governance_and_policy:q2:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2621,7 +2703,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_confidentiality_and_data_protection:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2640,7 +2722,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_confidentiality_and_data_protection:q2:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2680,7 +2762,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_security_awareness:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2699,7 +2781,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_security_awareness:q2:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2738,7 +2820,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_iam:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -2779,7 +2861,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_entitlements_and_privileges:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2798,7 +2880,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_entitlements_and_privileges:q2:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2843,7 +2925,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_logging_and_incidents:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -2889,7 +2971,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_workstation_security:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2908,7 +2990,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_workstation_security:q2:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2950,7 +3032,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_mobile_security:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -2993,7 +3075,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_network_security:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -3034,7 +3116,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_environment_isolation:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -3076,7 +3158,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_secure_development:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -3095,7 +3177,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_secure_development:q2:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -3136,7 +3218,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_web_app_security:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -3174,7 +3256,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_vulnerability_remediation_sla:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -3220,7 +3302,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 10
                 compute_result: true
                 color: "#f0ad4e"
@@ -3239,7 +3321,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q2:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 10
                 compute_result: true
                 color: "#f0ad4e"
@@ -3258,7 +3340,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q3:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 10
                 compute_result: true
                 color: "#f0ad4e"
@@ -3277,7 +3359,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q4:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 10
                 compute_result: true
                 color: "#f0ad4e"
@@ -3296,7 +3378,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_data_hosting_and_residency:q5:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 10
                 compute_result: true
                 color: "#f0ad4e"
@@ -3338,7 +3420,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_physical_security:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -3381,7 +3463,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_backup_and_business_continuity:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -3400,7 +3482,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_backup_and_business_continuity:q2:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -3442,7 +3524,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_subcontractor_management:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -3461,7 +3543,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_subcontractor_management:q2:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -3501,7 +3583,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_audit_and_compliance:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -3578,7 +3660,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_pci_dss:q2:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -3601,7 +3683,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_pci_dss:q3:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -3641,7 +3723,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:saas_non_conformity_remediation:q1:c_planned
-                value: "In negotiation / Planned prior to Go-Live"
+                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -3670,7 +3752,7 @@ objects:
           > **Note:** If your application architecture, hosting model, or exposure profile changes in the future, please re-evaluate this assessment.
         annotation: >
           Concluding splash screen expressing gratitude to the respondent and detailing subsequent compliance verification, design-phase control checklist provisioning, risk assessment, and remediation workflows.
-        implementation_groups: ["info", "new_app", "existing_app", "baseline", "custom_app", "cots_app", "saas_app", "saas_uncertified", "internet_facing", "infra"]
+        implementation_groups: ["info", "new_app", "existing_app", "baseline", "custom_app", "cots_app", "saas_app", "saas_uncertified", "internet_facing", "internal_internet_exposed", "infra"]
 
 # ============================================================================
 # AUDIT CONFIGURATION
@@ -3895,8 +3977,8 @@ objects:
       ref_id: api_abuse_and_denial_of_service
       name: "API abuse and denial of service"
       description: >
-        Exposed API endpoints are overwhelmed by abusive requests, scraping, or brute-force
-        attacks due to the absence of rate limiting and traffic throttling controls.
+        Exposed public web and API endpoints are overwhelmed by abusive requests, web attacks, scraping, or brute-force
+        attacks due to the absence of Cloudflare WAF and rate limiting / traffic throttling controls.
       likelihood: urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting
       impact: urn:intuitem:risk:req_node:appsec:data_classification
       threats:
@@ -3906,6 +3988,25 @@ objects:
         - urn:intuitem:risk:vulnerability:appsec:unmitigated_api_abuse
       reference_controls:
         - urn:intuitem:risk:control:appsec:api_security_and_rate_limiting
+
+    # 13b. Direct unauthenticated exposure of internal/contractor application
+    - urn: urn:intuitem:risk:scenario:appsec:unprotected_internal_internet_exposure
+      ref_id: unprotected_internal_internet_exposure
+      name: "Direct unauthenticated Internet exposure of internal or contractor-accessed application"
+      description: >
+        An application intended for remote/WFH internal users and/or outsourced contractors (e.g. accounting, call centers)
+        is exposed over the Internet without Azure App Proxy (Entra ID pre-authentication + MFA/Conditional Access) or
+        corporate VPN / VDI, allowing external attackers to directly reach internal endpoints, exploit vulnerabilities,
+        or harvest credentials.
+      likelihood: urn:intuitem:risk:req_node:appsec:internal_remote_access_proxy_vpn
+      impact: urn:intuitem:risk:req_node:appsec:data_classification
+      threats:
+        - urn:intuitem:risk:threat:appsec:unauthorized_access
+        - urn:intuitem:risk:threat:appsec:data_exfiltration
+      vulnerabilities:
+        - urn:intuitem:risk:vulnerability:appsec:unprotected_internal_remote_access
+      reference_controls:
+        - urn:intuitem:risk:control:appsec:azure_app_proxy_or_vpn
 
     # 14. Undetected breach due to missing security logging (AppSec addition)
     - urn: urn:intuitem:risk:scenario:appsec:undetected_security_breach
@@ -4769,13 +4870,25 @@ objects:
     - urn: urn:intuitem:risk:vulnerability:appsec:unmitigated_api_abuse
       ref_id: unmitigated_api_abuse
       name: "Unmitigated API abuse and scraping"
-      description: "API endpoints lacking rate limiting, schema validation, and anti-automation protections."
+      description: "Public web and API endpoints lacking Cloudflare WAF, rate limiting, schema validation, and anti-automation protections."
       associated_controls:
         - urn:intuitem:risk:control:appsec:api_security_and_rate_limiting
       reference_controls:
         - urn:intuitem:risk:control:appsec:api_security_and_rate_limiting
       threats:
         - urn:intuitem:risk:threat:appsec:service_disruption
+        - urn:intuitem:risk:threat:appsec:data_exfiltration
+
+    - urn: urn:intuitem:risk:vulnerability:appsec:unprotected_internal_remote_access
+      ref_id: unprotected_internal_remote_access
+      name: "Unprotected Internet exposure of internal or contractor-accessed application"
+      description: "Internal or contractor-accessed application reachable over the Internet without Azure App Proxy pre-authentication (MFA/Conditional Access) or corporate VPN / VDI gating."
+      associated_controls:
+        - urn:intuitem:risk:control:appsec:azure_app_proxy_or_vpn
+      reference_controls:
+        - urn:intuitem:risk:control:appsec:azure_app_proxy_or_vpn
+      threats:
+        - urn:intuitem:risk:threat:appsec:unauthorized_access
         - urn:intuitem:risk:threat:appsec:data_exfiltration
 
     - urn: urn:intuitem:risk:vulnerability:appsec:untested_application_security
@@ -5184,23 +5297,45 @@ objects:
 
     - urn: urn:intuitem:risk:control:appsec:api_security_and_rate_limiting
       ref_id: api_security_and_rate_limiting
-      name: "Secure API endpoints with rate limiting and schema validation"
-      description: "Deploy an API gateway enforcing rate limiting, traffic throttling, OpenAPI schema validation, and token authentication on all endpoints."
+      name: "Protect public endpoints with Cloudflare WAF, API rate limiting, and schema validation"
+      description: "Route public internet-facing web and API traffic through Cloudflare reverse proxy with Cloudflare WAF, anti-DDoS, and bot protection, and enforce API rate limiting, throttling, OpenAPI schema validation, and token authentication."
       annotation: >
-        Protects APIs against credential stuffing, volumetric denial of service, and parameter tampering.
+        Protects public internet-facing applications and APIs against web exploitation (OWASP Top 10), credential stuffing, volumetric denial of service, and parameter tampering. Origin servers must restrict inbound traffic to Cloudflare IP ranges.
       typical_evidence: >
-        - API gateway configuration (Kong, Apigee, AWS API Gateway, Envoy) showing rate limiting rules
-        - OpenAPI / JSON Schema definition and runtime schema validation policy
-        - Edge WAF, anti-DDoS, and bot protection rule configuration (e.g. Cloudflare, AWS WAF & Shield, Google Cloud Armor, Azure WAF, Akamai, Fastly, Imperva)
-        - For SaaS applications where controls are defined with a contract: SaaS SLA and API specification defining rate limits, DDoS mitigations, and schema validation
+        - Cloudflare DNS proxy / reverse proxy routing rules and origin firewall rules restricting inbound access strictly to Cloudflare IP ranges
+        - Cloudflare WAF managed rulesets, anti-DDoS, and bot protection rule configuration
+        - API gateway configuration (Kong, Apigee, AWS API Gateway, Envoy) showing rate limiting rules and OpenAPI / JSON Schema validation
+        - For SaaS applications where controls are defined with a contract: SaaS SLA and API specification defining rate limits, DDoS mitigations, and WAF protections
       threats:
         - urn:intuitem:risk:threat:appsec:service_disruption
         - urn:intuitem:risk:threat:appsec:data_exfiltration
       is_recurrent: true
       cadence: quarterly
       task:
-        name: "Quarterly API Gateway Policy and Rate Limiting Audit"
-        description: "Review API rate limits, schema validation rules, and traffic anomaly logs across all public and internal gateways."
+        name: "Quarterly Cloudflare WAF and API Rate Limiting Audit"
+        description: "Review Cloudflare WAF rulesets, origin IP restrictions, API rate limits, schema validation rules, and traffic anomaly logs across public endpoints."
+        frequency: "MONTHLY"
+        interval: 3
+
+    - urn: urn:intuitem:risk:control:appsec:azure_app_proxy_or_vpn
+      ref_id: azure_app_proxy_or_vpn
+      name: "Restrict remote internal & contractor apps via Azure App Proxy or VPN / VDI"
+      description: "Publish self-hosted applications accessed over the Internet by internal users (including work-from-home) and/or outsourced contractors (e.g. accounting, call centers) exclusively through Azure App Proxy (Microsoft Entra Application Proxy with Entra ID pre-authentication & MFA/Conditional Access) or a corporate VPN / VDI, blocking direct public access to origin servers."
+      annotation: >
+        Ensures applications accessed remotely by WFH employees or outsourced contractors (accounting, call centers / BPO) are never directly reachable from the unauthenticated public Internet. Azure App Proxy enforces Microsoft Entra ID pre-authentication, MFA, and Conditional Access (including contractor B2B / unmanaged-device session policies) at the edge; alternatively, corporate VPN or managed VDI (AVD/Citrix) enforces authenticated encrypted access and network segmentation.
+      typical_evidence: >
+        - Microsoft Entra Application Proxy (Azure App Proxy) configuration with Entra ID pre-authentication, MFA, and Conditional Access policies (covering WFH users and outsourced contractor accounts)
+        - Corporate VPN or VDI (AVD/Citrix) access policy, MFA enforcement, and routing / ACL rules restricting application access to authorized VPN/VDI clients
+        - Perimeter firewall / cloud NSG rules verifying no direct public inbound access to the origin host
+        - For SaaS applications where controls are defined with a contract: Not applicable to multi-tenant SaaS (scoped to self-hosted applications accessed over the Internet by remote/WFH internal users or outsourced contractors)
+      threats:
+        - urn:intuitem:risk:threat:appsec:unauthorized_access
+        - urn:intuitem:risk:threat:appsec:data_exfiltration
+      is_recurrent: true
+      cadence: quarterly
+      task:
+        name: "Quarterly Azure App Proxy / VPN Exposure Audit"
+        description: "Verify that internal internet-exposed applications remain gated behind Azure App Proxy pre-authentication or corporate VPN with no direct public origin exposure."
         frequency: "MONTHLY"
         interval: 3
 
@@ -5497,11 +5632,11 @@ criticality_mapping:
 # Defines baseline expectations for automated relational and logic integrity tests.
 # Framework-independent test runners validate framework consistency against these specs.
 test_metadata:
-  expected_risk_scenarios_count: 45
+  expected_risk_scenarios_count: 46
   expected_threats_count: 9
-  expected_vulnerabilities_count: 19
-  expected_reference_controls_count: 27
-  expected_requirement_nodes_count: 62
+  expected_vulnerabilities_count: 20
+  expected_reference_controls_count: 28
+  expected_requirement_nodes_count: 63
   matrix_dimensions:
     likelihood_levels: 4
     impact_levels: 4

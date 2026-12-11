@@ -1290,6 +1290,7 @@ def _resolve_design_hosting_control_tracks(answers: Any) -> list[str]:
 
     delivery: str | None = None  # "custom" | "cots" | "saas"
     internet_facing = False
+    internal_internet_exposed = False
     saas_uncertified = False
 
     for req, qk, ans in pairs:
@@ -1310,7 +1311,18 @@ def _resolve_design_hosting_control_tracks(answers: Any) -> list[str]:
             elif ans.endswith(":q1:c3") or ans == "c3" or "saas" in ans or "third-party" in ans:
                 delivery = "saas"
         elif is_q2:
-            if ans.endswith(":q2:c2") or ans == "c2" or "internet-facing" in ans or "public web" in ans:
+            if (
+                ans.endswith(":q2:c3")
+                or ans == "c3"
+                or "internal use" in ans
+                or "internet-exposed" in ans
+                or "work-from-home" in ans
+                or "contractor" in ans
+                or "app proxy" in ans
+                or "internal_internet_exposed" in ans
+            ):
+                internal_internet_exposed = True
+            elif ans.endswith(":q2:c2") or ans == "c2" or "internet-facing" in ans or "public web" in ans or "public / external" in ans:
                 internet_facing = True
         elif is_q3:
             if ans.endswith(":q3:c2") or ans == "c2" or ans.startswith("no") or "not certified" in ans:
@@ -1321,10 +1333,14 @@ def _resolve_design_hosting_control_tracks(answers: Any) -> list[str]:
         tracks.extend(["baseline", "custom_app", "infra"])
         if internet_facing:
             tracks.append("internet_facing")
+        if internal_internet_exposed:
+            tracks.append("internal_internet_exposed")
     elif delivery == "cots":
         tracks.extend(["baseline", "cots_app", "infra"])
         if internet_facing:
             tracks.append("internet_facing")
+        if internal_internet_exposed:
+            tracks.append("internal_internet_exposed")
     elif delivery == "saas":
         tracks.extend(["baseline", "saas_app"])
         if saas_uncertified:

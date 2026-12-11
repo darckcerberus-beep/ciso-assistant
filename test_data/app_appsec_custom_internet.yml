@@ -112,7 +112,7 @@ answers:
   result: compliant
   observation: Application owner and infrastructure custodian can answer self-hosted infrastructure and OS security controls.
 - requirement: hosting
-  question: Can you answer the Internet-Facing Application Track (edge Web Application Firewall [WAF], anti-DDoS, API rate limiting, and external penetration testing), or does somebody else have to?
+  question: Can you answer the Internet-Facing Application Track (Cloudflare WAF, anti-DDoS, API rate limiting, and external penetration testing), or does somebody else have to?
   answer: I can answer this track
   result: compliant
   observation: Application security lead can answer edge WAF, DDoS protection, and penetration testing controls.

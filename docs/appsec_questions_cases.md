@@ -472,7 +472,7 @@
   - `c2`: Hybrid: Enterprise SSO for users, with local admin / break-glass or external accounts *(40 pts; compute_result: true)*
   - `c3`: Direct / Local application authentication only (Username & Password) *(0 pts)*
   - `c4`: Machine-to-Machine / API only (mTLS, OAuth2 Client Credentials, or signed tokens; no interactive user login) *(100 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live: Enterprise SSO federation (SAML 2.0 / OIDC) or M2M authentication planned prior to launch *(50 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress: Enterprise SSO federation (SAML 2.0 / OIDC) or M2M authentication migration scheduled *(50 pts; compute_result: true)*
 
 ##### Q34. `authentication_and_mfa:q2`
 - **URN**: `urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q2`
@@ -481,7 +481,7 @@
 - **Depends On**: `authentication_and_mfa:q1` (any of: `c2`, `c3`)
 - **Choices**:
   - `c1`: Yes *(30 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(15 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(15 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q35. `authentication_and_mfa:q3`
@@ -491,7 +491,7 @@
 - **Depends On**: `authentication_and_mfa:q1` (any of: `c2`, `c3`)
 - **Choices**:
   - `c1`: Yes *(30 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(15 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(15 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Authorization, RBAC, IGA & Access Recertifications (`access_control_and_rbac`)
@@ -505,7 +505,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q37. `access_control_and_rbac:q2`
@@ -514,7 +514,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(25 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(12 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(12 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q38. `access_control_and_rbac:q3`
@@ -524,7 +524,7 @@
 - **Depends On**: `access_control_and_rbac:q1` (any of: `c1`)
 - **Choices**:
   - `c1`: Yes *(25 pts; compute_result: true)*
-  - `c_planned`: Pre-production – Process/SLA defined and scheduled for Go-Live *(12 pts; compute_result: true)*
+  - `c_planned`: Remediation planned – Process/SLA defined and scheduled for rollout *(12 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Secure Session Management (`session_management`)
@@ -538,7 +538,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(50 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 <a id="app_defenses_chapter"></a>
@@ -557,7 +557,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q41. `owasp_top_10_defenses:q2`
@@ -566,7 +566,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: File Upload Security & Malware Hygiene (`file_upload_security`)
@@ -589,7 +589,7 @@
 - **Depends On**: `file_upload_security:q1` (any of: `c2`)
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q44. `file_upload_security:q3`
@@ -599,7 +599,7 @@
 - **Depends On**: `file_upload_security:q1` (any of: `c2`)
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 <a id="crypto_chapter"></a>
@@ -618,7 +618,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(50 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Encryption in Transit (`data_in_transit`)
@@ -632,7 +632,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(50 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Encryption at Rest (`data_at_rest`)
@@ -646,7 +646,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(50 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 <a id="sdlc_chapter"></a>
@@ -665,7 +665,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q49. `automated_security_testing:q2`
@@ -674,7 +674,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Software Supply Chain & Component Inventory (SCA & SBOM) (`supply_chain_and_dependencies`)
@@ -688,7 +688,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q51. `supply_chain_and_dependencies:q2`
@@ -697,7 +697,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Peer Code Review & Branch Protection (`code_review_and_ci_cd_integrity`)
@@ -711,7 +711,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q53. `code_review_and_ci_cd_integrity:q2`
@@ -720,7 +720,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Vendor Secure Development & Coding Guidelines (`vendor_secure_development`)
@@ -734,7 +734,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(50 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 <a id="api_chapter"></a>
@@ -753,7 +753,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q56. `api_security_and_rate_limiting:q2`
@@ -762,7 +762,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 <a id="data_lifecycle_chapter"></a>
@@ -790,7 +790,7 @@
 - **Depends On**: `data_exchange:q1` (any of: `c2`)
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(50 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Non-Production Data Protection (`non_prod_data`)
@@ -825,7 +825,7 @@
 - **Depends On**: `non_prod_data:q1` (any of: `c2`)
 - **Choices**:
   - `c1`: Yes *(40 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(20 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(20 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Compliant Data Destruction (`data_destruction`)
@@ -839,7 +839,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q63. `data_destruction:q2`
@@ -849,7 +849,7 @@
 - **Depends On**: `data_destruction:q1` (any of: `c1`)
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 <a id="logging_chapter"></a>
@@ -868,7 +868,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q65. `security_event_logging:q2`
@@ -877,7 +877,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Centralized SIEM Forwarding & Security Alerting (`centralized_monitoring_and_alerting`)
@@ -891,7 +891,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(50 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 <a id="resilience_chapter"></a>
@@ -910,7 +910,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: Pre-production – Process/SLA defined and scheduled for Go-Live *(50 pts; compute_result: true)*
+  - `c_planned`: Remediation planned – Process/SLA defined and scheduled for rollout *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Backup Strategy & Disaster Recovery (`backup_and_disaster_recovery`)
@@ -924,7 +924,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q69. `backup_and_disaster_recovery:q2`
@@ -934,7 +934,7 @@
 - **Depends On**: `backup_and_disaster_recovery:q1` (any of: `c1`)
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Pre-production – Process/SLA defined and scheduled for Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned – Process/SLA defined and scheduled for rollout *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Operating System Patching & High Availability (`os_patching`)
@@ -948,7 +948,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes - OS patching is automatic *(50 pts; compute_result: true)*
-  - `c_planned`: Pre-production – Process/SLA defined and scheduled for Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned – Process/SLA defined and scheduled for rollout *(25 pts; compute_result: true)*
   - `c2`: No - OS patching is not automatic *(0 pts)*
 
 ##### Q71. `os_patching:q2`
@@ -958,7 +958,7 @@
 - **Depends On**: `os_patching:q1` (any of: `c2`)
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Pre-production – Process/SLA defined and scheduled for Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned – Process/SLA defined and scheduled for rollout *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q72. `os_patching:q3`
@@ -967,7 +967,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: Pre-production – Process/SLA defined and scheduled for Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: Remediation planned – Process/SLA defined and scheduled for rollout *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: COTS Deployment Hardening, Vendor Support & Patch SLAs (`cots_deployment_hardening`)
@@ -981,7 +981,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(40 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(20 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(20 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q74. `cots_deployment_hardening:q2`
@@ -990,7 +990,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(30 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(15 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(15 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q75. `cots_deployment_hardening:q3`
@@ -1000,7 +1000,7 @@
 - **Depends On**: `cots_deployment_hardening:q2` (any of: `c1`)
 - **Choices**:
   - `c1`: Yes *(30 pts; compute_result: true)*
-  - `c_planned`: Designed / Planned for Go-Live (documented in architecture/backlog, pending deployment) *(15 pts; compute_result: true)*
+  - `c_planned`: Remediation planned / In progress (documented in backlog, pending deployment) *(15 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Software Patchability, Maintenance Capacity & Obsolescence Management (`software_patchability_and_obsolescence`)
@@ -1014,7 +1014,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(25 pts; compute_result: true)*
-  - `c_planned`: Pre-production – Process/SLA defined and scheduled for Go-Live *(12 pts; compute_result: true)*
+  - `c_planned`: Remediation planned – Process/SLA defined and scheduled for rollout *(12 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q77. `software_patchability_and_obsolescence:q2`
@@ -1023,7 +1023,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(25 pts; compute_result: true)*
-  - `c_planned`: Pre-production – Process/SLA defined and scheduled for Go-Live *(12 pts; compute_result: true)*
+  - `c_planned`: Remediation planned – Process/SLA defined and scheduled for rollout *(12 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q78. `software_patchability_and_obsolescence:q3`
@@ -1032,7 +1032,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(25 pts; compute_result: true)*
-  - `c_planned`: Pre-production – Process/SLA defined and scheduled for Go-Live *(12 pts; compute_result: true)*
+  - `c_planned`: Remediation planned – Process/SLA defined and scheduled for rollout *(12 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q79. `software_patchability_and_obsolescence:q4`
@@ -1041,7 +1041,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(25 pts; compute_result: true)*
-  - `c_planned`: Pre-production – Process/SLA defined and scheduled for Go-Live *(12 pts; compute_result: true)*
+  - `c_planned`: Remediation planned – Process/SLA defined and scheduled for rollout *(12 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 <a id="saas_chapter"></a>
@@ -1060,7 +1060,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(50 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q81. `saas_contract_compliance:q2`
@@ -1097,7 +1097,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q85. `saas_governance_and_policy:q2`
@@ -1106,7 +1106,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Confidentiality & Data Protection (`saas_confidentiality_and_data_protection`)
@@ -1120,7 +1120,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q87. `saas_confidentiality_and_data_protection:q2`
@@ -1129,7 +1129,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Security Awareness & Training (`saas_security_awareness`)
@@ -1143,7 +1143,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q89. `saas_security_awareness:q2`
@@ -1152,7 +1152,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Identity & Access Management (`saas_iam`)
@@ -1166,7 +1166,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(50 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Privilege Governance, IGA & Access Recertifications (`saas_entitlements_and_privileges`)
@@ -1180,7 +1180,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q92. `saas_entitlements_and_privileges:q2`
@@ -1189,7 +1189,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Security Logging & SIEM Telemetry Export (`saas_logging_and_incidents`)
@@ -1203,7 +1203,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(50 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Workstation & Endpoint Security (`saas_workstation_security`)
@@ -1217,7 +1217,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q95. `saas_workstation_security:q2`
@@ -1226,7 +1226,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Mobile Device Security (`saas_mobile_security`)
@@ -1240,7 +1240,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(50 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Network Security & Traffic Control (`saas_network_security`)
@@ -1254,7 +1254,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(50 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Environment Security & Tenant Isolation (`saas_environment_isolation`)
@@ -1268,7 +1268,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(50 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Development Security & Secure SDLC (`saas_secure_development`)
@@ -1282,7 +1282,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q100. `saas_secure_development:q2`
@@ -1291,7 +1291,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Web Service & Admin Interface Hardening (`saas_web_app_security`)
@@ -1305,7 +1305,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(50 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: SaaS Contractual Vulnerability Remediation SLAs (`saas_vulnerability_remediation_sla`)
@@ -1319,7 +1319,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(50 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Data Hosting, European Residency & GDPR Compliance (`saas_data_hosting_and_residency`)
@@ -1333,7 +1333,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(20 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(10 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(10 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q104. `saas_data_hosting_and_residency:q2`
@@ -1342,7 +1342,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(20 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(10 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(10 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q105. `saas_data_hosting_and_residency:q3`
@@ -1351,7 +1351,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(20 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(10 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(10 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q106. `saas_data_hosting_and_residency:q4`
@@ -1360,7 +1360,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(20 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(10 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(10 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q107. `saas_data_hosting_and_residency:q5`
@@ -1369,7 +1369,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(20 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(10 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(10 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Physical & Environmental Security (`saas_physical_security`)
@@ -1383,7 +1383,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(50 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Backup & Business Continuity (`saas_backup_and_business_continuity`)
@@ -1397,7 +1397,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q110. `saas_backup_and_business_continuity:q2`
@@ -1406,7 +1406,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Subcontractor, Sub-Processor & AI Data Governance (`saas_subcontractor_management`)
@@ -1420,7 +1420,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q112. `saas_subcontractor_management:q2`
@@ -1429,7 +1429,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Audit Rights, Penetration Testing & Compliance Verification (`saas_audit_and_compliance`)
@@ -1443,7 +1443,7 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q114. `saas_audit_and_compliance:q2`
@@ -1475,7 +1475,7 @@
 - **Depends On**: `saas_pci_dss:q1` (any of: `c2`)
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 ##### Q117. `saas_pci_dss:q3`
@@ -1485,7 +1485,7 @@
 - **Depends On**: `saas_pci_dss:q1` (any of: `c2`)
 - **Choices**:
   - `c1`: Yes *(50 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(25 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(25 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
 
 #### Node: Non-Conformity Management & Contractual Remedies (`saas_non_conformity_remediation`)
@@ -1499,5 +1499,5 @@
 - **Type**: `unique_choice`
 - **Choices**:
   - `c1`: Yes *(100 pts; compute_result: true)*
-  - `c_planned`: In negotiation / Planned prior to Go-Live *(50 pts; compute_result: true)*
+  - `c_planned`: In negotiation / Remediation planned (tracked with vendor, target ETA) *(50 pts; compute_result: true)*
   - `c2`: No *(0 pts)*
