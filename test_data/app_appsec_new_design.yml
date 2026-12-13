@@ -92,6 +92,14 @@ answers:
   answer: Low volume (Fewer than 1,000 individuals / data subjects)
   result: compliant
   observation: Approximately 250 internal finance users.
+- requirement: availability_classification
+  question: What is the required operational availability tier and Maximum Tolerable
+    Downtime (MTD) for the application?
+  answer: High / Business-Critical (Outage 4-24 hours tolerable; order fulfillment,
+    logistics, core ERP, or customer support platforms)
+  result: compliant
+  observation: Quarterly financial forecasting requires business-day availability (RTO
+    < 24h).
 - requirement: design_hosting
   question: What is the planned delivery and hosting model of the application?
   answer: Custom software created and deployed by my teams (In-house development)
@@ -104,6 +112,7 @@ answers:
   observation: Planned for internal corporate network only behind VPN/ZTNA.
 expected_evaluation:
   impact_level: 3
+  availability_impact: 3
   scenarios_count: 1
 expected_risk_scenarios:
 - scenario: Missing application stakeholders

@@ -217,13 +217,30 @@ def import_compliance_answers(answers_path, compliance_assessment_id, requiremen
             compliance_assessment_id, requirement_identifier
         )
         if ra is None:
-            errors.append({
-                "row": row_index,
-                "reason": f"No requirement assessment found for identifier '{requirement_identifier}'",
-            })
-            continue
-
-        entry = pending.setdefault(ra.get_id(), {"ra": ra, "answers": {}, "result": None, "observation": None})
+            # Backward compatibility: legacy YAML profiles stored lifecycle stage & business purpose
+            # under 'application_description'. In v74+, business purpose is removed and lifecycle stage
+            # lives under 'application_lifecycle'.
+            if str(requirement_identifier).strip().lower() in (
+                "application_description",
+                "urn:intuitem:risk:req_node:appsec:application_description",
+            ):
+                q_id_str = str(row.get("question") or "").strip().lower()
+                if "lifecycle" in q_id_str or q_id_str.endswith(":q3"):
+                    ra = requirement_assessment_dict.get_requirement_assessment_by_identifier(
+                        compliance_assessment_id, "application_lifecycle"
+                    )
+                if ra is None:
+                    utils.log(
+                        f"Skipping removed legacy requirement '{requirement_identifier}' (row {row_index}).",
+                        level=logging.DEBUG,
+                    )
+                    continue
+            else:
+                errors.append({
+                    "row": row_index,
+                    "reason": f"No requirement assessment found for identifier '{requirement_identifier}'",
+                })
+                continue
 
         answer_raw = row.get("answer")
         if answer_raw:
@@ -235,6 +252,29 @@ def import_compliance_answers(answers_path, compliance_assessment_id, requiremen
                 question_urn = next(iter(questions))
             else:
                 question_urn = None
+
+            # Backward compatibility: legacy YAML profiles stored the lifecycle stage question
+            # under 'application_description' (q3), whereas v73+ places it under 'application_lifecycle' (q1).
+            if (
+                question_urn is None
+                and str(requirement_identifier).strip().lower() in ("application_description", "urn:intuitem:risk:req_node:appsec:application_description")
+                and question_identifier
+                and ("lifecycle" in str(question_identifier).lower() or str(question_identifier).strip().lower().endswith(":q3"))
+            ):
+                alt_ra = requirement_assessment_dict.get_requirement_assessment_by_identifier(
+                    compliance_assessment_id, "application_lifecycle"
+                )
+                if alt_ra is not None:
+                    alt_questions = alt_ra.get_questions()
+                    alt_q_urn = _resolve_question_urn(alt_questions, question_identifier) or (
+                        next(iter(alt_questions)) if len(alt_questions) == 1 else None
+                    )
+                    if alt_q_urn is not None:
+                        ra = alt_ra
+                        questions = alt_questions
+                        question_urn = alt_q_urn
+
+            entry = pending.setdefault(ra.get_id(), {"ra": ra, "answers": {}, "result": None, "observation": None})
 
             if question_urn is None:
                 errors.append({
@@ -257,6 +297,8 @@ def import_compliance_answers(answers_path, compliance_assessment_id, requiremen
                         entry["answers"][question_urn] = resolved_value
                 else:
                     entry["answers"][question_urn] = answer_raw
+        else:
+            entry = pending.setdefault(ra.get_id(), {"ra": ra, "answers": {}, "result": None, "observation": None})
 
         if row.get("result"):
             entry["result"] = row.get("result")

@@ -255,6 +255,39 @@ def derive_confidentiality_impact(answers, conf_map, qty_map):
     return final_conf, impact_level
 
 
+def derive_availability_impact(answers, avail_map):
+    """Derive availability score (0-3) and impact level (1-4) from assessment answers.
+
+    Returns ``(avail_score, impact_level)`` when a mapped availability choice is present,
+    or ``(None, None)`` when no availability choice matches ``avail_map``.
+    """
+    if not isinstance(answers, dict) or not isinstance(avail_map, dict) or not avail_map:
+        return None, None
+
+    matched_scores = []
+    for question, answer in answers.items():
+        vals = answer if isinstance(answer, (list, tuple)) else [answer]
+        for v in vals:
+            ans_str = str(v or "").strip()
+            if not ans_str:
+                continue
+            if ans_str in avail_map:
+                matched_scores.append(int(avail_map[ans_str]))
+                continue
+            ans_low = ans_str.lower()
+            for k, score in avail_map.items():
+                k_low = str(k).lower()
+                if ans_low == k_low or (k_low and k_low in ans_low):
+                    matched_scores.append(int(score))
+                    break
+
+    if not matched_scores:
+        return None, None
+
+    final_avail = min(3, max(0, max(matched_scores)))
+    return final_avail, final_avail + 1
+
+
 class ComplianceAssessmentDict:
     """Manage a collection of compliance assessments and related API operations."""
 
@@ -540,12 +573,18 @@ class ComplianceAssessmentDict:
                                 break
 
                     # Handle confidentiality with GDPR personal data category & quantity multiplier
+                    # Only update confidentiality when answers actually reference confidentiality choices
                     conf_map = criticality_mapping.get("confidentiality", {})
                     qty_map = criticality_mapping.get("quantity_multiplier", {})
-                    final_conf, _ = derive_confidentiality_impact(answers, conf_map, qty_map)
-                    for asset_id in asset_ids:
-                        utils.log(f"Updating confidentiality for asset ID: {asset_id} to {final_conf}")
-                        asset_dict.update_asset_criticality(asset_id, "confidentiality", final_conf)
+                    has_conf_answer = any(
+                        str(ans) in conf_map or str(ans) in qty_map
+                        for ans in answers.values()
+                    )
+                    if has_conf_answer:
+                        final_conf, _ = derive_confidentiality_impact(answers, conf_map, qty_map)
+                        for asset_id in asset_ids:
+                            utils.log(f"Updating confidentiality for asset ID: {asset_id} to {final_conf}")
+                            asset_dict.update_asset_criticality(asset_id, "confidentiality", final_conf)
 
                     # Update other criteria (integrity, availability)
                     for criteria_question in ("integrity", "availability"):
@@ -626,6 +665,12 @@ class ComplianceAssessmentDict:
                 utils.log(f"Risk scenario likelihood node: {risk_scenario.get('likelihood', '')}")
 
                 impact_mapping = framework_file.get_impact_mapping()
+                crit_map = (
+                    framework_file.get_criticality_mapping()
+                    if hasattr(framework_file, "get_criticality_mapping")
+                    else {}
+                )
+                avail_mapping = (crit_map.get("availability") if isinstance(crit_map, dict) else None) or impact_mapping
                 quantity_multiplier_map = (
                     framework_file.get_quantity_multiplier_mapping()
                     if hasattr(framework_file, "get_quantity_multiplier_mapping")
@@ -633,21 +678,39 @@ class ComplianceAssessmentDict:
                 )
                 impact = None
                 impact_assessment = None
+                fallback_conf_assessment = None
+                fallback_conf_impact = None
                 likelihood_assessment = None
+
+                lh_target = risk_scenario.get('likelihood', '')
+                imp_target = risk_scenario.get('impact', '')
+                is_avail_target = bool(
+                    imp_target and ("availability" in str(imp_target).lower() or "prof.02" in str(imp_target).lower())
+                )
 
                 # Search requirement assessments for matching likelihood and impact nodes
                 for requirement_assessment in requirement_assessments.values():
                     if requirement_assessment.get_compliance_assessment_id() != ca.get_id():
                         continue
-                    lh_target = risk_scenario.get('likelihood', '')
-                    imp_target = risk_scenario.get('impact', '')
+                    ra_urn = requirement_assessment.get_urn() or ''
                     ra_ref = requirement_assessment.get_requirement_ref_id() if hasattr(requirement_assessment, 'get_requirement_ref_id') else ''
-                    if requirement_assessment.get_urn() == lh_target or (ra_ref and lh_target.endswith(f":{ra_ref}")):
+                    if ra_urn == lh_target or (ra_ref and lh_target.endswith(f":{ra_ref}")):
                         likelihood_assessment = requirement_assessment
-                    if requirement_assessment.get_urn() == imp_target or (ra_ref and imp_target.endswith(f":{ra_ref}")):
+                    if ra_urn == imp_target or (ra_ref and imp_target.endswith(f":{ra_ref}")):
                         impact_assessment = requirement_assessment
                         answers = requirement_assessment.get_requirement_json().get('answers', {})
-                        _, impact = derive_confidentiality_impact(answers, impact_mapping, quantity_multiplier_map)
+                        if is_avail_target:
+                            _, impact = derive_availability_impact(answers, avail_mapping)
+                        else:
+                            _, impact = derive_confidentiality_impact(answers, impact_mapping, quantity_multiplier_map)
+                    if is_avail_target and (
+                        "data_classification" in ra_urn.lower() or str(ra_ref).lower() == "data_classification"
+                    ):
+                        fallback_conf_assessment = requirement_assessment
+                        fb_answers = requirement_assessment.get_requirement_json().get('answers', {})
+                        _, fallback_conf_impact = derive_confidentiality_impact(
+                            fb_answers, impact_mapping, quantity_multiplier_map
+                        )
 
                 # Identify requirement assessment IDs associated with this scenario's likelihood (mitigating controls)
                 requirement_assessment_ids = [
@@ -679,6 +742,15 @@ class ComplianceAssessmentDict:
                     and impact_assessment.has_selected_answer()
                     and not impact_assessment.is_unassessed_result()
                 )
+                # Graceful backward compatibility: if an availability impact node is not yet answered
+                # on a legacy assessment, fall back to data_classification when answered.
+                if not impact_answered and is_avail_target and fallback_conf_assessment is not None:
+                    if (
+                        fallback_conf_assessment.has_selected_answer()
+                        and not fallback_conf_assessment.is_unassessed_result()
+                    ):
+                        impact_answered = True
+                        impact = fallback_conf_impact
 
                 # If neither answered nor explicitly declined ('deprecated' control), clean up and skip
                 if (not likelihood_answered or not impact_answered) and not is_design_declined:
@@ -820,7 +892,12 @@ class ComplianceAssessmentDict:
             ca_id = ca.get_id()
             app_ras = ras_by_ca.get(ca_id, [])
             perim_id = ca.get_perimeter_id()
-            if not self._is_pre_production_lifecycle(app_ras):
+            ca_sel_igs = (
+                ca.get_selected_implementation_groups()
+                if hasattr(ca, "get_selected_implementation_groups")
+                else None
+            )
+            if not self._is_pre_production_lifecycle(app_ras, ca_sel_igs):
                 if asset_dict and perim_id and hasattr(asset_dict, "set_asset_lifecycle_stage"):
                     try:
                         asset_id = asset_dict.get_asset_id_from_perimeter_id(perim_id, perimeter_dict)
@@ -867,26 +944,35 @@ class ComplianceAssessmentDict:
         return results
 
     @staticmethod
-    def _is_pre_production_lifecycle(app_ras: list) -> bool:
+    def _is_pre_production_lifecycle(app_ras: list, selected_implementation_groups: list | None = None) -> bool:
         """Return True if the compliance assessment is for a new application in Design or Pre-Go-Live.
 
-        Checks the lifecycle stage question (`application_description:q3`) across the
-        assessment's requirement assessments. Defaults to False (production behavior)
-        when the question is absent or answered as an existing production application.
+        Checks the lifecycle stage question (`application_lifecycle:q1` in v73+ or legacy
+        `application_description:q3`) across the assessment's requirement assessments, and falls
+        back to `selected_implementation_groups` (`new_app` vs `existing_app`) when the lifecycle
+        question is hidden/unanswered. Defaults to False (production behavior) otherwise.
         """
         for ra in app_ras:
             answers = ra.get_answers() if hasattr(ra, "get_answers") else None
             if not isinstance(answers, dict) or not answers:
                 continue
+            ra_ref = str(getattr(ra, "get_requirement_ref_id", lambda: "")() or "").strip().lower()
             for q_key, ans_val in answers.items():
                 q_str = str(q_key).lower()
-                if not (q_str.endswith("application_description:q3") or q_str == "q3" and (ra.get_requirement_ref_id() == "application_description")):
+                is_lifecycle_q = (
+                    q_str.endswith("application_lifecycle:q1")
+                    or (q_str == "q1" and ra_ref == "application_lifecycle")
+                    or q_str.endswith("application_description:q3")
+                    or (q_str == "q3" and ra_ref == "application_description")
+                )
+                if not is_lifecycle_q:
                     continue
                 vals = ans_val if isinstance(ans_val, (list, tuple)) else [ans_val]
                 for v in vals:
                     v_str = str(v).strip().lower()
                     if (
-                        v_str.endswith("application_description:q3:c1")
+                        v_str.endswith("application_lifecycle:q1:c1")
+                        or v_str.endswith("application_description:q3:c1")
                         or "to be built" in v_str
                         or "new application" in v_str
                         or "design / architecture" in v_str
@@ -894,13 +980,24 @@ class ComplianceAssessmentDict:
                     ):
                         return True
                     if (
-                        v_str.endswith("application_description:q3:c2")
+                        v_str.endswith("application_lifecycle:q1:c2")
+                        or v_str.endswith("application_description:q3:c2")
                         or v_str.endswith("application_description:q3:c3")
                         or "existing app" in v_str
                         or "existing application" in v_str
                         or "in production" in v_str
                     ):
                         return False
+
+        if selected_implementation_groups:
+            ig_norm = {
+                str(g.get("ref_id") or g.get("name") or g if isinstance(g, dict) else g).strip().lower()
+                for g in selected_implementation_groups
+                if g
+            }
+            if any(x in ig_norm for x in ("new_app", "new application profiling (to be built)")):
+                if not any(x in ig_norm for x in ("existing_app", "existing application profiling & track assignment")):
+                    return True
         return False
 
     @staticmethod
@@ -1046,7 +1143,12 @@ class ComplianceAssessmentDict:
                 if ra.get_compliance_assessment_id() == ca_id
             ]
 
-            is_pre_production = self._is_pre_production_lifecycle(app_ras)
+            ca_sel_igs = (
+                ca.get_selected_implementation_groups()
+                if hasattr(ca, "get_selected_implementation_groups")
+                else None
+            )
+            is_pre_production = self._is_pre_production_lifecycle(app_ras, ca_sel_igs)
 
             created_findings_count = 0
             for ra in app_ras:

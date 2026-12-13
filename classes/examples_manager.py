@@ -2178,13 +2178,20 @@ class ExamplesManager:
         initial_asset_stage = None
         if implementation_groups:
             ig_lower = {str(g).strip().lower() for g in implementation_groups if g}
-            if "new_app" in ig_lower:
+            if any(x in ig_lower for x in ("new_app", "new application profiling (to be built)")):
                 initial_asset_stage = "planned"
-            elif "existing_app" in ig_lower:
+            elif any(x in ig_lower for x in ("existing_app", "existing application profiling & track assignment")):
                 initial_asset_stage = "active"
-        asset = asset_dict.create_asset(app_name, "PR", folder_id, owner_id=assignee_id)
+        try:
+            asset = asset_dict.create_asset(
+                app_name, "PR", folder_id, owner_id=assignee_id, lifecycle_stage=initial_asset_stage
+            )
+        except TypeError:
+            asset = asset_dict.create_asset(app_name, "PR", folder_id, owner_id=assignee_id)
         asset_dict.reload()
         asset_id = asset_dict.get_asset_id_from_perimeter_name(app_name)
+        if not asset_id and asset is not None:
+            asset_id = asset.get_id() if hasattr(asset, "get_id") else (asset.get("id") if isinstance(asset, dict) else None)
         if asset_id and assignee_id:
             for a in asset_dict.get_assets():
                 if a.get_id() == asset_id:
@@ -2203,6 +2210,37 @@ class ExamplesManager:
                 ca_obj = ca
                 break
 
+        # When the orchestrator explicitly creates an SbD ('new_app') or Existing App ('existing_app')
+        # intake, omit 'lifecycle_selection' (matched by ref_id, name, or URN) so CISO Assistant hides
+        # the redundant "What is the current lifecycle stage of the application?" screen from the respondent.
+        def _is_lifecycle_selection_ig(val: Any) -> bool:
+            s = str(val or "").strip().lower()
+            return (
+                s == "lifecycle_selection"
+                or s == "application lifecycle stage selection"
+                or s.endswith(":lifecycle_selection")
+            )
+
+        effective_igs = None
+        intake_lifecycle_mode = None
+        if implementation_groups is not None:
+            ig_lower_check = {str(g).strip().lower() for g in implementation_groups if g}
+            if any(x in ig_lower_check for x in ("new_app", "new application profiling (to be built)")) and not any(
+                x in ig_lower_check for x in ("existing_app", "existing application profiling & track assignment")
+            ):
+                intake_lifecycle_mode = "new_app"
+            elif any(
+                x in ig_lower_check for x in ("existing_app", "existing application profiling & track assignment")
+            ) and not any(x in ig_lower_check for x in ("new_app", "new application profiling (to be built)")):
+                intake_lifecycle_mode = "existing_app"
+            if intake_lifecycle_mode:
+                effective_igs = [
+                    g for g in implementation_groups
+                    if not _is_lifecycle_selection_ig(g)
+                ]
+            else:
+                effective_igs = list(implementation_groups)
+
         if not ca_obj:
             payload = {
                 "name": ca_name,
@@ -2212,10 +2250,18 @@ class ExamplesManager:
                 "score_calculation_method": AUDITOR_SCORE_METHOD,
                 "field_visibility": self.get_framework_field_visibility(framework_ref or framework_ref_or_name or framework_id),
             }
-            if implementation_groups is not None:
-                payload["selected_implementation_groups"] = resolve_implementation_groups(
-                    implementation_groups, framework or framework_id
-                )
+            if effective_igs is not None:
+                try:
+                    resolved_igs = resolve_implementation_groups(
+                        effective_igs, framework or framework_id, target_key="ref_id"
+                    )
+                except TypeError:
+                    resolved_igs = resolve_implementation_groups(
+                        effective_igs, framework or framework_id
+                    )
+                if intake_lifecycle_mode:
+                    resolved_igs = [g for g in resolved_igs if not _is_lifecycle_selection_ig(g)]
+                payload["selected_implementation_groups"] = resolved_igs
             else:
                 add_default_implementation_groups(payload, framework or framework_id)
             ca_response = utils.get_return("/api/compliance-assessments/", method="POST", payload=payload)
@@ -2224,8 +2270,20 @@ class ExamplesManager:
             compliance_dict.reload()
             ca_id = ca_response.get("id") if isinstance(ca_response, dict) else ""
             ca_obj = compliance_dict.get_compliance_assessments().get(ca_id)
-        elif implementation_groups is not None and hasattr(ca_obj, "set_selected_implementation_groups"):
-            ca_obj.set_selected_implementation_groups(implementation_groups)
+            # Some CISO Assistant versions ignore selected_implementation_groups on POST and apply
+            # default_selected groups instead; enforce effective_igs via PATCH before requirement assignment.
+            if ca_obj and effective_igs is not None and hasattr(ca_obj, "set_selected_implementation_groups"):
+                current_sel = ca_obj.get_selected_implementation_groups() if hasattr(ca_obj, "get_selected_implementation_groups") else []
+                expected_refs = set(payload.get("selected_implementation_groups") or [])
+                current_refs = set(
+                    resolve_implementation_groups(current_sel, framework or framework_id, target_key="ref_id")
+                    if current_sel
+                    else []
+                )
+                if current_refs != expected_refs:
+                    ca_obj.set_selected_implementation_groups(effective_igs)
+        elif effective_igs is not None and hasattr(ca_obj, "set_selected_implementation_groups"):
+            ca_obj.set_selected_implementation_groups(effective_igs)
 
         ca_id = ca_obj.get_id()
 
@@ -2256,6 +2314,59 @@ class ExamplesManager:
                 utils.log(f"Loaded {len(req_ids)} requirement assessment(s) for {ca_name}", level=logging.INFO)
                 break
             time.sleep(0.5)
+
+        # Step 8b: Pre-populate hidden lifecycle stage answer when created via SbD or Existing App intake
+        if intake_lifecycle_mode and req_ids:
+            try:
+                all_ras = compliance_dict.requirement_assessments.get_requirement_assessments().values()
+                ca_ras = [ra for ra in all_ras if ra.get_compliance_assessment_id() == ca_id]
+                lifecycle_ra = next(
+                    (
+                        ra for ra in ca_ras
+                        if str(getattr(ra, "get_requirement_ref_id", lambda: "")() or "").strip().lower() == "application_lifecycle"
+                        or str(ra.get_urn() or "").endswith(":application_lifecycle")
+                    ),
+                    None,
+                )
+                choice_suffix = "c1" if intake_lifecycle_mode == "new_app" else "c2"
+                if lifecycle_ra is not None:
+                    cur_lc_answers = lifecycle_ra.get_answers() or {}
+                    has_lc_answer = any(
+                        v is not None and str(v).strip() != ""
+                        for v in cur_lc_answers.values()
+                    )
+                    if not has_lc_answer:
+                        lifecycle_ra.update_answers(
+                            {
+                                "urn:intuitem:risk:req_node:appsec:application_lifecycle:q1": (
+                                    f"urn:intuitem:risk:req_node:appsec:application_lifecycle:q1:{choice_suffix}"
+                                )
+                            },
+                            merge=True,
+                        )
+                        # Reload CA so Step 9 sees the newly triggered new_app / existing_app IG
+                        compliance_dict.reload()
+                        ca_obj = compliance_dict.get_compliance_assessments().get(ca_id) or ca_obj
+                elif lifecycle_ra is None:
+                    # Legacy v72 fallback: pre-populate application_description:q3 if present
+                    desc_ra = next(
+                        (
+                            ra for ra in ca_ras
+                            if str(getattr(ra, "get_requirement_ref_id", lambda: "")() or "").strip().lower() == "application_description"
+                            or str(ra.get_urn() or "").endswith(":application_description")
+                        ),
+                        None,
+                    )
+                    if desc_ra is not None:
+                        desc_qs = desc_ra.get_questions() if hasattr(desc_ra, "get_questions") else {}
+                        q3_key = "urn:intuitem:risk:req_node:appsec:application_description:q3"
+                        if q3_key in (desc_qs or {}) and not (desc_ra.get_answers() or {}).get(q3_key):
+                            desc_ra.update_answers({q3_key: f"{q3_key}:{choice_suffix}"}, merge=True)
+            except Exception as lc_exc:
+                utils.log(
+                    f"Could not pre-populate hidden lifecycle stage for '{app_name}': {lc_exc}",
+                    level=logging.WARNING,
+                )
 
         # Step 9: Verify requirement assignment is created and started
         compliance_dict.requirement_assignments.reload()
@@ -3174,7 +3285,9 @@ class ExamplesManager:
 
             if is_design_declined and (not sim_sc or matching_ra is None or not matching_ra.has_selected_answer()):
                 scaled_likelihood = 4
-                scaled_impact = (sim_sc or {}).get("scaled_impact") or self._resolve_application_impact_from_ras(app_ras)
+                scaled_impact = (sim_sc or {}).get("scaled_impact") or self._resolve_scenario_impact_from_ras(
+                    app_ras, risk_scenario.get("impact", "")
+                )
             else:
                 scaled_likelihood = sim_sc["scaled_likelihood"]
                 scaled_impact = sim_sc["scaled_impact"]
@@ -4105,15 +4218,37 @@ class ExamplesManager:
         )
 
     @staticmethod
-    def _resolve_application_impact_from_ras(app_ras: list, default_impact: int = 2) -> int:
-        """Derive a 1-4 risk impact level from data classification answers when available."""
+    def _resolve_application_impact_from_ras(
+        app_ras: list,
+        default_impact: int = 2,
+        objective: str = "confidentiality",
+    ) -> int:
+        """Derive a 1-4 risk impact level from classification answers when available.
+
+        Args:
+            app_ras: List of RequirementAssessment objects for the application.
+            default_impact: Fallback impact level (1-4) if no matching node is answered.
+            objective: ``"confidentiality"`` (default, reads ``data_classification``) or
+                ``"availability"`` (reads ``availability_classification`` / ``vendor_availability`` /
+                ``PROF.02``, falling back to ``data_classification`` if unanswered).
+        """
+        obj_lower = str(objective or "confidentiality").strip().lower()
+        is_avail = obj_lower == "availability"
+
         for ra in app_ras or []:
             req_ref = (
                 getattr(ra, "get_requirement_ref_id", lambda: "")() or ""
             ).strip().lower()
             req_urn = (getattr(ra, "get_urn", lambda: "")() or "").strip().lower()
-            if "data_classification" not in req_ref and "data_classification" not in req_urn:
-                continue
+            if is_avail:
+                if not any(
+                    k in req_ref or k in req_urn
+                    for k in ("availability_classification", "vendor_availability", "prof.02")
+                ):
+                    continue
+            else:
+                if "data_classification" not in req_ref and "data_classification" not in req_urn:
+                    continue
 
             answers = ra.get_answers() if hasattr(ra, "get_answers") else None
             if isinstance(answers, dict):
@@ -4121,14 +4256,24 @@ class ExamplesManager:
                     vals = ans_val if isinstance(ans_val, (list, tuple)) else [ans_val]
                     for v in vals:
                         v_str = str(v or "").strip().lower()
-                        if v_str.endswith(":c4") or "secret" in v_str:
-                            return 4
-                        if v_str.endswith(":c3") or "confidential" in v_str:
-                            return 3
-                        if v_str.endswith(":c2") or "internal" in v_str:
-                            return 2
-                        if v_str.endswith(":c1") or "public" in v_str:
-                            return 1
+                        if is_avail:
+                            if v_str.endswith(":c4") or "mission-critical" in v_str or "< 4 hours" in v_str or "critical /" in v_str:
+                                return 4
+                            if v_str.endswith(":c3") or "business-critical" in v_str or "high /" in v_str or "4-24 hours" in v_str:
+                                return 3
+                            if v_str.endswith(":c2") or "standard business" in v_str or "medium /" in v_str or "24-72 hours" in v_str:
+                                return 2
+                            if v_str.endswith(":c1") or "non-critical" in v_str or "low /" in v_str or "> 72 hours" in v_str:
+                                return 1
+                        else:
+                            if v_str.endswith(":c4") or "secret" in v_str:
+                                return 4
+                            if v_str.endswith(":c3") or "confidential" in v_str:
+                                return 3
+                            if v_str.endswith(":c2") or "internal" in v_str:
+                                return 2
+                            if v_str.endswith(":c1") or "public" in v_str:
+                                return 1
 
             score = ra.get_score() if hasattr(ra, "get_score") else None
             if score is not None:
@@ -4139,7 +4284,29 @@ class ExamplesManager:
                 except (TypeError, ValueError):
                     pass
 
+        if is_avail:
+            return ExamplesManager._resolve_application_impact_from_ras(
+                app_ras, default_impact=default_impact, objective="confidentiality"
+            )
         return max(1, min(4, int(default_impact)))
+
+    @classmethod
+    def _resolve_scenario_impact_from_ras(
+        cls,
+        app_ras: list,
+        impact_urn: str | None,
+        default_impact: int = 2,
+    ) -> int:
+        """Resolve 1-4 impact for a specific risk scenario based on its ``impact`` target URN."""
+        imp_low = str(impact_urn or "").strip().lower()
+        objective = (
+            "availability"
+            if ("availability" in imp_low or "prof.02" in imp_low)
+            else "confidentiality"
+        )
+        return cls._resolve_application_impact_from_ras(
+            app_ras, default_impact=default_impact, objective=objective
+        )
 
     @staticmethod
     def _extract_answers_from_ras(app_ras: list) -> list[dict[str, Any]]:
@@ -4213,9 +4380,20 @@ class ExamplesManager:
 
         owner_ids: list[str] = []
         if owner_email:
-            u_id = user_dict.get_user_id_from_email(owner_email)
-            if u_id:
-                owner_ids = [u_id]
+            u_id = user_dict.get_user_id_from_email(owner_email) if hasattr(user_dict, "get_user_id_from_email") else None
+            actor_id = None
+            if hasattr(self, "resolve_actor_id"):
+                try:
+                    actor_id = self.resolve_actor_id(
+                        user_id=u_id,
+                        user_email=owner_email,
+                        folder_id=folder_id,
+                    )
+                except Exception:
+                    actor_id = None
+            resolved_owner = actor_id or u_id
+            if resolved_owner:
+                owner_ids = [resolved_owner]
         if not owner_ids:
             p_owner = perimeter_dict.get_owner_id_from_perimeter_id(perimeter_id)
             if p_owner:
@@ -4300,16 +4478,57 @@ class ExamplesManager:
         skipped_controls: list[dict[str, Any]] = []
         all_controls_summary: list[dict[str, Any]] = []
         status_counts: dict[str, int] = {}
+        commitment_counts: dict[str, int] = {}
 
         # Pre-prioritize newly created design-phase controls (P1 Urgent -> P4 Low)
-        # directly from Data Classification impact (4->P1, 3->P2, 2->P3, 1->P4).
-        scaled_impact = self._resolve_application_impact_from_ras(app_ras, default_impact=2)
+        # from Data Classification impact (confidentiality scenarios) and Availability Classification
+        # impact (availability-driven scenarios like DDoS, Backup/DR, OS patching, SaaS continuity).
+        scaled_impact = self._resolve_application_impact_from_ras(
+            app_ras, default_impact=2, objective="confidentiality"
+        )
+        avail_impact = self._resolve_application_impact_from_ras(
+            app_ras, default_impact=scaled_impact, objective="availability"
+        )
         initial_priority = max(1, min(4, 5 - int(scaled_impact)))
+
+        # Build requirement URN -> impact objective(s) lookup from framework YAML risk scenarios
+        req_objectives: dict[str, set[str]] = {}
+        try:
+            fw_obj_for_prio = FrameworkFile(yaml_path) if yaml_path else None
+            if fw_obj_for_prio:
+                for sc in fw_obj_for_prio.get_risk_scenarios():
+                    lh_u = str(sc.get("likelihood") or "").strip().lower()
+                    imp_u = str(sc.get("impact") or "").strip().lower()
+                    if not lh_u:
+                        continue
+                    obj_name = (
+                        "availability"
+                        if ("availability" in imp_u or "prof.02" in imp_u)
+                        else "confidentiality"
+                    )
+                    req_objectives.setdefault(lh_u, set()).add(obj_name)
+                    req_objectives.setdefault(lh_u.rsplit(":", 1)[-1], set()).add(obj_name)
+        except Exception:
+            pass
 
         for ctrl_spec in extracted.get("controls", []):
             rc_urn = ctrl_spec["urn"]
             rc_ref = ctrl_spec["ref_id"]
             rc_name = ctrl_spec["name"]
+
+            ctrl_objs: set[str] = set()
+            for r_urn in ctrl_spec.get("requirement_urns", []):
+                ctrl_objs.update(req_objectives.get(str(r_urn).strip().lower(), set()))
+            for r_ref in ctrl_spec.get("requirement_ref_ids", []):
+                ctrl_objs.update(req_objectives.get(str(r_ref).strip().lower(), set()))
+
+            if "availability" in ctrl_objs and "confidentiality" in ctrl_objs:
+                ctrl_impact = max(int(scaled_impact), int(avail_impact))
+            elif "availability" in ctrl_objs:
+                ctrl_impact = int(avail_impact)
+            else:
+                ctrl_impact = int(scaled_impact)
+            ctrl_priority = max(1, min(4, 5 - ctrl_impact))
 
             # Resolve reference_control UUID in CISO Assistant
             rc_obj = (
@@ -4335,6 +4554,8 @@ class ExamplesManager:
             existing_ctrl = existing_by_name.get(applied_name)
             if existing_ctrl:
                 cur_status = str(existing_ctrl.get_status() or "to_do").strip().lower()
+                cur_commit_info = self._extract_control_commitment_info(existing_ctrl, fetch_detail=False)
+                cur_commit = cur_commit_info["commitment_state"]
                 if asset_ids:
                     applied_control_dict.ensure_assets_for_control(applied_name, asset_ids)
                 for rid in linked_ra_ids:
@@ -4346,12 +4567,16 @@ class ExamplesManager:
                     "name": applied_name,
                     "reference_control_urn": rc_urn,
                     "status": cur_status,
+                    "commitment_state": cur_commit,
+                    "eta": cur_commit_info["eta"],
+                    "committed_eta": cur_commit_info["committed_eta"],
                     "implementation_groups": ctrl_spec.get("implementation_groups", []),
                     "action": "existing",
                 }
                 existing_controls.append(item)
                 all_controls_summary.append(item)
                 status_counts[cur_status] = status_counts.get(cur_status, 0) + 1
+                commitment_counts[cur_commit] = commitment_counts.get(cur_commit, 0) + 1
                 continue
 
             if not rc_uuid:
@@ -4371,7 +4596,8 @@ class ExamplesManager:
                 "reference_control": rc_uuid,
                 "folder": folder_id,
                 "status": "to_do",
-                "priority": initial_priority,
+                "commitment_state": "in_negotiation",
+                "priority": ctrl_priority,
                 "owner": owner_ids,
                 "assets": asset_ids,
             }
@@ -4383,19 +4609,28 @@ class ExamplesManager:
                 payload["eta"] = eta
 
             res = utils.get_return("/api/applied-controls/", method="POST", payload=payload)
+            # Graceful fallback for older CISO Assistant instances without commitment_state
+            if isinstance(res, dict) and res.get("error") and "commitment_state" in str(res).lower():
+                fallback_payload = {k: v for k, v in payload.items() if k != "commitment_state"}
+                res = utils.get_return("/api/applied-controls/", method="POST", payload=fallback_payload)
+
             if isinstance(res, dict) and not res.get("error") and res.get("id"):
+                created_commit_state = str(res.get("commitment_state") or "in_negotiation").strip().lower()
                 item = {
                     "id": res["id"],
                     "name": applied_name,
                     "reference_control_urn": rc_urn,
                     "status": "to_do",
-                    "priority": initial_priority,
+                    "commitment_state": created_commit_state,
+                    "priority": ctrl_priority,
+                    "eta": res.get("eta") or eta,
                     "implementation_groups": ctrl_spec.get("implementation_groups", []),
                     "action": "created",
                 }
                 created_controls.append(item)
                 all_controls_summary.append(item)
                 status_counts["to_do"] = status_counts.get("to_do", 0) + 1
+                commitment_counts[created_commit_state] = commitment_counts.get(created_commit_state, 0) + 1
             else:
                 skipped_controls.append({
                     "name": applied_name,
@@ -4403,8 +4638,24 @@ class ExamplesManager:
                     "reason": str(res),
                 })
 
-        # Materialize Asset lifecycle_stage: 'implementing' once design controls exist, else 'planned'
-        target_asset_stage = "implementing" if (created_controls or existing_controls) else "planned"
+        # Materialize Asset lifecycle_stage:
+        # Stay 'planned' while design controls are still uncommitted ('in_negotiation' / '--').
+        # Only transition to 'implementing' once controls exist AND Gate 1 triage is complete
+        # (zero uncommitted open controls, or controls already committed/in_progress/active).
+        has_uncommitted_open = any(
+            str(item.get("status") or "to_do").strip().lower() not in ("active", "deprecated")
+            and str(item.get("commitment_state") or "--").strip().lower() in ("--", "in_negotiation")
+            for item in all_controls_summary
+        )
+        has_active_or_committed = any(
+            str(item.get("status") or "").strip().lower() in ("in_progress", "active")
+            or str(item.get("commitment_state") or "").strip().lower() in ("committed", "fulfilled")
+            for item in all_controls_summary
+        )
+        if all_controls_summary and not has_uncommitted_open and has_active_or_committed:
+            target_asset_stage = "implementing"
+        else:
+            target_asset_stage = "planned"
         synced_stage = self._sync_asset_lifecycle_stage(asset_dict, asset_id, target_asset_stage)
 
         return {
@@ -4412,12 +4663,14 @@ class ExamplesManager:
             "framework": extracted.get("framework", fw_ident),
             "implementation_groups": extracted.get("implementation_groups", []),
             "impact_level": scaled_impact,
+            "availability_impact": avail_impact,
             "initial_priority": initial_priority,
             "total_applicable": len(extracted.get("controls", [])),
             "created_count": len(created_controls),
             "existing_count": len(existing_controls),
             "skipped_count": len(skipped_controls),
             "status_counts": status_counts,
+            "commitment_counts": commitment_counts,
             "asset_lifecycle_stage": synced_stage or target_asset_stage,
             "controls": all_controls_summary,
             "skipped": skipped_controls,
@@ -4521,15 +4774,24 @@ class ExamplesManager:
             if f"on {app_name}" in ctrl.get_name() or (asset_id and asset_id in ctrl_asset_ids):
                 app_controls[cid] = ctrl
 
-        # Summarize accepted vs declined controls
+        # Summarize accepted vs declined controls (honoring both status='deprecated' and commitment_state='declined')
         accepted_controls: list[dict[str, Any]] = []
         declined_controls: list[dict[str, Any]] = []
         status_counts: dict[str, int] = {}
+        commitment_counts: dict[str, int] = {}
         for cid, ctrl in app_controls.items():
             st = str(ctrl.get_status() or "to_do").strip().lower()
+            c_info = self._extract_control_commitment_info(ctrl, fetch_detail=False)
+            c_state = c_info["commitment_state"]
             status_counts[st] = status_counts.get(st, 0) + 1
-            entry = {"id": cid, "name": ctrl.get_name(), "status": st}
-            if st in DECLINED_CONTROL_STATUSES:
+            commitment_counts[c_state] = commitment_counts.get(c_state, 0) + 1
+            entry = {
+                "id": cid,
+                "name": ctrl.get_name(),
+                "status": st,
+                "commitment_state": c_state,
+            }
+            if c_info["is_declined"]:
                 declined_controls.append(entry)
             else:
                 accepted_controls.append(entry)
@@ -4585,7 +4847,12 @@ class ExamplesManager:
             if isinstance(created_ra, dict):
                 risk_assessment_id = created_ra.get("id")
 
-        scaled_impact = self._resolve_application_impact_from_ras(app_ras, default_impact=default_impact)
+        scaled_impact = self._resolve_application_impact_from_ras(
+            app_ras, default_impact=default_impact, objective="confidentiality"
+        )
+        avail_impact = self._resolve_application_impact_from_ras(
+            app_ras, default_impact=scaled_impact, objective="availability"
+        )
 
         if vuln_dict and declined_controls and hasattr(vuln_dict, "provision_vulnerabilities_from_framework"):
             vuln_dict.provision_vulnerabilities_from_framework(
@@ -4640,8 +4907,10 @@ class ExamplesManager:
             active_ids: list[str] = []
             planned_ids: list[str] = []
             for cid in matched_ctrl_ids:
-                st = str(app_controls[cid].get_status() or "").strip().lower()
-                if st in DECLINED_CONTROL_STATUSES:
+                ctrl_obj = app_controls[cid]
+                st = str(ctrl_obj.get_status() or "").strip().lower()
+                c_info = self._extract_control_commitment_info(ctrl_obj, fetch_detail=False)
+                if c_info["is_declined"]:
                     declined_ids.append(cid)
                 elif st == "active":
                     active_ids.append(cid)
@@ -4682,14 +4951,18 @@ class ExamplesManager:
                     if tid and tid not in threat_ids:
                         threat_ids.append(tid)
 
+                sc_impact = self._resolve_scenario_impact_from_ras(
+                    app_ras, sc_def.get("impact", ""), default_impact=default_impact
+                )
+
                 risk_scenario_dict.create_risk_scenario(
                     sc_name,
                     sc_def.get("description", ""),
                     risk_assessment_id,
                     declined_likelihood,
-                    scaled_impact,
+                    sc_impact,
                     1,
-                    scaled_impact,
+                    sc_impact,
                     existing_mitigations,
                     planned_mitigations,
                     asset_ids,
@@ -4710,14 +4983,656 @@ class ExamplesManager:
             "app_name": app_name,
             "framework": fw_ident,
             "impact_level": scaled_impact,
+            "availability_impact": avail_impact,
             "accepted_count": len(accepted_controls),
             "declined_count": len(declined_controls),
             "status_counts": status_counts,
+            "commitment_counts": commitment_counts,
             "risk_scenarios_created": scenarios_created,
             "partial_decline_scenarios": partial_decline_scenarios,
             "risk_scenarios_removed": scenarios_removed,
             "accepted_controls": accepted_controls,
             "declined_controls": declined_controls,
+        }
+
+    # -----------------------------------------------------------------------
+    # Native Control Commitment (Gate 1: Design Commitment & Tracking)
+    # -----------------------------------------------------------------------
+
+    @staticmethod
+    def _extract_control_commitment_info(ctrl: Any, fetch_detail: bool = False) -> dict[str, Any]:
+        """Safely extract native CISO Assistant commitment metadata from an AppliedControl or mock."""
+        from datetime import date
+        from classes.controls.applied import COMMITMENT_STATES, DECLINED_CONTROL_STATUSES
+
+        raw_json = ctrl.get_json() if hasattr(ctrl, "get_json") else (ctrl if isinstance(ctrl, dict) else {})
+        c_json = dict(raw_json) if isinstance(raw_json, dict) else {}
+
+        ctrl_id = c_json.get("id") or (ctrl.get_id() if hasattr(ctrl, "get_id") and callable(ctrl.get_id) else None)
+        if not isinstance(ctrl_id, str):
+            ctrl_id = None
+
+        # Detail-only fields in CISO Assistant API: commitment_notes, commitment_date,
+        # committed_by, commitment_reopen_count, commitment_history.
+        detail_keys = ("commitment_notes", "committed_by", "commitment_reopen_count", "commitment_history")
+        if fetch_detail and ctrl_id and "commitment_state" in c_json and not any(k in c_json for k in detail_keys):
+            try:
+                det = utils.get_return(f"/api/applied-controls/{ctrl_id}/", log_errors=False)
+                if isinstance(det, dict) and not det.get("error") and det.get("id"):
+                    c_json.update(det)
+            except Exception:
+                pass
+
+        st_raw = ctrl.get_status() if hasattr(ctrl, "get_status") and callable(ctrl.get_status) else c_json.get("status")
+        status = str(st_raw or "to_do").strip().lower()
+
+        has_commit_field = "commitment_state" in c_json and c_json.get("commitment_state") is not None
+        raw_cs = c_json.get("commitment_state")
+        if isinstance(raw_cs, dict):
+            raw_cs = raw_cs.get("value") or raw_cs.get("id") or raw_cs.get("name")
+        c_state = str(raw_cs or "--").strip().lower()
+        if c_state not in COMMITMENT_STATES:
+            c_state = "--"
+
+        eta_raw = c_json.get("eta")
+        eta_str = str(eta_raw).strip()[:10] if eta_raw else None
+        c_eta_raw = c_json.get("committed_eta")
+        c_eta_str = str(c_eta_raw).strip()[:10] if c_eta_raw else None
+        c_date_raw = c_json.get("commitment_date")
+        c_date_str = str(c_date_raw).strip()[:10] if c_date_raw else None
+
+        c_notes = str(c_json.get("commitment_notes") or "").strip()
+        obs_str = str(c_json.get("observation") or "").strip()
+
+        raw_by = c_json.get("committed_by")
+        if isinstance(raw_by, dict):
+            committed_by = raw_by.get("str") or raw_by.get("email") or raw_by.get("name") or raw_by.get("id")
+        else:
+            committed_by = str(raw_by).strip() if raw_by else None
+
+        try:
+            reopen_count = int(c_json.get("commitment_reopen_count") or 0)
+        except (TypeError, ValueError):
+            reopen_count = 0
+
+        history = c_json.get("commitment_history")
+        history_list = list(history) if isinstance(history, list) else []
+
+        eta_slipped = False
+        if eta_str and c_eta_str:
+            try:
+                eta_slipped = date.fromisoformat(eta_str) > date.fromisoformat(c_eta_str)
+            except ValueError:
+                eta_slipped = False
+
+        is_declined = (status in DECLINED_CONTROL_STATUSES) or (c_state == "declined")
+        decline_justification = c_notes or obs_str
+
+        return {
+            "status": status,
+            "has_commitment_field": has_commit_field,
+            "commitment_state": c_state,
+            "eta": eta_str,
+            "committed_eta": c_eta_str,
+            "commitment_date": c_date_str,
+            "commitment_notes": c_notes,
+            "observation": obs_str,
+            "committed_by": committed_by,
+            "commitment_reopen_count": reopen_count,
+            "commitment_history": history_list,
+            "eta_slipped": eta_slipped,
+            "is_declined": is_declined,
+            "decline_justification": decline_justification,
+            "link": str(c_json.get("link") or "").strip() or None,
+            "effort": str(c_json.get("effort") or "").strip() or None,
+            "owner": c_json.get("owner") or [],
+        }
+
+    def get_design_commitments(
+        self,
+        app_name: str,
+        framework_ref_or_name: str | None = None,
+        as_of_date: str | None = None,
+        include_details: bool = True,
+    ) -> dict[str, Any]:
+        """Inspect native control commitments and evaluate Gate 1 (Design Commitment Gate).
+
+        Gate 1 verifies that 100% of applicable SbD controls have been formally triaged out of
+        ``in_negotiation`` / ``--`` into ``committed``, ``fulfilled``, or ``declined`` (with
+        written justification and evaluated Risk Scenarios for declines).
+        """
+        from datetime import date, datetime, timezone
+
+        ref_date = (
+            date.fromisoformat(str(as_of_date).strip()[:10])
+            if as_of_date
+            else datetime.now(timezone.utc).date()
+        )
+
+        def _parse_priority(raw_prio: Any) -> int | None:
+            if raw_prio is None or isinstance(raw_prio, bool):
+                return None
+            if isinstance(raw_prio, dict):
+                raw_prio = raw_prio.get("id") if raw_prio.get("id") is not None else raw_prio.get("value")
+            try:
+                val = int(str(raw_prio).strip().lstrip("Pp"))
+                return val if 1 <= val <= 4 else None
+            except (TypeError, ValueError):
+                return None
+
+        data = self._init_data(force_reload=True)
+        perimeter_dict = data["perimeter_dict"]
+        asset_dict = data["asset_dict"]
+        compliance_dict = data.get("compliance_assessment_dict") or data["compliance_dict"]
+        applied_control_dict = data["applied_control_dict"]
+        risk_assessment_dict = data["risk_assessment_dict"]
+        risk_scenario_dict = data["risk_scenario_dict"]
+
+        perimeter_id = perimeter_dict.get_id_from_name(app_name)
+        if not perimeter_id:
+            raise ValueError(f"Application perimeter '{app_name}' was not found in CISO Assistant.")
+
+        asset_id = asset_dict.get_asset_id_from_perimeter_id(perimeter_id, perimeter_dict)
+
+        ca_coll = (
+            compliance_dict.get_compliance_assessments()
+            if hasattr(compliance_dict, "get_compliance_assessments")
+            else compliance_dict.get_assessments()
+        )
+        ca_items = ca_coll.values() if isinstance(ca_coll, dict) else ca_coll
+        ca_obj = next((ca for ca in ca_items if ca.get_perimeter_id() == perimeter_id), None)
+        ca_id = ca_obj.get_id() if ca_obj else None
+        app_ras = (
+            [
+                ra for ra in compliance_dict.requirement_assessments.get_requirement_assessments().values()
+                if ra.get_compliance_assessment_id() == ca_id
+            ]
+            if ca_id
+            else []
+        )
+        ca_selected_igs = (
+            ca_obj.get_selected_implementation_groups()
+            if ca_obj and hasattr(ca_obj, "get_selected_implementation_groups")
+            else None
+        )
+        is_pre_production = compliance_dict._is_pre_production_lifecycle(app_ras, ca_selected_igs)
+
+        # Gather all applied controls for this application
+        app_controls = {}
+        for cid, ctrl in applied_control_dict.get_controls().items():
+            ctrl_assets = (ctrl.get_json() or {}).get("assets") or []
+            ctrl_asset_ids = [a.get("id") if isinstance(a, dict) else a for a in ctrl_assets]
+            if f"on {app_name}" in ctrl.get_name() or (asset_id and asset_id in ctrl_asset_ids):
+                app_controls[cid] = ctrl
+
+        # Check Risk Scenarios for declined-control evaluation status
+        ra_coll = (
+            risk_assessment_dict.get_risk_assessments()
+            if hasattr(risk_assessment_dict, "get_risk_assessments")
+            else risk_assessment_dict.get_assessments()
+        )
+        ra_items = ra_coll.values() if isinstance(ra_coll, dict) else ra_coll
+        perimeter_ra_ids = {
+            r_assess.get_id()
+            for r_assess in ra_items
+            if r_assess.get_perimeter_id() == perimeter_id
+        }
+        sc_coll = (
+            risk_scenario_dict.get_risk_scenarios()
+            if hasattr(risk_scenario_dict, "get_risk_scenarios")
+            else {}
+        )
+        sc_items = sc_coll.values() if isinstance(sc_coll, dict) else sc_coll
+        perimeter_scenarios = []
+        for sc in sc_items:
+            sc_json = sc.get_json() if hasattr(sc, "get_json") else (sc if isinstance(sc, dict) else {})
+            sc_ra = sc_json.get("risk_assessment")
+            sc_ra_id = sc_ra.get("id") if isinstance(sc_ra, dict) else sc_ra
+            if sc_ra_id in perimeter_ra_ids:
+                perimeter_scenarios.append(sc_json)
+
+        commitment_counts: dict[str, int] = {
+            "in_negotiation": 0,
+            "committed": 0,
+            "declined": 0,
+            "fulfilled": 0,
+            "--": 0,
+        }
+        controls_list: list[dict[str, Any]] = []
+        uncommitted_controls: list[dict[str, Any]] = []
+        committed_without_eta: list[dict[str, Any]] = []
+        declined_controls: list[dict[str, Any]] = []
+        declined_without_justification: list[dict[str, Any]] = []
+        eta_slipped_controls: list[dict[str, Any]] = []
+        reopened_controls: list[dict[str, Any]] = []
+        sync_mismatch_controls: list[dict[str, Any]] = []
+
+        for cid, ctrl in app_controls.items():
+            c_json = ctrl.get_json() or {}
+            c_info = self._extract_control_commitment_info(ctrl, fetch_detail=include_details)
+            c_state = c_info["commitment_state"]
+            st = c_info["status"]
+            prio_val = _parse_priority(c_json.get("priority"))
+            eta_str = c_info["eta"]
+
+            is_overdue = False
+            if eta_str and st != "active" and not c_info["is_declined"]:
+                try:
+                    is_overdue = date.fromisoformat(eta_str) < ref_date
+                except ValueError:
+                    is_overdue = False
+
+            commitment_counts[c_state] = commitment_counts.get(c_state, 0) + 1
+
+            owners_readable = []
+            for o in c_info["owner"]:
+                if isinstance(o, dict):
+                    owners_readable.append(o.get("str") or o.get("email") or o.get("id") or "")
+                elif o:
+                    owners_readable.append(str(o))
+
+            entry = {
+                "id": cid,
+                "name": ctrl.get_name(),
+                "status": st,
+                "priority": prio_val,
+                "commitment_state": c_state,
+                "eta": eta_str,
+                "committed_eta": c_info["committed_eta"],
+                "commitment_date": c_info["commitment_date"],
+                "commitment_notes": c_info["commitment_notes"],
+                "committed_by": c_info["committed_by"],
+                "commitment_reopen_count": c_info["commitment_reopen_count"],
+                "commitment_history": c_info["commitment_history"],
+                "eta_slipped": c_info["eta_slipped"],
+                "is_overdue": is_overdue,
+                "is_declined": c_info["is_declined"],
+                "decline_justification": c_info["decline_justification"],
+                "observation": c_info["observation"],
+                "link": c_info["link"],
+                "effort": c_info["effort"],
+                "owners": [o for o in owners_readable if o],
+            }
+            controls_list.append(entry)
+
+            if c_info["is_declined"]:
+                declined_controls.append(entry)
+                if not c_info["decline_justification"]:
+                    declined_without_justification.append(entry)
+            elif st == "active":
+                if c_state in ("in_negotiation", "committed"):
+                    sync_mismatch_controls.append(entry)
+            else:
+                if c_state in ("--", "in_negotiation"):
+                    uncommitted_controls.append(entry)
+                elif c_state == "committed" and not eta_str:
+                    committed_without_eta.append(entry)
+                elif c_state == "fulfilled":
+                    sync_mismatch_controls.append(entry)
+
+            if c_info["eta_slipped"]:
+                eta_slipped_controls.append(entry)
+            if c_info["commitment_reopen_count"] > 0:
+                reopened_controls.append(entry)
+
+        controls_list.sort(key=lambda x: (x["priority"] if x["priority"] is not None else 9, x["name"].lower()))
+
+        blockers: list[str] = []
+        warnings: list[str] = []
+
+        if not app_controls:
+            blockers.append(
+                f"No applied controls found for '{app_name}'. Provision the Design Control Checklist first."
+            )
+        if uncommitted_controls:
+            blockers.append(
+                f"{len(uncommitted_controls)} control(s) are still uncommitted ('in_negotiation' / '--'). "
+                "Commit (with target ETA) or decline every control to pass the Design Commitment Gate."
+            )
+        if committed_without_eta:
+            blockers.append(
+                f"{len(committed_without_eta)} committed control(s) are missing a target ETA."
+            )
+        if declined_without_justification:
+            blockers.append(
+                f"{len(declined_without_justification)} declined control(s) are missing written justification (commitment_notes or observation)."
+            )
+        if declined_controls and not perimeter_scenarios:
+            blockers.append(
+                f"{len(declined_controls)} declined control(s) have not been evaluated into Risk Scenarios yet. "
+                f"Run '--evaluate-design {app_name}'."
+            )
+
+        if eta_slipped_controls:
+            warnings.append(
+                f"{len(eta_slipped_controls)} control(s) have slipped past their originally committed ETA."
+            )
+        if reopened_controls:
+            warnings.append(
+                f"{len(reopened_controls)} control(s) have had their commitment reopened at least once."
+            )
+        if sync_mismatch_controls:
+            warnings.append(
+                f"{len(sync_mismatch_controls)} control(s) have a status/commitment mismatch (e.g., active but not marked 'fulfilled')."
+            )
+
+        total_controls = len(app_controls)
+        triaged_count = total_controls - len(uncommitted_controls)
+        commitment_pct = round((triaged_count / total_controls) * 100.0, 1) if total_controls else 0.0
+        commitment_ready = len(blockers) == 0
+        if commitment_ready:
+            commitment_gate_status = "ready"
+        elif total_controls > 0 and uncommitted_controls and len(blockers) == 1:
+            commitment_gate_status = "in_negotiation"
+        else:
+            commitment_gate_status = "blocked"
+
+        return {
+            "app_name": app_name,
+            "perimeter_id": perimeter_id,
+            "asset_id": asset_id,
+            "is_pre_production": is_pre_production,
+            "as_of_date": ref_date.isoformat(),
+            "commitment_ready": commitment_ready,
+            "commitment_gate_status": commitment_gate_status,
+            "commitment_pct": commitment_pct,
+            "total_controls": total_controls,
+            "triaged_count": triaged_count,
+            "uncommitted_count": len(uncommitted_controls),
+            "committed_count": commitment_counts.get("committed", 0),
+            "fulfilled_count": commitment_counts.get("fulfilled", 0),
+            "declined_count": len(declined_controls),
+            "eta_slipped_count": len(eta_slipped_controls),
+            "reopened_count": len(reopened_controls),
+            "commitment_counts": commitment_counts,
+            "blockers": blockers,
+            "warnings": warnings,
+            "controls": controls_list,
+            "uncommitted_controls": uncommitted_controls,
+            "committed_without_eta": committed_without_eta,
+            "declined_controls": declined_controls,
+            "declined_without_justification": declined_without_justification,
+            "eta_slipped_controls": eta_slipped_controls,
+            "reopened_controls": reopened_controls,
+            "sync_mismatch_controls": sync_mismatch_controls,
+        }
+
+    @staticmethod
+    def _format_commitment_api_error(res: Any, prev_info: dict[str, Any] | None = None) -> tuple[str, str | None]:
+        """Translate CISO Assistant commitment API errors into clear, actionable messages."""
+        if not isinstance(res, dict):
+            return str(res), None
+
+        details = res.get("details")
+        raw_messages: list[str] = []
+        if isinstance(details, dict):
+            for field, msgs in details.items():
+                if isinstance(msgs, list):
+                    for m in msgs:
+                        raw_messages.append(str(m))
+                elif msgs is not None:
+                    raw_messages.append(str(msgs))
+        elif details:
+            raw_messages.append(str(details))
+
+        joined = " ".join(raw_messages) if raw_messages else str(res)
+        if "theAccountableActorCannotCloseTheirOwnCommitment" in joined:
+            owners_list = []
+            for o in (prev_info or {}).get("owner") or []:
+                if isinstance(o, dict):
+                    owners_list.append(o.get("str") or o.get("email") or o.get("id") or "")
+                elif o:
+                    owners_list.append(str(o))
+            owner_txt = ", ".join(o for o in owners_list if o) or "the current control owner"
+            return (
+                f"Segregation of Duties (Four-Eyes): The accountable actor ({owner_txt}) cannot close their own commitment. "
+                "Assign the engineering/application owner as the control's Accountable Owner (distinct from the CISO reviewer), "
+                "or have an independent reviewer mark it fulfilled/declined in CISO Assistant.",
+                "theAccountableActorCannotCloseTheirOwnCommitment",
+            )
+
+        if raw_messages:
+            return "; ".join(raw_messages), None
+        return str(res), None
+
+    def update_design_control_commitments(
+        self,
+        app_name: str,
+        updates: list[dict[str, Any]] | None = None,
+        control_ids: list[str] | None = None,
+        commitment_state: str | None = None,
+        eta: str | None = None,
+        commitment_notes: str | None = None,
+        commitment_date: str | None = None,
+        owner_email: str | None = None,
+        evaluate_after: bool = True,
+        sync_status: bool = True,
+        framework_ref_or_name: str | None = None,
+    ) -> dict[str, Any]:
+        """Update native CISO Assistant commitment state on one, several, or all design controls.
+
+        Supports either:
+        - Explicit per-control ``updates`` list: ``[{"control_id": "...", "commitment_state": "...", "eta": "...", "commitment_notes": "..."}]``
+        - Bulk parameters: ``commitment_state`` applied to ``control_ids`` (or all uncommitted controls if ``control_ids`` is omitted).
+
+        When declining a control, requires written justification (``commitment_notes`` or existing ``observation``),
+        synchronizes ``status='deprecated'`` when ``sync_status=True``, and automatically runs
+        ``evaluate_design_phase_controls`` when ``evaluate_after=True`` so Risk Scenarios stay in sync.
+        """
+        from datetime import datetime, timezone
+        from classes.controls.applied import COMMITMENT_STATES
+
+        data = self._init_data(force_reload=True)
+        perimeter_dict = data["perimeter_dict"]
+        asset_dict = data["asset_dict"]
+        applied_control_dict = data["applied_control_dict"]
+        user_dict = data["user_dict"]
+
+        perimeter_id = perimeter_dict.get_id_from_name(app_name)
+        if not perimeter_id:
+            raise ValueError(f"Application perimeter '{app_name}' was not found in CISO Assistant.")
+
+        folder_id = (
+            perimeter_dict.get_folder_uuid_from_perimeter_id(perimeter_id)
+            if hasattr(perimeter_dict, "get_folder_uuid_from_perimeter_id")
+            else None
+        )
+        asset_id = asset_dict.get_asset_id_from_perimeter_id(perimeter_id, perimeter_dict)
+
+        app_controls = {}
+        for cid, ctrl in applied_control_dict.get_controls().items():
+            ctrl_assets = (ctrl.get_json() or {}).get("assets") or []
+            ctrl_asset_ids = [a.get("id") if isinstance(a, dict) else a for a in ctrl_assets]
+            if f"on {app_name}" in ctrl.get_name() or (asset_id and asset_id in ctrl_asset_ids):
+                app_controls[cid] = ctrl
+
+        if not app_controls:
+            raise ValueError(f"No applied controls found for '{app_name}'. Provision the Design Control Checklist first.")
+
+        today_iso = datetime.now(timezone.utc).date().isoformat()
+
+        # Normalize into a list of per-control update instructions
+        normalized_updates: list[dict[str, Any]] = []
+        if updates:
+            for item in updates:
+                if not isinstance(item, dict):
+                    continue
+                normalized_updates.append(dict(item))
+        elif commitment_state is not None or owner_email is not None or eta is not None:
+            if control_ids:
+                target_ids = [str(cid).strip() for cid in control_ids if str(cid).strip()]
+            else:
+                # Bulk default: target all currently uncommitted controls (or all non-declined if marking fulfilled / assigning owner)
+                target_ids = []
+                for cid, ctrl in app_controls.items():
+                    c_info = self._extract_control_commitment_info(ctrl, fetch_detail=False)
+                    if commitment_state is None:
+                        target_ids.append(cid)
+                    elif str(commitment_state).strip().lower() == "fulfilled":
+                        if not c_info["is_declined"] and c_info["commitment_state"] != "fulfilled":
+                            target_ids.append(cid)
+                    else:
+                        if c_info["commitment_state"] in ("--", "in_negotiation") and not c_info["is_declined"] and c_info["status"] != "active":
+                            target_ids.append(cid)
+            for cid in target_ids:
+                normalized_updates.append({
+                    "control_id": cid,
+                    "commitment_state": commitment_state,
+                    "eta": eta,
+                    "commitment_notes": commitment_notes,
+                    "commitment_date": commitment_date,
+                    "owner_email": owner_email,
+                })
+        else:
+            raise ValueError("Provide 'updates', 'commitment_state', 'owner_email', or 'eta' to update design controls.")
+
+        updated_controls: list[dict[str, Any]] = []
+        errors: list[dict[str, Any]] = []
+        decline_touched = False
+
+        for upd in normalized_updates:
+            cid = str(upd.get("control_id") or upd.get("id") or "").strip()
+            if cid not in app_controls:
+                errors.append({"control_id": cid, "error": f"Control '{cid}' does not belong to '{app_name}'."})
+                continue
+
+            ctrl = app_controls[cid]
+            prev_info = self._extract_control_commitment_info(ctrl, fetch_detail=False)
+            raw_target_state = upd.get("commitment_state")
+            target_state = str(raw_target_state).strip().lower() if raw_target_state is not None and str(raw_target_state).strip() else None
+            if target_state is not None and target_state not in COMMITMENT_STATES:
+                errors.append({
+                    "control_id": cid,
+                    "name": ctrl.get_name(),
+                    "error": f"Invalid commitment_state '{target_state}'. Expected one of {', '.join(COMMITMENT_STATES)}.",
+                })
+                continue
+
+            upd_notes = upd.get("commitment_notes")
+            if upd_notes is not None:
+                upd_notes = str(upd_notes).strip()
+
+            if target_state == "declined":
+                effective_just = upd_notes or prev_info["decline_justification"]
+                if not effective_just:
+                    errors.append({
+                        "control_id": cid,
+                        "name": ctrl.get_name(),
+                        "error": "Written justification (commitment_notes) is required when declining a control.",
+                    })
+                    continue
+
+            upd_eta = upd.get("eta")
+            if upd_eta is not None:
+                upd_eta = str(upd_eta).strip()[:10] or None
+
+            upd_date = upd.get("commitment_date")
+            if upd_date is not None:
+                upd_date = str(upd_date).strip()[:10] or None
+            elif target_state in ("committed", "declined", "fulfilled") and not prev_info["commitment_date"]:
+                upd_date = today_iso
+
+            upd_owner_ids = None
+            upd_owner_email = str(upd.get("owner_email") or "").strip()
+            if upd_owner_email:
+                u_id = user_dict.get_user_id_from_email(upd_owner_email) if hasattr(user_dict, "get_user_id_from_email") else None
+                actor_id = None
+                if hasattr(self, "resolve_actor_id"):
+                    try:
+                        actor_id = self.resolve_actor_id(
+                            user_id=u_id,
+                            user_email=upd_owner_email,
+                            folder_id=folder_id,
+                        )
+                    except Exception:
+                        actor_id = None
+                resolved_owner = actor_id or u_id
+                if not resolved_owner:
+                    errors.append({
+                        "control_id": cid,
+                        "name": ctrl.get_name(),
+                        "error": f"Could not resolve an assignable CISO Assistant Actor for '{upd_owner_email}'.",
+                    })
+                    continue
+                upd_owner_ids = [resolved_owner]
+
+            res = applied_control_dict.update_commitment(
+                control_id=cid,
+                commitment_state=target_state,
+                eta=upd_eta,
+                commitment_notes=upd_notes,
+                commitment_date=upd_date,
+                owner_ids=upd_owner_ids,
+                sync_status=sync_status,
+            )
+
+            if isinstance(res, dict) and not res.get("error"):
+                if target_state is not None and (target_state == "declined" or prev_info["is_declined"]):
+                    decline_touched = True
+                updated_controls.append({
+                    "id": cid,
+                    "name": ctrl.get_name(),
+                    "previous_commitment_state": prev_info["commitment_state"],
+                    "commitment_state": str(res.get("commitment_state") or target_state or prev_info["commitment_state"]).strip().lower(),
+                    "status": str(res.get("status") or prev_info["status"]).strip().lower(),
+                    "eta": res.get("eta") if "eta" in res else (upd_eta or prev_info["eta"]),
+                    "committed_eta": res.get("committed_eta"),
+                    "commitment_date": res.get("commitment_date") or upd_date,
+                    "commitment_notes": res.get("commitment_notes") if "commitment_notes" in res else upd_notes,
+                })
+            else:
+                friendly_err, err_code = self._format_commitment_api_error(res, prev_info=prev_info)
+                err_entry = {
+                    "control_id": cid,
+                    "name": ctrl.get_name(),
+                    "error": friendly_err,
+                }
+                if err_code:
+                    err_entry["error_code"] = err_code
+                errors.append(err_entry)
+
+        evaluation = None
+        if evaluate_after and decline_touched and updated_controls:
+            try:
+                evaluation = self.evaluate_design_phase_controls(
+                    app_name=app_name,
+                    framework_ref_or_name=framework_ref_or_name,
+                )
+            except Exception as eval_exc:
+                utils.log(
+                    f"Auto-evaluation after commitment update for '{app_name}' failed: {eval_exc}",
+                    level=logging.WARNING,
+                )
+
+        summary = self.get_design_commitments(
+            app_name=app_name,
+            framework_ref_or_name=framework_ref_or_name,
+            include_details=False,
+        )
+
+        # Materialize Asset lifecycle_stage for pre-production apps:
+        # 'implementing' once Gate 1 passes (all controls committed/declined), else 'planned'.
+        synced_asset_stage = None
+        if summary.get("is_pre_production") and asset_id:
+            if summary.get("commitment_ready"):
+                synced_asset_stage = self._sync_asset_lifecycle_stage(asset_dict, asset_id, "implementing")
+            elif summary.get("uncommitted_count", 0) > 0:
+                has_in_flight = any(
+                    str(c.get("status") or "").strip().lower() in ("in_progress", "active")
+                    for c in (summary.get("controls") or [])
+                )
+                if not has_in_flight:
+                    synced_asset_stage = self._sync_asset_lifecycle_stage(asset_dict, asset_id, "planned")
+
+        return {
+            "app_name": app_name,
+            "updated_count": len(updated_controls),
+            "failed_count": len(errors),
+            "updated_controls": updated_controls,
+            "errors": errors,
+            "evaluation": evaluation,
+            "asset_lifecycle_stage": synced_asset_stage,
+            "commitment_summary": summary,
         }
 
     # -----------------------------------------------------------------------
@@ -4844,28 +5759,63 @@ class ExamplesManager:
         app_name: str,
         framework_ref_or_name: str | None = None,
         as_of_date: str | None = None,
+        strict: bool = False,
+        conditional_max_eta_days: int = 90,
     ) -> dict[str, Any]:
-        """Evaluate Go-Live readiness for a design-phase (`To be built`) application.
+        """Evaluate tiered Go-Live readiness for a design-phase (`To be built`) application.
 
-        Inspects applied controls, ETAs, declined (`deprecated`) controls, and linked
+        Inspects applied controls, priorities, ETAs, declined (`deprecated`) controls, and linked
         Risk Scenarios without modifying any state in CISO Assistant.
+
+        Tiered Gate Policy (default ``strict=False``):
+        - **Hard Blockers** (block promotion unless ``--force``):
+          - No applied controls provisioned
+          - Open ``P1`` (Urgent), ``P2`` (High), or unprioritized controls
+          - Any overdue open control (``eta < as_of_date``)
+          - Open ``P3``/``P4`` controls missing an ETA or with an ETA beyond ``conditional_max_eta_days`` days
+          - Declined (``deprecated``) controls without evaluated Risk Scenarios or missing written justification
+          - Open / unaccepted Risk Scenarios
+        - **Conditional Go-Live** (``gate_status == "conditional"``, ``ready == True``):
+          - Zero hard blockers, with one or more open ``P3`` (Medium) / ``P4`` (Low) controls carrying
+            valid future ETAs within ``conditional_max_eta_days`` days (tracked as post-launch remediation).
+        - **Strict Mode** (``strict=True``):
+          - Every open control is treated as a hard blocker regardless of priority or ETA.
 
         Args:
             app_name: Name of the application / perimeter.
             framework_ref_or_name: Optional framework ref_id or name (defaults to assessment's framework).
             as_of_date: Optional reference date (`YYYY-MM-DD`) for overdue ETA evaluation (defaults to today UTC).
+            strict: If True, disable Conditional Go-Live and block on any open control.
+            conditional_max_eta_days: Maximum days ahead a P3/P4 control's ETA may be to qualify for Conditional Go-Live (default 90).
 
         Returns:
-            Readiness report dict containing `ready`, `blockers`, `warnings`, control summaries,
+            Readiness report dict containing `ready`, `gate_status` (`ready` | `conditional` | `blocked`),
+            `conditional_go_live`, `blockers`, `warnings`, tiered control summaries,
             risk acceptance summary, and `design_hosting` -> `hosting` carry-over mapping.
         """
-        from datetime import date, datetime, timezone
+        from datetime import date, datetime, timedelta, timezone
         from classes.controls.applied import DECLINED_CONTROL_STATUSES
 
         if as_of_date:
             ref_date = date.fromisoformat(str(as_of_date).strip()[:10])
         else:
             ref_date = datetime.now(timezone.utc).date()
+
+        max_eta_days = max(0, int(conditional_max_eta_days))
+        max_conditional_eta = ref_date + timedelta(days=max_eta_days)
+
+        def _parse_priority(raw_prio: Any) -> int | None:
+            if raw_prio is None:
+                return None
+            if isinstance(raw_prio, dict):
+                raw_prio = raw_prio.get("id") if raw_prio.get("id") is not None else raw_prio.get("value")
+            if isinstance(raw_prio, bool):
+                return None
+            try:
+                val = int(str(raw_prio).strip().lstrip("Pp"))
+                return val if 1 <= val <= 4 else None
+            except (TypeError, ValueError):
+                return None
 
         data = self._init_data()
         perimeter_dict = data["perimeter_dict"]
@@ -4901,7 +5851,12 @@ class ExamplesManager:
             else []
         )
 
-        is_pre_production = compliance_dict._is_pre_production_lifecycle(app_ras)
+        ca_selected_igs = (
+            ca_obj.get_selected_implementation_groups()
+            if ca_obj and hasattr(ca_obj, "get_selected_implementation_groups")
+            else None
+        )
+        is_pre_production = compliance_dict._is_pre_production_lifecycle(app_ras, ca_selected_igs)
         lifecycle_stage = "To be built (new_app)" if is_pre_production else "Existing app (existing_app)"
 
         # Gather all applied controls for this application
@@ -4914,39 +5869,103 @@ class ExamplesManager:
 
         active_controls: list[dict[str, Any]] = []
         open_controls: list[dict[str, Any]] = []
+        blocking_open_controls: list[dict[str, Any]] = []
+        conditional_open_controls: list[dict[str, Any]] = []
         overdue_controls: list[dict[str, Any]] = []
         declined_controls: list[dict[str, Any]] = []
         declined_without_justification: list[dict[str, Any]] = []
+        uncommitted_controls: list[dict[str, Any]] = []
+        eta_slipped_controls: list[dict[str, Any]] = []
+        reopened_controls: list[dict[str, Any]] = []
+        unfulfilled_active_controls: list[dict[str, Any]] = []
         status_counts: dict[str, int] = {}
+        commitment_counts: dict[str, int] = {
+            "in_negotiation": 0,
+            "committed": 0,
+            "declined": 0,
+            "fulfilled": 0,
+            "--": 0,
+        }
 
         for cid, ctrl in app_controls.items():
             c_json = ctrl.get_json() or {}
-            st = str(ctrl.get_status() or "to_do").strip().lower()
-            eta_raw = c_json.get("eta")
-            eta_str = str(eta_raw).strip()[:10] if eta_raw else None
-            obs_str = str(c_json.get("observation") or "").strip()
+            c_info = self._extract_control_commitment_info(ctrl, fetch_detail=False)
+            # If declined and observation is empty, check detail endpoint for native commitment_notes
+            if c_info["is_declined"] and not c_info["decline_justification"] and c_info["has_commitment_field"]:
+                c_info = self._extract_control_commitment_info(ctrl, fetch_detail=True)
+
+            st = c_info["status"]
+            c_state = c_info["commitment_state"]
+            eta_str = c_info["eta"]
+            obs_str = c_info["observation"]
+            prio_val = _parse_priority(c_json.get("priority"))
             status_counts[st] = status_counts.get(st, 0) + 1
+            commitment_counts[c_state] = commitment_counts.get(c_state, 0) + 1
+
             entry = {
                 "id": cid,
                 "name": ctrl.get_name(),
                 "status": st,
+                "priority": prio_val,
                 "eta": eta_str,
+                "committed_eta": c_info["committed_eta"],
+                "commitment_state": c_state,
+                "commitment_date": c_info["commitment_date"],
+                "commitment_notes": c_info["commitment_notes"],
+                "committed_by": c_info["committed_by"],
+                "commitment_reopen_count": c_info["commitment_reopen_count"],
+                "eta_slipped": c_info["eta_slipped"],
                 "observation": obs_str,
+                "decline_justification": c_info["decline_justification"],
             }
-            if st == "active":
-                active_controls.append(entry)
-            elif st in DECLINED_CONTROL_STATUSES:
+
+            if c_info["eta_slipped"]:
+                eta_slipped_controls.append(entry)
+            if c_info["commitment_reopen_count"] > 0:
+                reopened_controls.append(entry)
+
+            if c_info["is_declined"]:
                 declined_controls.append(entry)
-                if not obs_str:
+                if not c_info["decline_justification"]:
                     declined_without_justification.append(entry)
+            elif st == "active":
+                active_controls.append(entry)
+                if c_info["has_commitment_field"] and c_state in ("in_negotiation", "committed"):
+                    unfulfilled_active_controls.append(entry)
             else:
                 open_controls.append(entry)
+                eta_date = None
+                is_overdue = False
                 if eta_str:
                     try:
-                        if date.fromisoformat(eta_str) < ref_date:
+                        eta_date = date.fromisoformat(eta_str)
+                        if eta_date < ref_date:
+                            is_overdue = True
                             overdue_controls.append(entry)
                     except ValueError:
-                        pass
+                        eta_date = None
+
+                # Commitment check: when native commitment_state is tracked, open controls
+                # still in 'in_negotiation' or '--' are uncommitted and cannot qualify for Conditional Go-Live.
+                is_uncommitted = c_info["has_commitment_field"] and c_state in ("--", "in_negotiation")
+                if is_uncommitted:
+                    uncommitted_controls.append(entry)
+
+                # Tiered gate classification:
+                # P3/P4 open controls with a valid non-overdue ETA within conditional_max_eta_days
+                # (and explicitly committed when native commitment tracking is active)
+                # qualify for Conditional Go-Live (unless strict=True).
+                if (
+                    not strict
+                    and not is_uncommitted
+                    and prio_val in (3, 4)
+                    and eta_date is not None
+                    and not is_overdue
+                    and eta_date <= max_conditional_eta
+                ):
+                    conditional_open_controls.append(entry)
+                else:
+                    blocking_open_controls.append(entry)
 
         # Gather Risk Scenarios for this perimeter
         ra_coll = (
@@ -5002,9 +6021,45 @@ class ExamplesManager:
                 f"No applied controls found for '{app_name}'. Provision the Design Control Checklist (or run '--design-controls {app_name}') first."
             )
 
-        if open_controls:
+        if blocking_open_controls:
+            if strict:
+                blockers.append(
+                    f"{len(blocking_open_controls)} pre-Go-Live control(s) are still open (strict gate mode)."
+                )
+            else:
+                blockers.append(
+                    f"{len(blocking_open_controls)} hard-blocking pre-Go-Live control(s) are still open "
+                    f"(P1/P2, unprioritized, uncommitted, overdue, or P3/P4 missing a valid ETA within {max_eta_days} days)."
+                )
+
+        if uncommitted_controls:
             blockers.append(
-                f"{len(open_controls)} pre-Go-Live control(s) are still open (to_do / in_progress / on_hold)."
+                f"{len(uncommitted_controls)} open control(s) have not been formally committed yet "
+                "(commitment_state is 'in_negotiation' or '--'). Commit or decline them before Go-Live."
+            )
+
+        if conditional_open_controls:
+            cond_etas = sorted(c["eta"] for c in conditional_open_controls if c.get("eta"))
+            max_cond_eta_str = cond_etas[-1] if cond_etas else "N/A"
+            warnings.append(
+                f"Conditional Go-Live: {len(conditional_open_controls)} committed P3/P4 control(s) deferred for post-Go-Live "
+                f"remediation with valid ETAs within {max_eta_days} days (latest ETA: {max_cond_eta_str})."
+            )
+
+        if eta_slipped_controls:
+            warnings.append(
+                f"Commitment Drift: {len(eta_slipped_controls)} control(s) have slipped past their originally committed ETA."
+            )
+
+        if reopened_controls:
+            warnings.append(
+                f"Commitment Reopened: {len(reopened_controls)} control(s) have had their commitment reopened."
+            )
+
+        if unfulfilled_active_controls:
+            warnings.append(
+                f"{len(unfulfilled_active_controls)} active control(s) are not yet marked commitment_state='fulfilled' "
+                "(will be synced automatically upon promotion to production)."
             )
 
         if overdue_controls:
@@ -5019,13 +6074,13 @@ class ExamplesManager:
 
         if declined_controls and not (accepted_risk_scenarios or unaccepted_risk_scenarios):
             blockers.append(
-                f"{len(declined_controls)} declined ('deprecated') control(s) have not been evaluated into Risk Scenarios yet. "
+                f"{len(declined_controls)} declined ('deprecated' / 'declined') control(s) have not been evaluated into Risk Scenarios yet. "
                 f"Run '--evaluate-design {app_name}' first."
             )
 
         if declined_without_justification:
             blockers.append(
-                f"{len(declined_without_justification)} declined ('deprecated') control(s) are missing a written justification (observation) for risk acceptance."
+                f"{len(declined_without_justification)} declined ('deprecated' / 'declined') control(s) are missing a written justification (commitment_notes or observation) for risk acceptance."
             )
 
         carryover = self._extract_design_hosting_carryover(app_ras)
@@ -5053,9 +6108,29 @@ class ExamplesManager:
             if asset_obj and hasattr(asset_obj, "get_lifecycle_stage")
             else None
         )
+        is_ready = len(blockers) == 0
+        is_conditional = bool(is_ready and conditional_open_controls)
+        gate_status = "blocked" if not is_ready else ("conditional" if is_conditional else "ready")
+
+        total_controls_count = len(app_controls)
+        triaged_count = total_controls_count - len(uncommitted_controls)
+        commitment_pct = round((triaged_count / total_controls_count) * 100.0, 1) if total_controls_count else 0.0
+        commitment_ready = (
+            total_controls_count > 0
+            and len(uncommitted_controls) == 0
+            and len(declined_without_justification) == 0
+            and not (declined_controls and not (accepted_risk_scenarios or unaccepted_risk_scenarios))
+        )
+        if commitment_ready:
+            commitment_gate_status = "ready"
+        elif total_controls_count > 0 and uncommitted_controls and not declined_without_justification:
+            commitment_gate_status = "in_negotiation"
+        else:
+            commitment_gate_status = "blocked"
+
         if not is_pre_production:
             expected_asset_lifecycle_stage = "active"
-        elif app_controls:
+        elif app_controls and commitment_ready:
             expected_asset_lifecycle_stage = "implementing"
         else:
             expected_asset_lifecycle_stage = "planned"
@@ -5070,18 +6145,39 @@ class ExamplesManager:
             "expected_asset_lifecycle_stage": expected_asset_lifecycle_stage,
             "is_pre_production": is_pre_production,
             "as_of_date": ref_date.isoformat(),
-            "ready": len(blockers) == 0,
+            "ready": is_ready,
+            "gate_status": gate_status,
+            "conditional_go_live": is_conditional,
+            "strict": bool(strict),
+            "conditional_max_eta_days": max_eta_days,
+            "commitment_ready": commitment_ready,
+            "commitment_gate_status": commitment_gate_status,
+            "commitment_pct": commitment_pct,
+            "commitment_counts": commitment_counts,
+            "uncommitted_count": len(uncommitted_controls),
+            "committed_count": commitment_counts.get("committed", 0),
+            "fulfilled_count": commitment_counts.get("fulfilled", 0),
+            "eta_slipped_count": len(eta_slipped_controls),
+            "reopened_count": len(reopened_controls),
             "blockers": blockers,
             "warnings": warnings,
-            "total_controls": len(app_controls),
+            "total_controls": total_controls_count,
             "active_count": len(active_controls),
             "open_count": len(open_controls),
+            "blocking_open_count": len(blocking_open_controls),
+            "conditional_open_count": len(conditional_open_controls),
             "overdue_count": len(overdue_controls),
             "declined_count": len(declined_controls),
             "completion_pct": completion_pct,
             "status_counts": status_counts,
             "active_controls": active_controls,
             "open_controls": open_controls,
+            "blocking_open_controls": blocking_open_controls,
+            "conditional_open_controls": conditional_open_controls,
+            "uncommitted_controls": uncommitted_controls,
+            "eta_slipped_controls": eta_slipped_controls,
+            "reopened_controls": reopened_controls,
+            "unfulfilled_active_controls": unfulfilled_active_controls,
             "overdue_controls": overdue_controls,
             "declined_controls": declined_controls,
             "declined_without_justification": declined_without_justification,
@@ -5099,30 +6195,37 @@ class ExamplesManager:
         dry_run: bool = False,
         activate_tracks: bool = False,
         as_of_date: str | None = None,
+        strict: bool = False,
+        conditional_max_eta_days: int = 90,
     ) -> dict[str, Any]:
         """Promote a design-phase (`To be built`) application to production (`Existing app`).
 
-        Executes the Go-Live readiness gate first. If blockers exist and `force=False`,
-        the promotion is refused without mutating CISO Assistant.
+        Executes the tiered Go-Live readiness gate first. If hard blockers exist and `force=False`,
+        the promotion is refused without mutating CISO Assistant. Applications in **Conditional Go-Live**
+        state (zero hard blockers, only P3/P4 open controls with valid ETAs within `conditional_max_eta_days`
+        days, when `strict=False`) are permitted to promote with an explicit Conditional Go-Live audit note.
 
         When promoted, performs a zero-data-loss transition:
         1. Flips `application_description:q3` from `c1` (`To be built`) to `c2` (`Existing app`).
         2. Carries over `design_hosting:q1`/`q2` answers into `hosting:q1`/`q2`.
         3. Updates `selected_implementation_groups` on the Compliance Assessment, replacing
            `new_app` with `existing_app` (and optionally activating inferred operational tracks).
-        4. Preserves all existing `AppliedControl` records, evidence, and `RiskScenario` records.
+        4. Materializes Asset `lifecycle_stage` to `active`.
+        5. Preserves all existing `AppliedControl` records, evidence, and `RiskScenario` records.
 
         Args:
             app_name: Name of the application / perimeter.
             framework_ref_or_name: Optional framework ref_id or name.
-            force: If True, bypass Go-Live readiness blockers and promote anyway.
+            force: If True, bypass Go-Live readiness hard blockers and promote anyway.
             dry_run: If True, simulate the promotion and return planned actions without API writes.
             activate_tracks: If True, also activate inferred operational tracks (e.g. `baseline`, `custom_app`, `infra`).
             as_of_date: Optional reference date (`YYYY-MM-DD`) for overdue ETA evaluation.
+            strict: If True, disallow Conditional Go-Live (any open control blocks promotion).
+            conditional_max_eta_days: Maximum days ahead for deferred P3/P4 control ETAs (default 90).
 
         Returns:
-            Dictionary detailing gate results, promotion status, carried-over answers,
-            updated Implementation Groups, and preserved controls count.
+            Dictionary detailing gate results, promotion status, conditional Go-Live flag,
+            carried-over answers, updated Implementation Groups, and preserved controls count.
         """
         from datetime import datetime, timezone
 
@@ -5130,6 +6233,8 @@ class ExamplesManager:
             app_name=app_name,
             framework_ref_or_name=framework_ref_or_name,
             as_of_date=as_of_date,
+            strict=strict,
+            conditional_max_eta_days=conditional_max_eta_days,
         )
 
         if not readiness["ready"] and not force:
@@ -5138,6 +6243,8 @@ class ExamplesManager:
                 "promoted": False,
                 "blocked": True,
                 "forced": False,
+                "conditional_go_live": False,
+                "gate_status": readiness.get("gate_status", "blocked"),
                 "dry_run": dry_run,
                 "readiness": readiness,
                 "actions": [],
@@ -5175,6 +6282,14 @@ class ExamplesManager:
             if ra.get_compliance_assessment_id() == ca_id
         ]
 
+        lifecycle_ra = next(
+            (
+                ra for ra in app_ras
+                if getattr(ra, "get_requirement_ref_id", lambda: "")() == "application_lifecycle"
+                or str(ra.get_urn() or "").endswith(":application_lifecycle")
+            ),
+            None,
+        )
         app_desc_ra = next(
             (
                 ra for ra in app_ras
@@ -5196,12 +6311,18 @@ class ExamplesManager:
         hosting_answers = dict(carryover.get("hosting_answers") or {})
         inferred_tracks = list(carryover.get("inferred_tracks") or [])
 
-        # Compute target Implementation Groups: keep existing non-new_app IGs, ensure info & existing_app
+        # Compute target Implementation Groups: keep existing non-new_app/non-lifecycle_selection IGs, ensure info & existing_app
         current_igs = list(readiness.get("selected_implementation_groups") or [])
         target_igs: list[str] = []
         for g in current_igs:
             g_str = str(g).strip()
-            if g_str and g_str.lower() != "new_app" and g_str not in target_igs:
+            g_low = g_str.lower()
+            if (
+                g_str
+                and g_low not in ("new_app", "lifecycle_selection", "application lifecycle stage selection")
+                and not g_low.endswith(":lifecycle_selection")
+                and g_str not in target_igs
+            ):
                 target_igs.append(g_str)
         for required_ig in ("info", "existing_app"):
             if required_ig not in target_igs:
@@ -5211,15 +6332,31 @@ class ExamplesManager:
                 if track not in target_igs:
                     target_igs.append(track)
 
-        q3_update = {
-            "urn:intuitem:risk:req_node:appsec:application_description:q3": (
-                "urn:intuitem:risk:req_node:appsec:application_description:q3:c2"
-            )
-        }
+        if lifecycle_ra is not None:
+            lifecycle_target_ra = lifecycle_ra
+            lifecycle_update = {
+                "urn:intuitem:risk:req_node:appsec:application_lifecycle:q1": (
+                    "urn:intuitem:risk:req_node:appsec:application_lifecycle:q1:c2"
+                )
+            }
+            lifecycle_q_label = "application_lifecycle:q1"
+        else:
+            lifecycle_target_ra = app_desc_ra
+            lifecycle_update = {
+                "urn:intuitem:risk:req_node:appsec:application_description:q3": (
+                    "urn:intuitem:risk:req_node:appsec:application_description:q3:c2"
+                )
+            }
+            lifecycle_q_label = "application_description:q3"
+
+        is_conditional = bool(readiness.get("conditional_go_live"))
+        cond_controls = list(readiness.get("conditional_open_controls") or [])
+        cond_etas = sorted(c["eta"] for c in cond_controls if c.get("eta"))
+        max_cond_eta_str = cond_etas[-1] if cond_etas else "N/A"
 
         actions: list[str] = []
-        if app_desc_ra:
-            actions.append("Flip application_description:q3 from 'To be built' (c1) to 'Existing app' (c2).")
+        if lifecycle_target_ra:
+            actions.append(f"Flip {lifecycle_q_label} from 'To be built' (c1) to 'Existing app' (c2).")
         if hosting_ra and hosting_answers:
             actions.append(
                 f"Carry over {len(hosting_answers)} design_hosting answer(s) into hosting ({', '.join(sorted(hosting_answers.keys()))})."
@@ -5230,17 +6367,28 @@ class ExamplesManager:
         actions.append(
             "Update Asset lifecycle stage to 'active' (Production)."
         )
+        if is_conditional:
+            actions.append(
+                f"Conditional Go-Live: track {len(cond_controls)} deferred P3/P4 control(s) post-launch (latest ETA: {max_cond_eta_str})."
+            )
         actions.append(
             f"Preserve all {readiness['total_controls']} existing AppliedControl record(s) and linked Risk Scenarios."
         )
 
         if dry_run:
+            dry_msg = (
+                f"[DRY RUN] '{app_name}' qualified for Conditional Go-Live ({len(cond_controls)} deferred P3/P4 control(s)) and is ready to promote."
+                if is_conditional
+                else f"[DRY RUN] '{app_name}' passed Go-Live gate and is ready to promote to production."
+            )
             return {
                 "app_name": app_name,
                 "promoted": False,
                 "would_promote": True,
                 "blocked": False,
                 "forced": force and not readiness["ready"],
+                "conditional_go_live": is_conditional,
+                "gate_status": readiness.get("gate_status", "ready"),
                 "dry_run": True,
                 "readiness": readiness,
                 "actions": actions,
@@ -5248,19 +6396,24 @@ class ExamplesManager:
                 "selected_implementation_groups": target_igs,
                 "asset_lifecycle_stage": "active",
                 "preserved_controls_count": readiness["total_controls"],
-                "message": f"[DRY RUN] '{app_name}' passed Go-Live gate and is ready to promote to production.",
+                "message": dry_msg,
             }
 
         promo_ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-        promo_note = f"Promoted from 'To be built' to 'Existing app' on {promo_ts}" + (
-            " (forced override)" if (force and not readiness["ready"]) else ""
-        )
+        promo_suffix = ""
+        if force and not readiness["ready"]:
+            promo_suffix = " (forced override)"
+        elif is_conditional:
+            promo_suffix = (
+                f" (Conditional Go-Live: {len(cond_controls)} deferred P3/P4 control(s), latest ETA {max_cond_eta_str})"
+            )
+        promo_note = f"Promoted from 'To be built' to 'Existing app' on {promo_ts}{promo_suffix}"
 
-        # 1. Flip application_description:q3 -> c2 (Existing app)
-        if app_desc_ra:
-            existing_obs = str(app_desc_ra.get_requirement_json().get("observation") or "").strip()
+        # 1. Flip application_lifecycle:q1 (or legacy application_description:q3) -> c2 (Existing app)
+        if lifecycle_target_ra:
+            existing_obs = str(lifecycle_target_ra.get_requirement_json().get("observation") or "").strip()
             merged_obs = f"{existing_obs}\n{promo_note}".strip() if existing_obs else promo_note
-            app_desc_ra.update_answers(q3_update, observation=merged_obs, merge=True)
+            lifecycle_target_ra.update_answers(lifecycle_update, observation=merged_obs, merge=True)
 
         # 2. Carry over design_hosting -> hosting answers
         if hosting_ra and hosting_answers:
@@ -5272,11 +6425,57 @@ class ExamplesManager:
         # 4. Materialize Asset lifecycle_stage -> 'active' (Production)
         synced_stage = self._sync_asset_lifecycle_stage(asset_dict, asset_id, "active")
 
+        # 5. Best-effort sync active controls whose commitment_state is still 'committed'/'in_negotiation' -> 'fulfilled'
+        fulfilled_synced_count = 0
+        fulfilled_sync_warnings: list[str] = []
+        applied_control_dict = data.get("applied_control_dict")
+        unfulfilled_active = list(readiness.get("unfulfilled_active_controls") or [])
+        if applied_control_dict and hasattr(applied_control_dict, "update_commitment") and unfulfilled_active:
+            for ctrl_item in unfulfilled_active:
+                cid = ctrl_item.get("id")
+                if not cid:
+                    continue
+                try:
+                    sync_res = applied_control_dict.update_commitment(
+                        control_id=cid,
+                        commitment_state="fulfilled",
+                        sync_status=False,
+                    )
+                    if isinstance(sync_res, dict) and not sync_res.get("error"):
+                        fulfilled_synced_count += 1
+                    elif isinstance(sync_res, dict) and sync_res.get("error"):
+                        friendly_err, _ = self._format_commitment_api_error(sync_res)
+                        fulfilled_sync_warnings.append(f"{ctrl_item.get('name', cid)}: {friendly_err}")
+                except Exception as exc:
+                    utils.log(
+                        f"Could not sync active control {cid} commitment_state to 'fulfilled': {exc}",
+                        level=logging.WARNING,
+                    )
+            if fulfilled_synced_count:
+                actions.append(
+                    f"Synchronized {fulfilled_synced_count} active control(s) to commitment_state='fulfilled'."
+                )
+            if fulfilled_sync_warnings:
+                actions.append(
+                    f"{len(fulfilled_sync_warnings)} active control(s) require an independent reviewer in CISO Assistant to mark commitment_state='fulfilled' (Four-Eyes SoD)."
+                )
+
+        live_msg = (
+            f"Successfully promoted '{app_name}' to production ('Existing app') under Conditional Go-Live "
+            f"({len(cond_controls)} deferred P3/P4 control(s); preserved {readiness['total_controls']} applied control(s))."
+            if is_conditional
+            else (
+                f"Successfully promoted '{app_name}' to production ('Existing app'). "
+                f"Preserved {readiness['total_controls']} applied control(s)."
+            )
+        )
         return {
             "app_name": app_name,
             "promoted": True,
             "blocked": False,
             "forced": force and not readiness["ready"],
+            "conditional_go_live": is_conditional,
+            "gate_status": readiness.get("gate_status", "ready"),
             "dry_run": False,
             "readiness": readiness,
             "actions": actions,
@@ -5284,10 +6483,9 @@ class ExamplesManager:
             "selected_implementation_groups": target_igs,
             "asset_lifecycle_stage": synced_stage or "active",
             "preserved_controls_count": readiness["total_controls"],
-            "message": (
-                f"Successfully promoted '{app_name}' to production ('Existing app'). "
-                f"Preserved {readiness['total_controls']} applied control(s)."
-            ),
+            "fulfilled_synced_count": fulfilled_synced_count,
+            "fulfilled_sync_warnings": fulfilled_sync_warnings,
+            "message": live_msg,
         }
 
 

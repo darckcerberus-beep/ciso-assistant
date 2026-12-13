@@ -308,6 +308,142 @@ class TestRiskCalculations(unittest.TestCase):
         self.assertTrue(answered_ra.has_selected_answer())
         self.assertFalse(answered_ra.is_unassessed_result())
 
+    def test_derive_availability_impact_and_asset_criticality_no_clobber(self):
+        """Verify derive_availability_impact maps c1..c4 to (0..3, 1..4) and update_asset_criticality preserves confidentiality."""
+        from classes.audits.compliance import derive_availability_impact, ComplianceAssessmentDict
+        from classes.audits.requirement_assessment import RequirementAssessment
+
+        avail_map = {
+            "urn:intuitem:risk:req_node:appsec:availability_classification:q1:c1": 0,
+            "urn:intuitem:risk:req_node:appsec:availability_classification:q1:c2": 1,
+            "urn:intuitem:risk:req_node:appsec:availability_classification:q1:c3": 2,
+            "urn:intuitem:risk:req_node:appsec:availability_classification:q1:c4": 3,
+        }
+        conf_map = {
+            "urn:intuitem:risk:req_node:appsec:data_classification:q1:c1": 0,
+            "urn:intuitem:risk:req_node:appsec:data_classification:q1:c4": 3,
+        }
+
+        self.assertEqual(
+            derive_availability_impact(
+                {"urn:intuitem:risk:req_node:appsec:availability_classification:q1": "urn:intuitem:risk:req_node:appsec:availability_classification:q1:c4"},
+                avail_map,
+            ),
+            (3, 4),
+        )
+        self.assertEqual(
+            derive_availability_impact(
+                {"urn:intuitem:risk:req_node:appsec:availability_classification:q1": "urn:intuitem:risk:req_node:appsec:availability_classification:q1:c1"},
+                avail_map,
+            ),
+            (0, 1),
+        )
+        self.assertEqual(derive_availability_impact({}, avail_map), (None, None))
+
+        # Ensure update_asset_criticality sets BOTH confidentiality and availability without clobbering confidentiality
+        ra_conf = RequirementAssessment({
+            "id": "ra-conf",
+            "compliance_assessment": "ca-1",
+            "answers": {
+                "urn:intuitem:risk:req_node:appsec:data_classification:q1": "urn:intuitem:risk:req_node:appsec:data_classification:q1:c4",
+            },
+            "result": "compliant",
+        })
+        ra_avail = RequirementAssessment({
+            "id": "ra-avail",
+            "compliance_assessment": "ca-1",
+            "answers": {
+                "urn:intuitem:risk:req_node:appsec:availability_classification:q1": "urn:intuitem:risk:req_node:appsec:availability_classification:q1:c3",
+            },
+            "result": "compliant",
+        })
+
+        ca_mock = MagicMock()
+        ca_mock.get_id.return_value = "ca-1"
+        ca_mock.get_asset_id_list.return_value = ["asset-1"]
+
+        ra_dict_mock = MagicMock()
+        ra_dict_mock.get_requirement_assessment_id_list_from_compliance_assessment_id.return_value = ["ra-conf", "ra-avail"]
+        ra_dict_mock.get_requirement_assessments.return_value = {"ra-conf": ra_conf, "ra-avail": ra_avail}
+
+        cad = ComplianceAssessmentDict.__new__(ComplianceAssessmentDict)
+        cad.compliance_assessments = {"ca-1": ca_mock}
+        cad.requirement_assessments = ra_dict_mock
+        cad.reload = MagicMock()
+
+        asset_dict_mock = MagicMock()
+        cad.update_asset_criticality(
+            {"confidentiality": conf_map, "availability": avail_map, "quantity_multiplier": {}, "integrity": {}},
+            asset_dict_mock,
+        )
+
+        # Confidentiality should be updated ONCE (to 3) and NEVER clobbered to 0 by ra_avail
+        conf_calls = [c for c in asset_dict_mock.update_asset_criticality.call_args_list if c.args[1] == "confidentiality"]
+        avail_calls = [c for c in asset_dict_mock.update_asset_criticality.call_args_list if c.args[1] == "availability"]
+        self.assertEqual(len(conf_calls), 1)
+        self.assertEqual(conf_calls[0].args, ("asset-1", "confidentiality", 3))
+        self.assertEqual(len(avail_calls), 1)
+        self.assertEqual(avail_calls[0].args, ("asset-1", "availability", 2))
+
+    def test_public_storefront_mission_critical_availability_risk_evaluation(self):
+        """Verify Public data (Impact 1) + Mission-Critical availability (Impact 4) scores availability scenarios at Impact 4."""
+        from tests.test_application_scenarios import ApplicationRiskSimulator
+
+        sim = ApplicationRiskSimulator("YML/appsec.yml")
+        req_assessments = [
+            {
+                "requirement": {"urn": "urn:intuitem:risk:req_node:appsec:data_classification", "ref_id": "data_classification"},
+                "answers": {
+                    "urn:intuitem:risk:req_node:appsec:data_classification:q1": "urn:intuitem:risk:req_node:appsec:data_classification:q1:c1",
+                    "urn:intuitem:risk:req_node:appsec:data_classification:q2": "urn:intuitem:risk:req_node:appsec:data_classification:q2:c1",
+                    "urn:intuitem:risk:req_node:appsec:data_classification:q3": "urn:intuitem:risk:req_node:appsec:data_classification:q3:c1",
+                },
+                "result": "compliant",
+            },
+            {
+                "requirement": {"urn": "urn:intuitem:risk:req_node:appsec:availability_classification", "ref_id": "availability_classification"},
+                "answers": {
+                    "urn:intuitem:risk:req_node:appsec:availability_classification:q1": "urn:intuitem:risk:req_node:appsec:availability_classification:q1:c4",
+                },
+                "result": "compliant",
+            },
+            {
+                "requirement": {"urn": "urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting", "ref_id": "api_security_and_rate_limiting"},
+                "answers": {
+                    "urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q1": "urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q1:c2",
+                    "urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q2": "urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting:q2:c2",
+                },
+                "score": 0,
+                "result": "non_compliant",
+            },
+            {
+                "requirement": {"urn": "urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery", "ref_id": "backup_and_disaster_recovery"},
+                "answers": {
+                    "urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q1": "urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q1:c2",
+                },
+                "score": 0,
+                "result": "non_compliant",
+            },
+            {
+                "requirement": {"urn": "urn:intuitem:risk:req_node:appsec:data_in_transit", "ref_id": "data_in_transit"},
+                "answers": {
+                    "urn:intuitem:risk:req_node:appsec:data_in_transit:q1": "urn:intuitem:risk:req_node:appsec:data_in_transit:q1:c2",
+                },
+                "score": 0,
+                "result": "non_compliant",
+            },
+        ]
+        res = sim.evaluate_from_requirement_assessments(req_assessments)
+        self.assertEqual(res["confidentiality_impact"], 1)
+        self.assertEqual(res["availability_impact"], 4)
+        # Availability-driven scenarios get Impact 4 -> Critical (level 4, P1)
+        self.assertEqual(res["scenarios"]["API abuse and denial of service"]["scaled_impact"], 4)
+        self.assertEqual(res["scenarios"]["API abuse and denial of service"]["control_priority"], 1)
+        self.assertEqual(res["scenarios"]["Catastrophic data loss due to unverified backups"]["scaled_impact"], 4)
+        self.assertEqual(res["scenarios"]["Catastrophic data loss due to unverified backups"]["control_priority"], 1)
+        # Confidentiality-driven scenario remains Impact 1 -> Low/Medium (NOT escalated by availability)
+        self.assertEqual(res["scenarios"]["Exposure of unencrypted data in transit"]["scaled_impact"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

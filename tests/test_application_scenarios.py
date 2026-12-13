@@ -220,10 +220,10 @@ class ApplicationRiskSimulator:
                     elif a_str in confidentiality_map or ":q1" in a_str or ":q1" in q_str:
                         data_class_choice_urn = a_val
 
-            # Check for vendor availability
+            # Check for availability classification (appsec availability_classification or vendor_availability / PROF.02)
             is_avail_node = (
-                rn_ref in (avail_node_ref, "vendor_availability", "PROF.02")
-                or (urn and any(k in urn.lower() for k in ["vendor_availability", "prof.02"]))
+                rn_ref in (avail_node_ref, "availability_classification", "vendor_availability", "PROF.02")
+                or (urn and any(k in urn.lower() for k in ["availability_classification", "vendor_availability", "prof.02"]))
             )
             if is_avail_node and answers_dict:
                 for a_val in answers_dict.values():
@@ -395,9 +395,12 @@ class ApplicationRiskSimulator:
             if is_avail_impact:
                 impact_present = (
                     (avail_node_ref and (avail_node_ref in answers_present_by_ref or avail_node_ref.lower() in answers_present_by_ref))
+                    or "availability_classification" in answers_present_by_ref
                     or "vendor_availability" in answers_present_by_ref
                     or "prof.02" in answers_present_by_ref
                     or (impact_urn and (impact_urn in answers_present_by_urn or impact_urn.lower() in answers_present_by_urn))
+                    # Backward compatibility: fall back to data_classification when availability node is unanswered
+                    or "data_classification" in answers_present_by_ref
                 )
             else:
                 impact_present = (
@@ -480,8 +483,8 @@ class ApplicationRiskSimulator:
                 or (rn and any(k in rn.get("urn", "").lower() for k in ["data_classification", "vendor_classification", "prof.01"]))
             )
             is_avail_node = (
-                req_id_clean in (avail_node_ref, "vendor_availability", "PROF.02")
-                or (rn and any(k in rn.get("urn", "").lower() for k in ["vendor_availability", "prof.02"]))
+                req_id_clean in (avail_node_ref, "availability_classification", "vendor_availability", "PROF.02")
+                or (rn and any(k in rn.get("urn", "").lower() for k in ["availability_classification", "vendor_availability", "prof.02"]))
             )
             is_integ_node = (
                 req_id_clean in (integ_node_ref, "integrity_classification")
@@ -663,10 +666,13 @@ class ApplicationRiskSimulator:
             if is_avail_impact:
                 impact_answered = (
                     (avail_node_ref and (avail_node_ref in answers_by_req or avail_node_ref.lower() in answers_by_req))
+                    or "availability_classification" in answers_by_req
                     or "vendor_availability" in answers_by_req
                     or "prof.02" in answers_by_req
                     or "PROF.02" in answers_by_req
                     or (impact_urn and impact_urn in answers_by_req)
+                    # Backward compatibility: fall back to data_classification when availability node is unanswered
+                    or "data_classification" in answers_by_req
                 )
             else:
                 impact_answered = (

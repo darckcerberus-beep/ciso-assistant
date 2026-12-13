@@ -1100,10 +1100,92 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             if res.get("status_counts"):
                 breakdown = ", ".join(f"{k}={v}" for k, v in sorted(res["status_counts"].items()))
                 print(f"     [OK] Status Breakdown:       {breakdown}")
+            if res.get("commitment_counts"):
+                c_breakdown = ", ".join(f"{k}={v}" for k, v in sorted(res["commitment_counts"].items()) if v)
+                if c_breakdown:
+                    print(f"     [OK] Commitment Breakdown:   {c_breakdown}")
             return res
 
         task_id = TASK_MANAGER.create_task(f"Provision Design Controls for {app_name}", _job)
         return jsonify({"task_id": task_id, "message": "Design-phase control provisioning started."})
+
+    @app.route("/api/design-commitments/<path:app_name>", methods=["GET"])
+    def api_design_commitments_get(app_name: str):
+        """Synchronous read-only Gate 1 (Design Commitment Gate) summary and per-control commitment list."""
+        app_name_clean = str(app_name or "").strip()
+        framework = str(request.args.get("framework") or "").strip() or None
+        as_of_date = str(request.args.get("as_of_date") or "").strip() or None
+        include_details_arg = request.args.get("include_details", "true")
+        include_details = str(include_details_arg).strip().lower() not in ("0", "false", "no")
+        if not app_name_clean:
+            return jsonify({"error": "Missing 'app_name' parameter."}), 400
+        try:
+            res = manager.get_design_commitments(
+                app_name=app_name_clean,
+                framework_ref_or_name=framework,
+                as_of_date=as_of_date,
+                include_details=include_details,
+            )
+            return jsonify(res)
+        except ValueError as ve:
+            return jsonify({"error": str(ve)}), 404
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
+
+    @app.route("/api/design-commitments", methods=["POST"])
+    def api_design_commitments_update():
+        """Update native CISO Assistant commitment state for one, several, or all design controls."""
+        payload = request.get_json() or {}
+        app_name = str(payload.get("app_name", "")).strip()
+        if not app_name:
+            return jsonify({"error": "Missing 'app_name' parameter."}), 400
+
+        updates = payload.get("updates")
+        raw_cids = payload.get("control_ids")
+        if isinstance(raw_cids, str):
+            control_ids = [c.strip() for c in raw_cids.split(",") if c.strip()] or None
+        elif isinstance(raw_cids, list):
+            control_ids = [str(c).strip() for c in raw_cids if str(c).strip()] or None
+        else:
+            control_ids = None
+
+        commitment_state = str(payload.get("commitment_state") or "").strip().lower() or None
+        eta = payload.get("eta")
+        if isinstance(eta, str):
+            eta = eta.strip() or None
+        commitment_notes = payload.get("commitment_notes")
+        if isinstance(commitment_notes, str):
+            commitment_notes = commitment_notes.strip()
+        commitment_date = payload.get("commitment_date")
+        if isinstance(commitment_date, str):
+            commitment_date = commitment_date.strip() or None
+        owner_email = str(payload.get("owner_email") or "").strip() or None
+        framework = str(payload.get("framework") or "").strip() or None
+        evaluate_after = bool(payload.get("evaluate_after", True))
+        sync_status = bool(payload.get("sync_status", True))
+
+        if not updates and not commitment_state and not owner_email and not eta:
+            return jsonify({"error": "Provide 'updates', 'commitment_state', 'owner_email', or 'eta'."}), 400
+
+        try:
+            res = manager.update_design_control_commitments(
+                app_name=app_name,
+                updates=updates,
+                control_ids=control_ids,
+                commitment_state=commitment_state,
+                eta=eta,
+                commitment_notes=commitment_notes,
+                commitment_date=commitment_date,
+                owner_email=owner_email,
+                evaluate_after=evaluate_after,
+                sync_status=sync_status,
+                framework_ref_or_name=framework,
+            )
+            return jsonify(res)
+        except ValueError as ve:
+            return jsonify({"error": str(ve)}), 400
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
 
     @app.route("/api/evaluate-design", methods=["POST"])
     def api_evaluate_design():
@@ -1137,18 +1219,25 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
 
     @app.route("/api/go-live-readiness/<path:app_name>", methods=["GET"])
     def api_go_live_readiness_get(app_name: str):
-        """Synchronous read-only Go-Live readiness check for live UI inspection."""
+        """Synchronous read-only tiered Go-Live readiness check for live UI inspection."""
         app_name_clean = str(app_name or "").strip()
         framework = str(request.args.get("framework") or "").strip() or None
         as_of_date = str(request.args.get("as_of_date") or "").strip() or None
+        strict_arg = request.args.get("strict")
+        max_days_arg = request.args.get("conditional_max_eta_days")
         if not app_name_clean:
             return jsonify({"error": "Missing 'app_name' parameter."}), 400
         try:
-            res = manager.check_go_live_readiness(
-                app_name=app_name_clean,
-                framework_ref_or_name=framework,
-                as_of_date=as_of_date,
-            )
+            call_kwargs: dict[str, Any] = {
+                "app_name": app_name_clean,
+                "framework_ref_or_name": framework,
+                "as_of_date": as_of_date,
+            }
+            if strict_arg is not None:
+                call_kwargs["strict"] = str(strict_arg).strip().lower() in ("1", "true", "yes")
+            if max_days_arg is not None and str(max_days_arg).strip():
+                call_kwargs["conditional_max_eta_days"] = int(max_days_arg)
+            res = manager.check_go_live_readiness(**call_kwargs)
             return jsonify(res)
         except ValueError as ve:
             return jsonify({"error": str(ve)}), 404
@@ -1157,31 +1246,56 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
 
     @app.route("/api/go-live-readiness", methods=["POST"])
     def api_go_live_readiness():
-        """Run Go-Live readiness gate check for a design-phase application (read-only)."""
+        """Run tiered Go-Live readiness gate check for a design-phase application (read-only)."""
         payload = request.get_json() or {}
         app_name = str(payload.get("app_name", "")).strip()
         framework = str(payload.get("framework") or "").strip() or None
         as_of_date = str(payload.get("as_of_date") or "").strip() or None
+        has_strict = "strict" in payload
+        strict_val = bool(payload.get("strict", False))
+        has_max_days = payload.get("conditional_max_eta_days") is not None
+        max_days_val = int(payload["conditional_max_eta_days"]) if has_max_days else None
 
         if not app_name:
             return jsonify({"error": "Missing 'app_name' parameter."}), 400
 
         def _job():
             print(f"---> Checking Go-Live readiness gate for '{app_name}'...")
-            res = manager.check_go_live_readiness(
-                app_name=app_name,
-                framework_ref_or_name=framework,
-                as_of_date=as_of_date,
-            )
-            gate_label = "READY FOR GO-LIVE" if res.get("ready") else "BLOCKED"
+            call_kwargs: dict[str, Any] = {
+                "app_name": app_name,
+                "framework_ref_or_name": framework,
+                "as_of_date": as_of_date,
+            }
+            if has_strict:
+                call_kwargs["strict"] = strict_val
+            if has_max_days and max_days_val is not None:
+                call_kwargs["conditional_max_eta_days"] = max_days_val
+            res = manager.check_go_live_readiness(**call_kwargs)
+            if not res.get("ready"):
+                gate_label = "BLOCKED"
+            elif res.get("conditional_go_live"):
+                gate_label = "CONDITIONAL GO-LIVE (P3/P4 Deferred)"
+            else:
+                gate_label = "READY FOR GO-LIVE"
             print(f"     Gate Status:        {gate_label}")
             print(f"     Lifecycle Stage:    {res.get('lifecycle_stage')}")
             if res.get("asset_lifecycle_stage"):
                 print(f"     Asset Lifecycle:    {res.get('asset_lifecycle_stage')}")
             print(
                 f"     Control Completion: {res.get('completion_pct')}% "
-                f"({res.get('active_count', 0)} active / {res.get('open_count', 0)} open / {res.get('declined_count', 0)} deprecated)"
+                f"({res.get('active_count', 0)} active / {res.get('open_count', 0)} open / {res.get('declined_count', 0)} declined)"
             )
+            if res.get("commitment_gate_status"):
+                cc = res.get("commitment_counts") or {}
+                print(
+                    f"     Commitment Gate:    {str(res.get('commitment_gate_status')).upper()} "
+                    f"({res.get('commitment_pct', 0)}% triaged | in_negotiation={cc.get('in_negotiation', 0)}, "
+                    f"committed={cc.get('committed', 0)}, fulfilled={cc.get('fulfilled', 0)}, declined={cc.get('declined', 0)})"
+                )
+            if res.get("eta_slipped_count"):
+                print(f"     ETA Slippage Drift: {res.get('eta_slipped_count')} control(s) past committed_eta")
+            if res.get("conditional_open_count"):
+                print(f"     Conditional P3/P4:  {res.get('conditional_open_count')} deferred (blocking open: {res.get('blocking_open_count', 0)})")
             if res.get("overdue_count"):
                 print(f"     Overdue Controls:   {res.get('overdue_count')}")
             if res.get("blockers"):
@@ -1199,7 +1313,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
 
     @app.route("/api/promote-to-production", methods=["POST"])
     def api_promote_to_production():
-        """Run Go-Live gate and promote a 'To be built' application to 'Existing app'."""
+        """Run tiered Go-Live gate and promote a 'To be built' application to 'Existing app'."""
         payload = request.get_json() or {}
         app_name = str(payload.get("app_name", "")).strip()
         framework = str(payload.get("framework") or "").strip() or None
@@ -1207,21 +1321,30 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         dry_run = bool(payload.get("dry_run", False))
         activate_tracks = bool(payload.get("activate_tracks", False))
         as_of_date = str(payload.get("as_of_date") or "").strip() or None
+        has_strict = "strict" in payload
+        strict_val = bool(payload.get("strict", False))
+        has_max_days = payload.get("conditional_max_eta_days") is not None
+        max_days_val = int(payload["conditional_max_eta_days"]) if has_max_days else None
 
         if not app_name:
             return jsonify({"error": "Missing 'app_name' parameter."}), 400
 
         def _job():
-            mode_str = " [DRY RUN]" if dry_run else (" [FORCE]" if force else "")
+            mode_str = " [DRY RUN]" if dry_run else (" [FORCE]" if force else (" [STRICT]" if (has_strict and strict_val) else ""))
             print(f"---> Promoting '{app_name}' to Production ('Existing app'){mode_str}...")
-            res = manager.promote_to_production(
-                app_name=app_name,
-                framework_ref_or_name=framework,
-                force=force,
-                dry_run=dry_run,
-                activate_tracks=activate_tracks,
-                as_of_date=as_of_date,
-            )
+            call_kwargs: dict[str, Any] = {
+                "app_name": app_name,
+                "framework_ref_or_name": framework,
+                "force": force,
+                "dry_run": dry_run,
+                "activate_tracks": activate_tracks,
+                "as_of_date": as_of_date,
+            }
+            if has_strict:
+                call_kwargs["strict"] = strict_val
+            if has_max_days and max_days_val is not None:
+                call_kwargs["conditional_max_eta_days"] = max_days_val
+            res = manager.promote_to_production(**call_kwargs)
             if res.get("blocked"):
                 print(f"     [BLOCKED] {res.get('message')}")
                 for b in (res.get("readiness") or {}).get("blockers", []):
@@ -1230,6 +1353,8 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
 
             tag = "[DRY RUN]" if dry_run else "[OK]"
             print(f"     {tag} {res.get('message')}")
+            if res.get("conditional_go_live"):
+                print("     [CONDITIONAL] Deferred P3/P4 controls remain tracked for post-launch remediation.")
             print(f"     {tag} Selected IGs: {', '.join(res.get('selected_implementation_groups') or [])}")
             print(f"     {tag} Controls Preserved: {res.get('preserved_controls_count', 0)}")
             for act in res.get("actions") or []:

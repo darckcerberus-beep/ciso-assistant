@@ -170,7 +170,7 @@ class AssetDict:
     def reload(self):
         """Reload all assets from API."""
         self.assets = []
-        for a in utils.get_all_results("/api/assets/"):
+        for a in utils.get_all_results("/api/assets/", force_reload=True):
             if not isinstance(a, dict):
                 continue
             self.assets.append(Asset(a))

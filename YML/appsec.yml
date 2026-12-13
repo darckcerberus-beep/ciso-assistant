@@ -31,8 +31,8 @@ description: >
   applications and SaaS solutions whose security controls are defined with a contract
   and certified via third-party audit reports (SOC 2, ISO 27001).
 copyright: DCME Corp
-version: 71
-publication_date: 2026-12-11
+version: 75
+publication_date: 2026-12-13
 provider: DCME Corp
 packager: DCME Corp
 
@@ -54,6 +54,11 @@ objects:
         ref_id: "info"
         description: "Basic profiling and governance context of the application"
         default_selected: true
+      - urn: urn:intuitem:risk:ig:appsec:lifecycle_selection
+        name: "Application Lifecycle Stage Selection"
+        ref_id: "lifecycle_selection"
+        description: "Optional screen asking whether the application is a new application ('To be built') or an existing production application ('Existing app'). Omitted by default so orchestrator SbD ('new_app') and Existing App ('existing_app') intakes stay streamlined."
+        default_selected: false
       - urn: urn:intuitem:risk:ig:appsec:new_app
         name: "New Application Profiling (To Be Built)"
         ref_id: "new_app"
@@ -245,71 +250,32 @@ objects:
           High-level application profiling and organizational governance context. Captures essential metadata to determine ownership, data sensitivity, and applicable compliance baseline tracks.
         implementation_groups: ["info"]
 
-      # Requirement: Describe what the application is doing and its business purpose
-      - urn: urn:intuitem:risk:req_node:appsec:application_description
+      # Requirement: Application Lifecycle Stage (hidden when created via orchestrator SbD or Existing App intake)
+      - urn: urn:intuitem:risk:req_node:appsec:application_lifecycle
         assessable: true
         depth: 2
         parent_urn: urn:intuitem:risk:req_node:appsec:info
-        ref_id: application_description
-        name: Application Description & Business Purpose
-        description: "Describe what the application is doing, including its lifecycle stage, primary functional domain, business capabilities, and operational scope."
+        ref_id: application_lifecycle
+        name: Application Lifecycle Stage
+        description: "Identify whether the application is a new application to be built (Security by Design) or an existing production application."
         annotation: >
-          High-level functional description and operational context of the application:
-          - Business Purpose: Core business goals, problem domain, and functional services delivered by the application.
-          - Functional Capabilities: Key business transactions, workflows, data processing pipelines, and system integrations.
-          - Descriptive Details: Provide a clear narrative summary and architecture reference in the assessment observations.
-          (Intended users and network exposure are captured together in Application Delivery & Network Exposure.)
-        typical_evidence: >
-          - Solution Architecture Document (SAD) or System Overview
-          - Application Portfolio Management / LeanIX fact sheet description
-          - Functional specifications or Product Requirements Document (PRD)
-          - Data flow diagram (DFD) and business process workflow diagram
-        implementation_groups: ["info"]
+          Routes the assessment between the streamlined greenfield Security by Design profiling track (`new_app`)
+          and the existing production application profiling & track delegation workflow (`existing_app`).
+          Automatically omitted when the application is created through the orchestrator's SbD or Existing App intake.
+        implementation_groups: ["lifecycle_selection"]
         questions:
-          urn:intuitem:risk:req_node:appsec:application_description:q3:
+          urn:intuitem:risk:req_node:appsec:application_lifecycle:q1:
             type: unique_choice
             text: "What is the current lifecycle stage of the application?"
             choices:
-              - urn: urn:intuitem:risk:req_node:appsec:application_description:q3:c1
+              - urn: urn:intuitem:risk:req_node:appsec:application_lifecycle:q1:c1
                 value: "To be built"
                 select_implementation_groups: ["new_app"]
                 color: "#17a2b8"
-              - urn: urn:intuitem:risk:req_node:appsec:application_description:q3:c2
+              - urn: urn:intuitem:risk:req_node:appsec:application_lifecycle:q1:c2
                 value: "Existing app"
                 select_implementation_groups: ["existing_app"]
                 color: "#33a745"
-          urn:intuitem:risk:req_node:appsec:application_description:q1:
-            type: unique_choice
-            text: "What is the primary functional domain and business purpose of the application?"
-            choices:
-              - urn: urn:intuitem:risk:req_node:appsec:application_description:q1:c1
-                value: "Customer-Facing & Digital Commerce (e-commerce, customer portals, public web services, mobile apps)"
-                color: "#17a2b8"
-              - urn: urn:intuitem:risk:req_node:appsec:application_description:q1:c2
-                value: "Internal Operations & Enterprise Management (ERP, CRM, HR, finance, supply chain, intranet)"
-                color: "#17a2b8"
-              - urn: urn:intuitem:risk:req_node:appsec:application_description:q1:c3
-                value: "Data Analytics, AI & Business Intelligence (data warehouse, ETL pipelines, reporting, ML models)"
-                color: "#17a2b8"
-              - urn: urn:intuitem:risk:req_node:appsec:application_description:q1:c4
-                value: "Integration Middleware & Core APIs (API gateways, message brokers, microservices hub)"
-                color: "#17a2b8"
-              - urn: urn:intuitem:risk:req_node:appsec:application_description:q1:c5
-                value: "Infrastructure, Platform & DevOps Management (CI/CD, monitoring, ITSM, security tooling)"
-                color: "#17a2b8"
-              - urn: urn:intuitem:risk:req_node:appsec:application_description:q1:c6
-                value: "Other / Specialized Functional Purpose"
-                color: "#17a2b8"
-          urn:intuitem:risk:req_node:appsec:application_description:q1_other:
-            type: text
-            text: "Please specify the primary functional domain and business purpose of the application:"
-            annotation: "Free-text description of the application's specialized or custom functional domain and business purpose."
-            required: true
-            depends_on:
-              question: urn:intuitem:risk:req_node:appsec:application_description:q1
-              answers:
-                - urn:intuitem:risk:req_node:appsec:application_description:q1:c6
-              condition: any
 
       # Requirement: Identify stakeholders for the application
       - urn: urn:intuitem:risk:req_node:appsec:stakeholder_identification
@@ -528,6 +494,49 @@ objects:
                 color: "#dc3545"
                 multiplier: 1.5
 
+      # Requirement: Classify operational availability & business criticality tier
+      - urn: urn:intuitem:risk:req_node:appsec:availability_classification
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:appsec:info
+        ref_id: availability_classification
+        name: Availability & Business Criticality Classification
+        description: "Classify the operational availability tier and Maximum Tolerable Downtime (MTD) of the application to quantify business impact for outage, DDoS, backup/DR, OS patching, and service-continuity risk scenarios."
+        annotation: |
+          ### Application Availability & Business Criticality Guidance
+
+          > **Purpose**: Data confidentiality (`data_classification`) does not reflect operational availability impact. A public storefront processing `Public` catalog data can still be mission-critical if an outage halts revenue or operations. This profiling node independently drives the **Impact rating (`1–4`)** for availability-driven risk scenarios (DDoS/API abuse, backup & disaster recovery, host/OS patching outages, and SaaS continuity) and updates the Asset's `availability` security objective.
+
+          #### Availability & MTD Reference Matrix
+
+          | Level | Availability Tier | Maximum Tolerable Downtime (MTD / RTO) | Typical Examples |
+          | :---: | :--- | :--- | :--- |
+          | **0** | **LOW / NON-CRITICAL** | **> 72 hours** | Internal archives, batch reporting tools, non-essential utilities, training portals |
+          | **1** | **MEDIUM / STANDARD BUSINESS** | **24 – 72 hours** | Internal back-office apps, HR/admin tools, analytics dashboards with manual workarounds |
+          | **2** | **HIGH / BUSINESS-CRITICAL** | **4 – 24 hours** | Order fulfillment, warehouse/logistics systems, core ERP, customer support platforms |
+          | **3** | **CRITICAL / MISSION-CRITICAL** | **< 4 hours (24x7 real-time)** | Public e-commerce storefront & checkout, payment processing, core identity/SSO, mission-critical APIs |
+        typical_evidence: |
+          - **Business Impact Analysis (BIA)**: Formal RTO / RPO and Maximum Tolerable Downtime (MTD) sign-off by the Business Owner
+          - **Service Level Agreement (SLA)**: Documented uptime target (e.g. 99.9% / 99.99%) and DR tier classification
+          - **CMDB / LeanIX Fact Sheet**: Recorded business criticality and availability tier
+        implementation_groups: ["info"]
+        questions:
+          urn:intuitem:risk:req_node:appsec:availability_classification:q1:
+            type: unique_choice
+            text: "What is the required operational availability tier and Maximum Tolerable Downtime (MTD) for the application?"
+            choices:
+              - urn: urn:intuitem:risk:req_node:appsec:availability_classification:q1:c1
+                value: "Low / Non-Critical (Outage > 72 hours tolerable; internal archives, batch utilities, or non-essential tools)"
+                color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:availability_classification:q1:c2
+                value: "Medium / Standard Business (Outage 24-72 hours tolerable; internal back-office workflows with manual workarounds)"
+                color: "#5bc0de"
+              - urn: urn:intuitem:risk:req_node:appsec:availability_classification:q1:c3
+                value: "High / Business-Critical (Outage 4-24 hours tolerable; order fulfillment, logistics, core ERP, or customer support platforms)"
+                color: "#fd7e14"
+              - urn: urn:intuitem:risk:req_node:appsec:availability_classification:q1:c4
+                value: "Critical / Mission-Critical (Outage < 4 hours / 24x7 real-time; public storefront checkout, payment processing, or core identity/API gateways)"
+                color: "#dc3545"
 
       # Requirement: Streamlined delivery & exposure profiling for new applications (To be built)
       - urn: urn:intuitem:risk:req_node:appsec:design_hosting
@@ -3980,7 +3989,7 @@ objects:
         Exposed public web and API endpoints are overwhelmed by abusive requests, web attacks, scraping, or brute-force
         attacks due to the absence of Cloudflare WAF and rate limiting / traffic throttling controls.
       likelihood: urn:intuitem:risk:req_node:appsec:api_security_and_rate_limiting
-      impact: urn:intuitem:risk:req_node:appsec:data_classification
+      impact: urn:intuitem:risk:req_node:appsec:availability_classification
       threats:
         - urn:intuitem:risk:threat:appsec:service_disruption
         - urn:intuitem:risk:threat:appsec:data_exfiltration
@@ -4033,7 +4042,7 @@ objects:
         Infrastructure failure, ransomware, or corruption causes irreversible data loss
         or extended downtime because backups and disaster recovery plans are not regularly tested.
       likelihood: urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery
-      impact: urn:intuitem:risk:req_node:appsec:data_classification
+      impact: urn:intuitem:risk:req_node:appsec:availability_classification
       threats:
         - urn:intuitem:risk:threat:appsec:data_loss
         - urn:intuitem:risk:threat:appsec:service_disruption
@@ -4139,7 +4148,7 @@ objects:
         Adversaries exploit unpatched operating system, kernel, or container host vulnerabilities,
         or patching causes unplanned outages due to single-point-of-failure architecture.
       likelihood: urn:intuitem:risk:req_node:appsec:os_patching
-      impact: urn:intuitem:risk:req_node:appsec:data_classification
+      impact: urn:intuitem:risk:req_node:appsec:availability_classification
       threats:
         - urn:intuitem:risk:threat:appsec:unauthorized_access
         - urn:intuitem:risk:threat:appsec:service_disruption
@@ -4387,7 +4396,7 @@ objects:
         SaaS platform outage, ransomware, or infrastructure failure causes prolonged unavailability or permanent customer data loss
         because backups are not performed regularly, restoration is untested, or disaster recovery SLAs are undefined.
       likelihood: urn:intuitem:risk:req_node:appsec:saas_backup_and_business_continuity
-      impact: urn:intuitem:risk:req_node:appsec:data_classification
+      impact: urn:intuitem:risk:req_node:appsec:availability_classification
       threats:
         - urn:intuitem:risk:threat:appsec:service_disruption
         - urn:intuitem:risk:threat:appsec:data_loss
@@ -5624,7 +5633,12 @@ criticality_mapping:
     urn:intuitem:risk:req_node:appsec:data_classification:q4:c2: 1.0  # Medium volume (1k - 100k)
     urn:intuitem:risk:req_node:appsec:data_classification:q4:c3: 1.5  # High volume (> 100k)
   integrity: {}
-  availability: {}
+  availability:
+    # Availability & Business Criticality Classification (RTO / MTD Tiers)
+    urn:intuitem:risk:req_node:appsec:availability_classification:q1:c1: 0  # Low / Non-Critical (> 72h MTD)
+    urn:intuitem:risk:req_node:appsec:availability_classification:q1:c2: 1  # Medium / Standard Business (24-72h MTD)
+    urn:intuitem:risk:req_node:appsec:availability_classification:q1:c3: 2  # High / Business-Critical (4-24h MTD)
+    urn:intuitem:risk:req_node:appsec:availability_classification:q1:c4: 3  # Critical / Mission-Critical (< 4h / 24x7 MTD)
 
 # ============================================================================
 # TEST METADATA & INTEGRITY SPECIFICATION
@@ -5636,10 +5650,10 @@ test_metadata:
   expected_threats_count: 9
   expected_vulnerabilities_count: 20
   expected_reference_controls_count: 28
-  expected_requirement_nodes_count: 63
+  expected_requirement_nodes_count: 64
   matrix_dimensions:
     likelihood_levels: 4
     impact_levels: 4
   classification_node_ref: "data_classification"
-  availability_node_ref: null
+  availability_node_ref: "availability_classification"
   integrity_node_ref: null

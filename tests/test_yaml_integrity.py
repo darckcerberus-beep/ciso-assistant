@@ -1137,7 +1137,6 @@ class TestYamlIntegrity(unittest.TestCase):
         chapter1_reqs = [
             "instructions_splash",
             "info",
-            "application_description",
             "stakeholder_identification",
             "data_classification",
         ]
@@ -1439,23 +1438,40 @@ class TestYamlIntegrity(unittest.TestCase):
         )
 
     def test_appsec_availability_criticality_mapping_and_scenarios(self):
-        """Verify that risk evaluation focuses exclusively on confidentiality (data_classification)."""
+        """Verify availability_classification node, criticality_mapping.availability, and availability-driven scenario routing."""
         appsec_fw = next((fw for fw in self.frameworks if fw["ref_id"] == "appsec"), None)
         if not appsec_fw:
             return
 
-        # Availability classification removed per maturity decision
-        avail_node = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:availability_classification")
-        self.assertIsNone(avail_node, "availability_classification must be removed to focus on confidentiality only")
+        avail_urn = "urn:intuitem:risk:req_node:appsec:availability_classification"
+        avail_node = appsec_fw["req_nodes"].get(avail_urn)
+        self.assertIsNotNone(avail_node, "availability_classification node must exist in AppSec")
+        self.assertTrue(avail_node.get("assessable"))
+        self.assertEqual(avail_node.get("implementation_groups"), ["info"])
 
-        # All 46 risk scenarios route impact to data_classification
+        avail_map = (appsec_fw["yaml_data"].get("criticality_mapping") or {}).get("availability", {})
+        self.assertEqual(avail_map, {
+            f"{avail_urn}:q1:c1": 0,
+            f"{avail_urn}:q1:c2": 1,
+            f"{avail_urn}:q1:c3": 2,
+            f"{avail_urn}:q1:c4": 3,
+        })
+
+        # Availability-driven scenarios route impact to availability_classification; all others route to data_classification
+        avail_scenario_refs = {
+            "api_abuse_and_denial_of_service",
+            "prolonged_outage_data_loss",
+            "os_and_host_unpatched_vulnerability",
+            "saas_service_disruption_and_data_loss",
+        }
         scenarios = {s["ref_id"]: s for s in appsec_fw["scenarios"].values()}
         self.assertEqual(len(scenarios), 46)
         for sc_ref, sc in scenarios.items():
+            expected_impact = avail_urn if sc_ref in avail_scenario_refs else "urn:intuitem:risk:req_node:appsec:data_classification"
             self.assertEqual(
                 sc.get("impact"),
-                "urn:intuitem:risk:req_node:appsec:data_classification",
-                f"Scenario {sc_ref} must evaluate impact against confidentiality (data_classification)",
+                expected_impact,
+                f"Scenario {sc_ref} must evaluate impact against {expected_impact}",
             )
 
     def test_appsec_cots_hardening_track(self):
@@ -1553,11 +1569,12 @@ class TestYamlIntegrity(unittest.TestCase):
         self.assertIn("infra", ig_defs)
         self.assertFalse(ig_defs["infra"].get("default_selected", False))
 
-        # 2. In merged model, application_description:q3 routes new_app vs existing_app,
+        # 2. In merged model, application_lifecycle:q1 routes new_app vs existing_app
+        # (under 'lifecycle_selection' IG so orchestrator intakes can hide it),
         # and choice c1 on existing-app track questions triggers IGs in CISO Assistant
         ig_choice_map = {
-            "urn:intuitem:risk:req_node:appsec:application_description:q3:c1": ["new_app"],
-            "urn:intuitem:risk:req_node:appsec:application_description:q3:c2": ["existing_app"],
+            "urn:intuitem:risk:req_node:appsec:application_lifecycle:q1:c1": ["new_app"],
+            "urn:intuitem:risk:req_node:appsec:application_lifecycle:q1:c2": ["existing_app"],
             "urn:intuitem:risk:req_node:appsec:hosting:q4:c1": ["baseline"],
             "urn:intuitem:risk:req_node:appsec:hosting:q5:c1": ["custom_app"],
             "urn:intuitem:risk:req_node:appsec:hosting:q6:c1": ["cots_app"],
@@ -1588,7 +1605,6 @@ class TestYamlIntegrity(unittest.TestCase):
         chapter1_nodes = [
             "instructions_splash",
             "info",
-            "application_description",
             "stakeholder_identification",
             "data_classification",
         ]
@@ -1756,8 +1772,8 @@ class TestYamlIntegrity(unittest.TestCase):
         # network_exposure is no longer a standalone node
         self.assertNotIn("urn:intuitem:risk:req_node:appsec:network_exposure", appsec_fw["req_nodes"])
 
-        # 4. Total requirement nodes (63) and scenarios (46)
-        self.assertEqual(len(appsec_fw["req_nodes"]), 63)
+        # 4. Total requirement nodes (64) and scenarios (46)
+        self.assertEqual(len(appsec_fw["req_nodes"]), 64)
         self.assertEqual(len(appsec_fw["scenarios"]), 46)
         self.assertEqual(len(appsec_fw["threats"]), 9)
         self.assertEqual(len(appsec_fw["vulns"]), 20)
@@ -2322,12 +2338,12 @@ class TestYamlIntegrity(unittest.TestCase):
             linked_req_urns = {s.get("likelihood") for s in scenarios.values() if s.get("likelihood")}
             linked_req_refs = {urn.split(":")[-1] for urn in linked_req_urns if urn}
 
-            # Assessable nodes excluding profiling nodes (data_classification, hosting, design_hosting, application_description)
+            # Assessable nodes excluding profiling nodes (application_lifecycle, data_classification, availability_classification, hosting, design_hosting, application_description)
             req_nodes = fw["req_nodes"]
             assessable_sec_nodes = {
                 ref_id: rn for urn, rn in req_nodes.items()
                 if rn.get("assessable") and (ref_id := rn.get("ref_id")) not in (
-                    "data_classification", "hosting", "design_hosting", "application_description"
+                    "application_lifecycle", "data_classification", "availability_classification", "hosting", "design_hosting", "application_description"
                 )
             }
 
@@ -2343,60 +2359,13 @@ class TestYamlIntegrity(unittest.TestCase):
             )
 
     def test_appsec_application_description_screen(self):
-        """Verify the presence, structure, questions, and profiling scoping of the application_description screen."""
+        """Verify application_description (business purpose) has been removed in favor of streamlined profiling."""
         for fw_ref in ["appsec"]:
             with self.subTest(framework=fw_ref):
                 fw = next((f for f in self.frameworks if f["ref_id"] == fw_ref), None)
                 self.assertIsNotNone(fw, f"Framework {fw_ref} missing")
-
                 node_urn = f"urn:intuitem:risk:req_node:{fw_ref}:application_description"
-                node = fw["req_nodes"].get(node_urn)
-                self.assertIsNotNone(node, f"application_description missing in {fw_ref}")
-
-                # Hierarchy & scoping assertions
-                self.assertTrue(node.get("assessable"), f"application_description must be assessable in {fw_ref}")
-                self.assertEqual(node.get("depth"), 2, f"application_description depth must be 2 in {fw_ref}")
-                self.assertEqual(
-                    node.get("parent_urn"), f"urn:intuitem:risk:req_node:{fw_ref}:info",
-                    f"application_description parent must be info in {fw_ref}",
-                )
-                self.assertEqual(
-                    node.get("implementation_groups"), ["info"],
-                    f"application_description must belong to ['info'] in {fw_ref}",
-                )
-
-                # Question structure assertions (q3 lifecycle stage, q1 functional domain, q1_other; intended users merged into hosting:q2 / design_hosting:q2)
-                questions = node.get("questions", {})
-                self.assertEqual(len(questions), 3, f"application_description must have 3 questions in {fw_ref}")
-
-                q1_urn = f"urn:intuitem:risk:req_node:{fw_ref}:application_description:q1"
-                q1_other_urn = f"urn:intuitem:risk:req_node:{fw_ref}:application_description:q1_other"
-                q2_urn = f"urn:intuitem:risk:req_node:{fw_ref}:application_description:q2"
-                q3_urn = f"urn:intuitem:risk:req_node:{fw_ref}:application_description:q3"
-                self.assertIn(q1_urn, questions, f"q1 missing in {fw_ref}")
-                self.assertIn(q1_other_urn, questions, f"q1_other missing in {fw_ref}")
-                self.assertIn(q3_urn, questions, f"q3 missing in {fw_ref}")
-                self.assertNotIn(q2_urn, questions, f"q2 should be merged into hosting:q2 / design_hosting:q2 in {fw_ref}")
-
-                q1 = questions[q1_urn]
-                q1_other = questions[q1_other_urn]
-                self.assertEqual(q1.get("type"), "unique_choice")
-                self.assertEqual(q1_other.get("type"), "text")
-                self.assertEqual(
-                    q1_other.get("depends_on", {}).get("question"),
-                    q1_urn,
-                    f"q1_other must depend on q1 in {fw_ref}",
-                )
-                self.assertEqual(
-                    q1_other.get("depends_on", {}).get("answers"),
-                    [f"{q1_urn}:c6"],
-                    f"q1_other must trigger on q1:c6 (Other) in {fw_ref}",
-                )
-                self.assertGreaterEqual(len(q1.get("choices", [])), 5)
-
-                # Check unique choice URNs
-                q1_choice_urns = {c["urn"] for c in q1.get("choices", [])}
-                self.assertEqual(len(q1_choice_urns), len(q1.get("choices", [])))
+                self.assertNotIn(node_urn, fw["req_nodes"], f"application_description should be removed in {fw_ref}")
 
     def test_appsec_software_patchability_and_obsolescence(self):
         """Verify software_patchability_and_obsolescence node, scoring (4x25=100), scoping, and risk linkage."""
@@ -2448,27 +2417,30 @@ class TestYamlIntegrity(unittest.TestCase):
         self.assertIn("urn:intuitem:risk:control:appsec:software_patchability_and_obsolescence", scenario.get("reference_controls", []))
 
     def test_appsec_unified_lifecycle_and_no_sbd_process_questions(self):
-        """Verify application_description:q3 is first ('To be built' / 'Existing app') and SbD process questions are removed."""
+        """Verify application_lifecycle:q1 ('To be built' / 'Existing app') is scoped to lifecycle_selection IG and SbD process questions are removed."""
         appsec_fw = next((f for f in self.frameworks if f["ref_id"] == "appsec"), None)
         self.assertIsNotNone(appsec_fw, "appsec framework missing")
 
-        # 1. design_sbd IG is removed
+        # 1. design_sbd IG is removed; lifecycle_selection IG exists and is default_selected=False
         self.assertNotIn("design_sbd", appsec_fw["ig_defs_by_ref"])
+        self.assertIn("lifecycle_selection", appsec_fw["ig_defs_by_ref"])
+        self.assertFalse(appsec_fw["ig_defs_by_ref"]["lifecycle_selection"].get("default_selected"))
 
-        # 2. application_description:q3 is first on the screen and defines 2 lifecycle stages ('To be built' / 'Existing app')
-        app_desc = appsec_fw["req_nodes"]["urn:intuitem:risk:req_node:appsec:application_description"]
-        qs = app_desc["questions"]
+        # 2. application_lifecycle:q1 defines 2 lifecycle stages ('To be built' / 'Existing app') under lifecycle_selection IG
+        app_lc = appsec_fw["req_nodes"]["urn:intuitem:risk:req_node:appsec:application_lifecycle"]
+        self.assertEqual(app_lc.get("implementation_groups"), ["lifecycle_selection"])
+        qs = app_lc["questions"]
         self.assertEqual(
-            list(qs.keys())[0],
-            "urn:intuitem:risk:req_node:appsec:application_description:q3",
+            list(qs.keys()),
+            ["urn:intuitem:risk:req_node:appsec:application_lifecycle:q1"],
         )
-        q3 = qs["urn:intuitem:risk:req_node:appsec:application_description:q3"]
-        self.assertEqual(len(q3["choices"]), 2)
-        self.assertEqual([c["value"] for c in q3["choices"]], ["To be built", "Existing app"])
-        self.assertEqual(q3["choices"][0].get("select_implementation_groups"), ["new_app"])
-        self.assertEqual(q3["choices"][1].get("select_implementation_groups"), ["existing_app"])
-        self.assertNotIn("urn:intuitem:risk:req_node:appsec:application_description:q4", qs)
-        self.assertNotIn("urn:intuitem:risk:req_node:appsec:application_description:q4_delegate", qs)
+        q1 = qs["urn:intuitem:risk:req_node:appsec:application_lifecycle:q1"]
+        self.assertEqual(len(q1["choices"]), 2)
+        self.assertEqual([c["value"] for c in q1["choices"]], ["To be built", "Existing app"])
+        self.assertEqual(q1["choices"][0].get("select_implementation_groups"), ["new_app"])
+        self.assertEqual(q1["choices"][1].get("select_implementation_groups"), ["existing_app"])
+
+        self.assertNotIn("urn:intuitem:risk:req_node:appsec:application_description", appsec_fw["req_nodes"])
 
         # 3. Security by Design process nodes are removed
         removed_sbd_nodes = [
@@ -2484,6 +2456,59 @@ class TestYamlIntegrity(unittest.TestCase):
         # 4. thank_you_splash does not reference design_sbd
         thanks = appsec_fw["req_nodes"]["urn:intuitem:risk:req_node:appsec:thank_you_splash"]
         self.assertNotIn("design_sbd", thanks.get("implementation_groups", []))
+
+    def test_appsec_availability_classification_node_and_scenarios(self):
+        """Verify availability_classification profiling node, criticality_mapping.availability, and availability-driven scenarios."""
+        appsec_fw = next((f for f in self.frameworks if f["ref_id"] == "appsec"), None)
+        self.assertIsNotNone(appsec_fw, "appsec framework missing")
+
+        node_urn = "urn:intuitem:risk:req_node:appsec:availability_classification"
+        node = appsec_fw["req_nodes"].get(node_urn)
+        self.assertIsNotNone(node, "availability_classification requirement node missing")
+        self.assertTrue(node.get("assessable"))
+        self.assertEqual(node.get("depth"), 2)
+        self.assertEqual(node.get("parent_urn"), "urn:intuitem:risk:req_node:appsec:info")
+        self.assertEqual(node.get("implementation_groups"), ["info"])
+
+        # 1 question with 4 RTO/MTD tiers (c1..c4)
+        qs = node.get("questions", {})
+        q1_urn = f"{node_urn}:q1"
+        self.assertIn(q1_urn, qs)
+        choices = qs[q1_urn].get("choices", [])
+        self.assertEqual(len(choices), 4)
+        choice_urns = [c["urn"] for c in choices]
+        self.assertEqual(choice_urns, [f"{q1_urn}:c{i}" for i in range(1, 5)])
+
+        # criticality_mapping.availability maps c1..c4 -> 0..3
+        avail_map = (appsec_fw["yaml_data"].get("criticality_mapping") or {}).get("availability", {})
+        self.assertEqual(avail_map, {
+            f"{q1_urn}:c1": 0,
+            f"{q1_urn}:c2": 1,
+            f"{q1_urn}:c3": 2,
+            f"{q1_urn}:c4": 3,
+        })
+
+        # test_metadata.availability_node_ref points to availability_classification
+        self.assertEqual(
+            (appsec_fw["yaml_data"].get("test_metadata") or {}).get("availability_node_ref"),
+            "availability_classification",
+        )
+
+        # All 4 availability-driven risk scenarios use availability_classification as impact
+        expected_avail_scenarios = [
+            "urn:intuitem:risk:scenario:appsec:api_abuse_and_denial_of_service",
+            "urn:intuitem:risk:scenario:appsec:prolonged_outage_data_loss",
+            "urn:intuitem:risk:scenario:appsec:os_and_host_unpatched_vulnerability",
+            "urn:intuitem:risk:scenario:appsec:saas_service_disruption_and_data_loss",
+        ]
+        for sc_urn in expected_avail_scenarios:
+            sc = appsec_fw["scenarios"].get(sc_urn)
+            self.assertIsNotNone(sc, f"Missing availability scenario {sc_urn}")
+            self.assertEqual(
+                sc.get("impact"),
+                node_urn,
+                f"Availability-driven scenario {sc_urn} must reference {node_urn} as impact",
+            )
 
 if __name__ == "__main__":
     unittest.main()

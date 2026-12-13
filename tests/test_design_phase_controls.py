@@ -625,6 +625,13 @@ class TestPipelineDesignPhaseOrchestration(unittest.TestCase):
         self.assertEqual(args[8], [])  # planned_controls (deprecated excluded!)
 
 
+try:
+    import flask as _flask_mod
+except ImportError:
+    _flask_mod = None
+
+
+@unittest.skipIf(_flask_mod is None, "Flask is not installed")
 class TestWebUiDesignPhaseEndpoints(unittest.TestCase):
     """Verify Web UI REST API endpoints /api/design-controls and /api/evaluate-design."""
 
@@ -785,6 +792,20 @@ class TestWebUiDesignPhaseEndpoints(unittest.TestCase):
                 as_of_date=None,
             )
 
+        # 7. Tiered Go-Live Gate params (strict & conditional_max_eta_days) + UI controls
+        self.assertIn('id="promote-strict-gate"', html)
+        self.assertIn("CONDITIONAL GO-LIVE", html)
+        mock_mgr.check_go_live_readiness.reset_mock()
+        resp_strict_get = client.get("/api/go-live-readiness/App-Design-Web?strict=true&conditional_max_eta_days=60")
+        self.assertEqual(resp_strict_get.status_code, 200)
+        mock_mgr.check_go_live_readiness.assert_called_once_with(
+            app_name="App-Design-Web",
+            framework_ref_or_name=None,
+            as_of_date=None,
+            strict=True,
+            conditional_max_eta_days=60,
+        )
+
 
 class TestGoLiveGateAndPromoteToProduction(unittest.TestCase):
     """Verify Go-Live readiness gate checks and Promote to Production transition."""
@@ -873,6 +894,7 @@ class TestGoLiveGateAndPromoteToProduction(unittest.TestCase):
                 "id": cid,
                 "name": spec.get("name", f"Control {cid} on {app_name}"),
                 "status": spec.get("status", "active"),
+                "priority": spec.get("priority"),
                 "eta": spec.get("eta"),
                 "observation": spec.get("observation", ""),
                 "assets": [{"id": "asset-1"}],
@@ -1095,6 +1117,117 @@ class TestGoLiveGateAndPromoteToProduction(unittest.TestCase):
         ra_desc.update_answers.assert_called_once()
         _, desc_kwargs = ra_desc.update_answers.call_args
         self.assertIn("forced override", desc_kwargs.get("observation", ""))
+
+    def test_tiered_gate_conditional_go_live_for_p3_p4_within_90_days(self):
+        """P3/P4 open controls with valid future ETAs <= 90 days qualify for Conditional Go-Live and promote without --force."""
+        manager, ca_obj, ra_desc, ra_hosting = self._build_mock_manager(
+            controls={
+                "c1": {"status": "active", "priority": 1},
+                "c2": {"status": "active", "priority": 2},
+                "c3": {"status": "in_progress", "priority": 3, "eta": "2027-01-25"},  # 45 days ahead
+                "c4": {"status": "to_do", "priority": 4, "eta": "2027-03-01"},       # 80 days ahead
+            },
+        )
+
+        res = manager.check_go_live_readiness("App-New-Launch", as_of_date="2026-12-11")
+        self.assertTrue(res["ready"])
+        self.assertTrue(res["conditional_go_live"])
+        self.assertEqual(res["gate_status"], "conditional")
+        self.assertEqual(res["blockers"], [])
+        self.assertEqual(res["blocking_open_count"], 0)
+        self.assertEqual(res["conditional_open_count"], 2)
+        self.assertTrue(any("Conditional Go-Live" in w for w in res["warnings"]))
+
+        # Promotion succeeds WITHOUT force=True and logs Conditional Go-Live in audit trail
+        promo = manager.promote_to_production(
+            "App-New-Launch", force=False, activate_tracks=True, as_of_date="2026-12-11"
+        )
+        self.assertTrue(promo["promoted"])
+        self.assertFalse(promo["blocked"])
+        self.assertFalse(promo["forced"])
+        self.assertTrue(promo["conditional_go_live"])
+        self.assertEqual(promo["gate_status"], "conditional")
+        self.assertIn("Conditional Go-Live", promo["message"])
+        _, desc_kwargs = ra_desc.update_answers.call_args
+        self.assertIn("Conditional Go-Live", desc_kwargs.get("observation", ""))
+        self.assertIn("2027-03-01", desc_kwargs.get("observation", ""))
+
+    def test_tiered_gate_hard_blocks_p1_p2_open_controls_even_with_future_eta(self):
+        """Open P1/P2 controls remain hard blockers even when they carry valid near-term ETAs."""
+        manager, _, _, _ = self._build_mock_manager(
+            controls={
+                "c1": {"status": "in_progress", "priority": 1, "eta": "2027-01-10"},
+                "c2": {"status": "to_do", "priority": 2, "eta": "2027-01-15"},
+                "c3": {"status": "to_do", "priority": 3, "eta": "2027-01-20"},
+            },
+        )
+
+        res = manager.check_go_live_readiness("App-New-Launch", as_of_date="2026-12-11")
+        self.assertFalse(res["ready"])
+        self.assertFalse(res["conditional_go_live"])
+        self.assertEqual(res["gate_status"], "blocked")
+        self.assertEqual(res["blocking_open_count"], 2)
+        self.assertEqual(res["conditional_open_count"], 1)
+
+        promo = manager.promote_to_production("App-New-Launch", force=False, as_of_date="2026-12-11")
+        self.assertFalse(promo["promoted"])
+        self.assertTrue(promo["blocked"])
+
+    def test_tiered_gate_blocks_p3_p4_when_eta_missing_overdue_or_beyond_window(self):
+        """P3/P4 controls without an ETA, past ETA, or beyond conditional_max_eta_days are hard blockers."""
+        manager, _, _, _ = self._build_mock_manager(
+            controls={
+                "c1": {"status": "active", "priority": 1},
+                "c2": {"status": "to_do", "priority": 3, "eta": None},          # Missing ETA
+                "c3": {"status": "to_do", "priority": 4, "eta": "2027-06-01"},  # > 90 days ahead
+                "c4": {"status": "to_do", "priority": 3, "eta": "2026-12-01"},  # Overdue
+            },
+        )
+
+        res = manager.check_go_live_readiness("App-New-Launch", as_of_date="2026-12-11")
+        self.assertFalse(res["ready"])
+        self.assertEqual(res["gate_status"], "blocked")
+        self.assertEqual(res["blocking_open_count"], 3)
+        self.assertEqual(res["conditional_open_count"], 0)
+        self.assertEqual(res["overdue_count"], 1)
+
+        # Custom window allows far-out P4 when it's the only open control
+        manager2, _, _, _ = self._build_mock_manager(
+            controls={
+                "c1": {"status": "active", "priority": 1},
+                "c2": {"status": "to_do", "priority": 4, "eta": "2027-05-01"},  # 141 days ahead
+            },
+        )
+        res_90 = manager2.check_go_live_readiness("App-New-Launch", as_of_date="2026-12-11", conditional_max_eta_days=90)
+        self.assertFalse(res_90["ready"])
+        res_180 = manager2.check_go_live_readiness("App-New-Launch", as_of_date="2026-12-11", conditional_max_eta_days=180)
+        self.assertTrue(res_180["ready"])
+        self.assertTrue(res_180["conditional_go_live"])
+
+    def test_tiered_gate_strict_mode_blocks_deferred_p3_p4(self):
+        """strict=True disables Conditional Go-Live and blocks promotion on any open control."""
+        manager, _, _, _ = self._build_mock_manager(
+            controls={
+                "c1": {"status": "active", "priority": 1},
+                "c2": {"status": "in_progress", "priority": 3, "eta": "2027-01-10"},
+            },
+        )
+
+        res_tiered = manager.check_go_live_readiness("App-New-Launch", as_of_date="2026-12-11", strict=False)
+        self.assertTrue(res_tiered["ready"])
+        self.assertTrue(res_tiered["conditional_go_live"])
+
+        res_strict = manager.check_go_live_readiness("App-New-Launch", as_of_date="2026-12-11", strict=True)
+        self.assertFalse(res_strict["ready"])
+        self.assertFalse(res_strict["conditional_go_live"])
+        self.assertEqual(res_strict["gate_status"], "blocked")
+        self.assertTrue(any("strict gate mode" in b for b in res_strict["blockers"]))
+
+        promo_strict = manager.promote_to_production(
+            "App-New-Launch", force=False, strict=True, as_of_date="2026-12-11"
+        )
+        self.assertFalse(promo_strict["promoted"])
+        self.assertTrue(promo_strict["blocked"])
 
 
 class TestDesignPhaseHardeningEnhancements(unittest.TestCase):
@@ -1511,6 +1644,652 @@ class TestAssetLifecycleMaterialization(unittest.TestCase):
         )
         self.assertIn("internal_internet_exposed", carryover["inferred_tracks"])
         self.assertNotIn("internet_facing", carryover["inferred_tracks"])
+
+    def test_availability_classification_drives_design_priority_and_declined_risk_impact(self):
+        """Public data (Impact 1) + Mission-Critical availability (Impact 4) gives P1/Impact 4 to availability controls."""
+        from classes.examples_manager import ExamplesManager
+
+        ra_conf = MagicMock()
+        ra_conf.get_compliance_assessment_id.return_value = "ca-avail"
+        ra_conf.get_requirement_ref_id.return_value = "data_classification"
+        ra_conf.get_urn.return_value = "urn:intuitem:risk:req_node:appsec:data_classification"
+        ra_conf.get_answers.return_value = {
+            "urn:intuitem:risk:req_node:appsec:data_classification:q1": "urn:intuitem:risk:req_node:appsec:data_classification:q1:c1",
+        }
+        ra_conf.get_score.return_value = None
+
+        ra_avail = MagicMock()
+        ra_avail.get_compliance_assessment_id.return_value = "ca-avail"
+        ra_avail.get_requirement_ref_id.return_value = "availability_classification"
+        ra_avail.get_urn.return_value = "urn:intuitem:risk:req_node:appsec:availability_classification"
+        ra_avail.get_answers.return_value = {
+            "urn:intuitem:risk:req_node:appsec:availability_classification:q1": "urn:intuitem:risk:req_node:appsec:availability_classification:q1:c4",
+        }
+        ra_avail.get_score.return_value = None
+
+        app_ras = [ra_conf, ra_avail]
+        self.assertEqual(ExamplesManager._resolve_application_impact_from_ras(app_ras, objective="confidentiality"), 1)
+        self.assertEqual(ExamplesManager._resolve_application_impact_from_ras(app_ras, objective="availability"), 4)
+        self.assertEqual(
+            ExamplesManager._resolve_scenario_impact_from_ras(
+                app_ras, "urn:intuitem:risk:req_node:appsec:availability_classification"
+            ),
+            4,
+        )
+        self.assertEqual(
+            ExamplesManager._resolve_scenario_impact_from_ras(
+                app_ras, "urn:intuitem:risk:req_node:appsec:data_classification"
+            ),
+            1,
+        )
+        # Fallback when availability_classification is unanswered
+        self.assertEqual(
+            ExamplesManager._resolve_application_impact_from_ras([ra_conf], objective="availability"),
+            1,
+        )
+
+        # Provision design controls for infra + internet_facing and check per-control priorities
+        perim_dict = MagicMock()
+        perim_dict.get_id_from_name.return_value = "perim-avail"
+        perim_dict.get_folder_id_from_perimeter_id.return_value = "folder-1"
+
+        asset_dict = MagicMock()
+        asset_dict.get_asset_id_from_perimeter_id.return_value = "asset-avail"
+        asset_dict.get_owner_ids_for_assets.return_value = []
+        asset_dict.set_asset_lifecycle_stage.return_value = True
+
+        ca_mock = MagicMock()
+        ca_mock.get_id.return_value = "ca-avail"
+        ca_mock.get_perimeter_id.return_value = "perim-avail"
+        ca_mock.get_framework_id.return_value = "fw-appsec"
+        ca_mock.get_selected_implementation_groups.return_value = ["info", "new_app"]
+
+        comp_dict = MagicMock()
+        comp_dict.get_compliance_assessments.return_value = {"ca-avail": ca_mock}
+        comp_dict.requirement_assessments.get_requirement_assessments.return_value = {
+            "ra-conf": ra_conf,
+            "ra-avail": ra_avail,
+        }
+
+        ac_dict = MagicMock()
+        ac_dict.get_controls.return_value = {}
+
+        def _rc_lookup(key):
+            rc = MagicMock()
+            rc.get_id.return_value = f"rc-{key.split(':')[-1]}"
+            rc.get_name.return_value = key.split(":")[-1]
+            return rc
+
+        rc_dict = MagicMock()
+        rc_dict.get_control_from_id.side_effect = _rc_lookup
+
+        fw_dict = MagicMock()
+        fw_dict.get_frameworks.return_value = {}
+
+        manager = ExamplesManager.__new__(ExamplesManager)
+        manager._init_data = MagicMock(return_value={
+            "perimeter_dict": perim_dict,
+            "asset_dict": asset_dict,
+            "compliance_assessment_dict": comp_dict,
+            "compliance_dict": comp_dict,
+            "applied_control_dict": ac_dict,
+            "reference_control_dict": rc_dict,
+            "framework_dict": fw_dict,
+            "user_dict": MagicMock(),
+        })
+
+        captured_payloads = []
+        def _fake_post(endpoint, method="GET", payload=None, **kwargs):
+            if endpoint == "/api/applied-controls/" and method == "POST":
+                captured_payloads.append(payload)
+                return {"id": f"ac-{len(captured_payloads)}", **payload}
+            return {}
+
+        with patch("classes.utils.get_return", side_effect=_fake_post):
+            res = manager.provision_design_phase_controls(
+                "App-Public-Storefront",
+                framework_ref_or_name="appsec",
+                implementation_groups=["infra", "internet_facing"],
+            )
+
+        self.assertEqual(res["impact_level"], 1)
+        self.assertEqual(res["availability_impact"], 4)
+        prio_by_rc = {p["reference_control"]: p["priority"] for p in captured_payloads}
+        # Availability-driven controls get P1 (Impact 4 -> P1)
+        self.assertEqual(prio_by_rc["rc-backup_and_disaster_recovery"], 1)
+        self.assertEqual(prio_by_rc["rc-api_security_and_rate_limiting"], 1)
+        # Confidentiality-only controls get P4 (Impact 1 -> P4)
+        self.assertEqual(prio_by_rc["rc-encrypt_data_in_transit"], 4)
+        self.assertEqual(prio_by_rc["rc-encrypt_data_at_rest"], 4)
+
+
+class TestNativeControlCommitmentWorkflow(unittest.TestCase):
+    """Verify native CISO Assistant commitment_state integration across SbD lifecycle & gates."""
+
+    def test_applied_control_native_commitment_helpers_and_slippage(self):
+        c_neg = AppliedControl({
+            "id": "c1",
+            "name": "Ctrl 1",
+            "status": "to_do",
+            "commitment_state": "in_negotiation",
+            "eta": "2027-02-01",
+        })
+        c_comm_slip = AppliedControl({
+            "id": "c2",
+            "name": "Ctrl 2",
+            "status": "in_progress",
+            "commitment_state": "committed",
+            "eta": "2027-03-15",
+            "committed_eta": "2027-02-01",
+            "committed_by": {"email": "lead@example.com"},
+            "commitment_reopen_count": 2,
+        })
+        c_decl = AppliedControl({
+            "id": "c3",
+            "name": "Ctrl 3",
+            "status": "to_do",  # Declined via commitment_state even before status flip
+            "commitment_state": "declined",
+            "commitment_notes": "Compensating WAF control approved by CISO.",
+        })
+        c_ful = AppliedControl({
+            "id": "c4",
+            "name": "Ctrl 4",
+            "status": "active",
+            "commitment_state": "fulfilled",
+        })
+
+        self.assertTrue(c_neg.is_commitment_in_negotiation())
+        self.assertTrue(c_neg.is_commitment_pending())
+        self.assertFalse(c_neg.is_declined())
+
+        self.assertTrue(c_comm_slip.is_committed())
+        self.assertTrue(c_comm_slip.has_eta_slippage())
+        self.assertEqual(c_comm_slip.get_committed_by(), "lead@example.com")
+        self.assertEqual(c_comm_slip.get_commitment_reopen_count(), 2)
+
+        self.assertTrue(c_decl.is_commitment_declined())
+        self.assertTrue(c_decl.is_declined())
+        self.assertFalse(c_decl.is_planned())
+        self.assertEqual(c_decl.get_decline_justification(), "Compensating WAF control approved by CISO.")
+
+        self.assertTrue(c_ful.is_commitment_fulfilled())
+        self.assertTrue(c_ful.is_active())
+
+    def test_applied_control_dict_update_commitment_syncs_status(self):
+        ac_dict = AppliedControlDict.__new__(AppliedControlDict)
+        ac_dict.controls = {
+            "c1": AppliedControl({"id": "c1", "name": "Ctrl 1", "status": "to_do", "commitment_state": "in_negotiation", "observation": ""}),
+            "c2": AppliedControl({"id": "c2", "name": "Ctrl 2", "status": "deprecated", "commitment_state": "declined"}),
+        }
+
+        captured = []
+
+        def fake_patch(endpoint, method="GET", payload=None, **kwargs):
+            captured.append((endpoint, method, payload))
+            return {"id": endpoint.strip("/").split("/")[-1], **payload}
+
+        with patch("classes.controls.applied.utils.get_return", side_effect=fake_patch):
+            # Declining syncs status='deprecated' and mirrors notes to observation
+            res_dec = ac_dict.update_commitment("c1", "declined", commitment_notes="Out of scope for MVP")
+            self.assertEqual(res_dec["status"], "deprecated")
+            self.assertEqual(res_dec["commitment_state"], "declined")
+            self.assertEqual(captured[-1][2]["observation"], "Out of scope for MVP")
+
+            # Reopening a deprecated control restores status='to_do'
+            res_reopen = ac_dict.update_commitment("c2", "committed", eta="2027-04-01")
+            self.assertEqual(res_reopen["status"], "to_do")
+            self.assertEqual(res_reopen["commitment_state"], "committed")
+            self.assertEqual(res_reopen["eta"], "2027-04-01")
+
+            # Fulfilling syncs status='active'
+            res_ful = ac_dict.update_commitment("c2", "fulfilled")
+            self.assertEqual(res_ful["status"], "active")
+            self.assertEqual(res_ful["commitment_state"], "fulfilled")
+
+            with self.assertRaises(ValueError):
+                ac_dict.update_commitment("c1", "invalid_state")
+
+    def test_provision_design_controls_sets_in_negotiation_and_falls_back_on_legacy(self):
+        manager = ExamplesManager.__new__(ExamplesManager)
+
+        perim_dict = MagicMock()
+        perim_dict.get_id_from_name.return_value = "p-1"
+        perim_dict.get_folder_uuid_from_perimeter_id.return_value = "f-1"
+        perim_dict.get_owner_id_from_perimeter_id.return_value = "u-1"
+
+        asset_dict = MagicMock()
+        asset_dict.get_asset_id_from_perimeter_id.return_value = "a-1"
+        asset_dict.set_asset_lifecycle_stage.return_value = True
+
+        ca_obj = MagicMock()
+        ca_obj.get_id.return_value = "ca-1"
+        ca_obj.get_perimeter_id.return_value = "p-1"
+        ca_obj.get_framework_id.return_value = "fw-appsec"
+        ca_obj.json_object = {"selected_implementation_groups": ["info", "new_app"]}
+
+        comp_dict = MagicMock()
+        comp_dict.get_compliance_assessments.return_value = {"ca-1": ca_obj}
+        comp_dict.requirement_assessments.get_requirement_assessments.return_value = {}
+
+        ac_dict = MagicMock()
+        ac_dict.get_controls.return_value = {}
+
+        rc_mock = MagicMock()
+        rc_mock.get_id.return_value = "rc-1"
+        rc_mock.get_name.return_value = "Encrypt data in transit"
+        rc_dict = MagicMock()
+        rc_dict.get_control_from_id.return_value = rc_mock
+
+        fw_dict = MagicMock()
+        fw_dict.get_framework_by_identifier.return_value = None
+
+        manager._init_data = MagicMock(return_value={
+            "perimeter_dict": perim_dict,
+            "asset_dict": asset_dict,
+            "compliance_dict": comp_dict,
+            "applied_control_dict": ac_dict,
+            "reference_control_dict": rc_dict,
+            "framework_dict": fw_dict,
+            "user_dict": MagicMock(),
+        })
+
+        seen_payloads = []
+
+        def fake_post(url, method="GET", payload=None, **kwargs):
+            if method == "POST" and url == "/api/applied-controls/":
+                seen_payloads.append(dict(payload))
+                return {"id": f"ac-{len(seen_payloads)}", **payload}
+            return {}
+
+        with patch("classes.examples_manager.utils.get_return", side_effect=fake_post):
+            res = manager.provision_design_phase_controls(
+                "App-Commit-Test",
+                framework_ref_or_name="appsec",
+                implementation_groups=["baseline"],
+                eta="2027-06-01",
+            )
+
+        self.assertGreater(res["created_count"], 0)
+        self.assertEqual(res["commitment_counts"].get("in_negotiation"), res["created_count"])
+        self.assertEqual(res["asset_lifecycle_stage"], "planned")
+        asset_dict.set_asset_lifecycle_stage.assert_called_with("a-1", "planned")
+        for p in seen_payloads:
+            self.assertEqual(p["commitment_state"], "in_negotiation")
+
+        # Legacy server fallback: first POST with commitment_state returns error -> retries cleanly without it
+        fallback_calls = []
+
+        def legacy_post(url, method="GET", payload=None, **kwargs):
+            if method == "POST" and url == "/api/applied-controls/":
+                fallback_calls.append(dict(payload))
+                if "commitment_state" in payload:
+                    return {"error": "Invalid field commitment_state"}
+                return {"id": f"legacy-ac-{len(fallback_calls)}", **payload}
+            return {}
+
+        with patch("classes.examples_manager.utils.get_return", side_effect=legacy_post):
+            res_legacy = manager.provision_design_phase_controls(
+                "App-Commit-Legacy",
+                framework_ref_or_name="appsec",
+                implementation_groups=["baseline"],
+            )
+        self.assertGreater(res_legacy["created_count"], 0)
+        self.assertTrue(any("commitment_state" not in p for p in fallback_calls))
+
+    def test_evaluate_design_phase_controls_recognizes_commitment_state_declined(self):
+        """A control with commitment_state='declined' raises Risk Scenarios even if status is still 'to_do'."""
+        manager = ExamplesManager.__new__(ExamplesManager)
+
+        perim_dict = MagicMock()
+        perim_dict.get_id_from_name.return_value = "p-cdec"
+        perim_dict.get_folder_uuid_from_perimeter_id.return_value = "f-1"
+        perim_dict.get_owner_id_from_perimeter_id.return_value = "u-1"
+
+        asset_dict = MagicMock()
+        asset_dict.get_asset_id_from_perimeter_id.return_value = "a-1"
+
+        ra_tls = MagicMock()
+        ra_tls.get_compliance_assessment_id.return_value = "ca-1"
+        ra_tls.get_urn.return_value = "urn:intuitem:risk:req_node:appsec:data_in_transit"
+        ra_tls.get_requirement_ref_id.return_value = "data_in_transit"
+        ra_tls.get_requirement_json.return_value = {
+            "requirement": {"urn": "urn:intuitem:risk:req_node:appsec:data_in_transit"}
+        }
+        ra_tls.get_applied_control_ids.return_value = ["ctrl-1"]
+        ra_tls.has_selected_answer.return_value = False
+
+        ca_obj = MagicMock()
+        ca_obj.get_id.return_value = "ca-1"
+        ca_obj.get_perimeter_id.return_value = "p-cdec"
+        ca_obj.get_framework_id.return_value = "fw-appsec"
+
+        comp_dict = MagicMock()
+        comp_dict.get_compliance_assessments.return_value = {"ca-1": ca_obj}
+        comp_dict.requirement_assessments.get_requirement_assessments.return_value = {"ra-1": ra_tls}
+
+        c_decl = AppliedControl({
+            "id": "ctrl-1",
+            "name": "Encrypt data in transit on App-Commit-Decline",
+            "status": "to_do",
+            "commitment_state": "declined",
+            "commitment_notes": "Internal isolated air-gapped bus.",
+            "assets": [{"id": "a-1"}],
+        })
+        ac_dict = MagicMock()
+        ac_dict.get_controls.return_value = {"ctrl-1": c_decl}
+
+        risk_assess = MagicMock()
+        risk_assess.get_id.return_value = "ra-risk-1"
+        risk_assess.get_perimeter_id.return_value = "p-cdec"
+        risk_assessment_dict = MagicMock()
+        risk_assessment_dict.get_risk_assessments.return_value = {"ra-risk-1": risk_assess}
+        risk_scenario_dict = MagicMock()
+
+        manager._init_data = MagicMock(return_value={
+            "perimeter_dict": perim_dict,
+            "asset_dict": asset_dict,
+            "compliance_dict": comp_dict,
+            "applied_control_dict": ac_dict,
+            "reference_control_dict": MagicMock(),
+            "framework_dict": MagicMock(get_framework_by_identifier=MagicMock(return_value=None)),
+            "risk_assessment_dict": risk_assessment_dict,
+            "risk_scenario_dict": risk_scenario_dict,
+            "risk_matrix_dict": MagicMock(),
+            "vulnerability_dict": None,
+            "threat_dict": None,
+        })
+
+        res = manager.evaluate_design_phase_controls("App-Commit-Decline", framework_ref_or_name="appsec", default_impact=3)
+        self.assertEqual(res["declined_count"], 1)
+        self.assertEqual(res["accepted_count"], 0)
+        self.assertEqual(res["commitment_counts"].get("declined"), 1)
+        risk_scenario_dict.create_risk_scenario.assert_called()
+
+    def test_go_live_gate_blocks_uncommitted_p3_p4_and_allows_committed_conditional(self):
+        """Uncommitted P3/P4 controls (in_negotiation) cannot qualify for Conditional Go-Live; committed ones can."""
+        from classes.audits.compliance import ComplianceAssessmentDict
+
+        def _make_manager(controls_map):
+            manager = ExamplesManager.__new__(ExamplesManager)
+            perim_dict = MagicMock()
+            perim_dict.get_id_from_name.return_value = "p-gate"
+            asset_dict = MagicMock()
+            asset_dict.get_asset_id_from_perimeter_id.return_value = "a-1"
+            asset_dict.get_asset_by_id.return_value = MagicMock(get_lifecycle_stage=MagicMock(return_value="implementing"))
+            asset_dict.set_asset_lifecycle_stage.return_value = True
+
+            ra_desc = MagicMock()
+            ra_desc.get_compliance_assessment_id.return_value = "ca-1"
+            ra_desc.get_requirement_ref_id.return_value = "application_description"
+            ra_desc.get_urn.return_value = "urn:intuitem:risk:req_node:appsec:application_description"
+            ra_desc.get_requirement_json.return_value = {"observation": ""}
+            ra_desc.get_answers.return_value = {
+                "urn:intuitem:risk:req_node:appsec:application_description:q3": (
+                    "urn:intuitem:risk:req_node:appsec:application_description:q3:c1"
+                )
+            }
+            ca_obj = MagicMock()
+            ca_obj.get_id.return_value = "ca-1"
+            ca_obj.get_perimeter_id.return_value = "p-gate"
+            ca_obj.get_selected_implementation_groups.return_value = ["info", "new_app"]
+
+            comp_dict = MagicMock()
+            comp_dict.get_compliance_assessments.return_value = {"ca-1": ca_obj}
+            comp_dict.requirement_assessments.get_requirement_assessments.return_value = {"ra-desc": ra_desc}
+            comp_dict._is_pre_production_lifecycle = ComplianceAssessmentDict._is_pre_production_lifecycle
+
+            ac_dict = AppliedControlDict.__new__(AppliedControlDict)
+            ac_dict.controls = {
+                cid: AppliedControl({"id": cid, "name": f"Ctrl {cid} on App-Commit-Gate", "assets": ["a-1"], **spec})
+                for cid, spec in controls_map.items()
+            }
+
+            risk_assess = MagicMock(get_id=MagicMock(return_value="ra-r1"), get_perimeter_id=MagicMock(return_value="p-gate"))
+            risk_assessment_dict = MagicMock(get_risk_assessments=MagicMock(return_value={"ra-r1": risk_assess}))
+            risk_scenario_dict = MagicMock(get_risk_scenarios=MagicMock(return_value={
+                "sc-1": MagicMock(get_json=MagicMock(return_value={
+                    "id": "sc-1", "name": "Declined Risk", "risk_assessment": "ra-r1", "treatment": "accept", "current_level": 2
+                }))
+            }))
+
+            manager._init_data = MagicMock(return_value={
+                "perimeter_dict": perim_dict,
+                "asset_dict": asset_dict,
+                "compliance_dict": comp_dict,
+                "applied_control_dict": ac_dict,
+                "risk_assessment_dict": risk_assessment_dict,
+                "risk_scenario_dict": risk_scenario_dict,
+                "user_dict": MagicMock(),
+            })
+            return manager, ac_dict
+
+        # 1. P3 control still in 'in_negotiation' -> BLOCKED (cannot enter Conditional Go-Live)
+        mgr_uncomm, _ = _make_manager({
+            "c1": {"status": "active", "priority": 1, "commitment_state": "fulfilled"},
+            "c2": {"status": "to_do", "priority": 3, "eta": "2027-01-20", "commitment_state": "in_negotiation"},
+        })
+        res_uncomm = mgr_uncomm.check_go_live_readiness("App-Commit-Gate", as_of_date="2026-12-11")
+        self.assertFalse(res_uncomm["ready"])
+        self.assertEqual(res_uncomm["gate_status"], "blocked")
+        self.assertEqual(res_uncomm["uncommitted_count"], 1)
+        self.assertEqual(res_uncomm["conditional_open_count"], 0)
+        self.assertFalse(res_uncomm["commitment_ready"])
+        self.assertEqual(res_uncomm["commitment_gate_status"], "in_negotiation")
+        self.assertEqual(res_uncomm["expected_asset_lifecycle_stage"], "planned")
+
+        # 2. P3 control explicitly 'committed' (with ETA slippage + reopened) + declined with commitment_notes -> CONDITIONAL GO-LIVE
+        mgr_comm, ac_dict_comm = _make_manager({
+            "c1": {"status": "active", "priority": 1, "commitment_state": "committed"},
+            "c2": {
+                "status": "in_progress",
+                "priority": 3,
+                "eta": "2027-02-15",
+                "committed_eta": "2027-01-15",
+                "commitment_state": "committed",
+                "commitment_reopen_count": 1,
+            },
+            "c3": {
+                "status": "deprecated",
+                "priority": 2,
+                "commitment_state": "declined",
+                "commitment_notes": "Accepted by Risk Committee.",
+                "observation": "",
+            },
+        })
+        res_comm = mgr_comm.check_go_live_readiness("App-Commit-Gate", as_of_date="2026-12-11")
+        self.assertTrue(res_comm["ready"])
+        self.assertTrue(res_comm["conditional_go_live"])
+        self.assertEqual(res_comm["gate_status"], "conditional")
+        self.assertTrue(res_comm["commitment_ready"])
+        self.assertEqual(res_comm["expected_asset_lifecycle_stage"], "implementing")
+        self.assertEqual(res_comm["eta_slipped_count"], 1)
+        self.assertEqual(res_comm["reopened_count"], 1)
+        self.assertEqual(len(res_comm["declined_without_justification"]), 0)
+        self.assertTrue(any("Commitment Drift" in w for w in res_comm["warnings"]))
+        self.assertTrue(any("Commitment Reopened" in w for w in res_comm["warnings"]))
+
+        # 3. Promote to production auto-syncs active control c1 ('committed' -> 'fulfilled')
+        with patch.object(ac_dict_comm, "update_commitment", return_value={"id": "c1", "commitment_state": "fulfilled"}) as mock_upd:
+            promo = mgr_comm.promote_to_production("App-Commit-Gate", as_of_date="2026-12-11")
+        self.assertTrue(promo["promoted"])
+        self.assertEqual(promo["fulfilled_synced_count"], 1)
+        mock_upd.assert_called_once_with(control_id="c1", commitment_state="fulfilled", sync_status=False)
+
+    def test_update_design_control_commitments_bulk_and_decline_validation(self):
+        """Bulk commit updates uncommitted controls; declining without notes fails; declining with notes auto-evaluates."""
+        from classes.audits.compliance import ComplianceAssessmentDict
+
+        manager = ExamplesManager.__new__(ExamplesManager)
+        perim_dict = MagicMock(get_id_from_name=MagicMock(return_value="p-upd"))
+        asset_dict = MagicMock(get_asset_id_from_perimeter_id=MagicMock(return_value="a-1"))
+        ca_obj = MagicMock(get_id=MagicMock(return_value="ca-1"), get_perimeter_id=MagicMock(return_value="p-upd"))
+        comp_dict = MagicMock()
+        comp_dict.get_compliance_assessments.return_value = {"ca-1": ca_obj}
+        comp_dict.requirement_assessments.get_requirement_assessments.return_value = {}
+        comp_dict._is_pre_production_lifecycle = ComplianceAssessmentDict._is_pre_production_lifecycle
+
+        ac_dict = AppliedControlDict.__new__(AppliedControlDict)
+        ac_dict.controls = {
+            "c1": AppliedControl({"id": "c1", "name": "Ctrl 1 on App-Commit-Upd", "status": "to_do", "commitment_state": "in_negotiation", "assets": ["a-1"]}),
+            "c2": AppliedControl({"id": "c2", "name": "Ctrl 2 on App-Commit-Upd", "status": "to_do", "commitment_state": "in_negotiation", "assets": ["a-1"]}),
+        }
+
+        manager._init_data = MagicMock(return_value={
+            "perimeter_dict": perim_dict,
+            "asset_dict": asset_dict,
+            "compliance_dict": comp_dict,
+            "applied_control_dict": ac_dict,
+            "risk_assessment_dict": MagicMock(get_risk_assessments=MagicMock(return_value={})),
+            "risk_scenario_dict": MagicMock(get_risk_scenarios=MagicMock(return_value={})),
+            "user_dict": MagicMock(),
+        })
+
+        def fake_patch(endpoint, method="GET", payload=None, **kwargs):
+            cid = endpoint.strip("/").split("/")[-1]
+            cur = dict(ac_dict.controls[cid].get_json())
+            cur.update(payload)
+            return cur
+
+        with patch("classes.controls.applied.utils.get_return", side_effect=fake_patch), \
+             patch.object(manager, "evaluate_design_phase_controls", return_value={"declined_count": 1, "risk_scenarios_created": ["Risk A"], "risk_scenarios_removed": []}) as mock_eval:
+            # 1. Declining c1 without justification returns validation error
+            res_bad = manager.update_design_control_commitments(
+                "App-Commit-Upd",
+                updates=[{"control_id": "c1", "commitment_state": "declined"}],
+            )
+            self.assertEqual(res_bad["updated_count"], 0)
+            self.assertEqual(res_bad["failed_count"], 1)
+            mock_eval.assert_not_called()
+
+            # 2. Declining c1 with notes succeeds and auto-runs evaluate_design_phase_controls
+            res_dec = manager.update_design_control_commitments(
+                "App-Commit-Upd",
+                updates=[{"control_id": "c1", "commitment_state": "declined", "commitment_notes": "Compensating control approved"}],
+            )
+            self.assertEqual(res_dec["updated_count"], 1)
+            self.assertEqual(res_dec["updated_controls"][0]["status"], "deprecated")
+            mock_eval.assert_called_once()
+
+            # 3. Bulk commit remaining pending control (c2)
+            res_bulk = manager.update_design_control_commitments(
+                "App-Commit-Upd",
+                commitment_state="committed",
+                eta="2027-05-01",
+            )
+            self.assertEqual(res_bulk["updated_count"], 1)
+            self.assertEqual(res_bulk["updated_controls"][0]["id"], "c2")
+            self.assertEqual(res_bulk["updated_controls"][0]["commitment_state"], "committed")
+            self.assertEqual(res_bulk["commitment_summary"]["uncommitted_count"], 0)
+
+    def test_sod_error_formatting_and_actor_owner_reassignment(self):
+        """Verify Four-Eyes SoD API error formatting and Actor UUID resolution for owner-only updates."""
+        from classes.audits.compliance import ComplianceAssessmentDict
+
+        # 1. Friendly SoD formatting
+        msg, code = ExamplesManager._format_commitment_api_error(
+            {"error": 400, "details": {"commitment_state": ["theAccountableActorCannotCloseTheirOwnCommitment"]}},
+            prev_info={"owner": [{"str": "darckcerberus@gmail.com", "id": "actor-1"}]},
+        )
+        self.assertEqual(code, "theAccountableActorCannotCloseTheirOwnCommitment")
+        self.assertIn("Segregation of Duties", msg)
+        self.assertIn("darckcerberus@gmail.com", msg)
+
+        # 2. Owner-only update resolves Actor UUID via resolve_actor_id
+        manager = ExamplesManager.__new__(ExamplesManager)
+        perim_dict = MagicMock(
+            get_id_from_name=MagicMock(return_value="p-sod"),
+            get_folder_uuid_from_perimeter_id=MagicMock(return_value="f-1"),
+        )
+        asset_dict = MagicMock(get_asset_id_from_perimeter_id=MagicMock(return_value="a-1"))
+        ca_obj = MagicMock(get_id=MagicMock(return_value="ca-1"), get_perimeter_id=MagicMock(return_value="p-sod"))
+        comp_dict = MagicMock()
+        comp_dict.get_compliance_assessments.return_value = {"ca-1": ca_obj}
+        comp_dict.requirement_assessments.get_requirement_assessments.return_value = {}
+        comp_dict._is_pre_production_lifecycle = ComplianceAssessmentDict._is_pre_production_lifecycle
+
+        ac_dict = AppliedControlDict.__new__(AppliedControlDict)
+        ac_dict.controls = {
+            "c1": AppliedControl({
+                "id": "c1",
+                "name": "Ctrl 1 on App-SoD",
+                "status": "to_do",
+                "commitment_state": "committed",
+                "owner": [{"str": "darckcerberus@gmail.com", "id": "actor-admin"}],
+                "assets": ["a-1"],
+            }),
+        }
+        user_dict = MagicMock(get_user_id_from_email=MagicMock(return_value="user-eng"))
+
+        manager._init_data = MagicMock(return_value={
+            "perimeter_dict": perim_dict,
+            "asset_dict": asset_dict,
+            "compliance_dict": comp_dict,
+            "applied_control_dict": ac_dict,
+            "risk_assessment_dict": MagicMock(get_risk_assessments=MagicMock(return_value={})),
+            "risk_scenario_dict": MagicMock(get_risk_scenarios=MagicMock(return_value={})),
+            "user_dict": user_dict,
+        })
+        manager.resolve_actor_id = MagicMock(return_value="actor-eng")
+
+        captured_patch = []
+
+        def fake_patch(endpoint, method="GET", payload=None, **kwargs):
+            captured_patch.append(payload)
+            if payload.get("commitment_state") == "fulfilled":
+                return {
+                    "error": 400,
+                    "details": {"commitment_state": ["theAccountableActorCannotCloseTheirOwnCommitment"]},
+                }
+            return {"id": "c1", "status": "to_do", "commitment_state": "committed", **payload}
+
+        with patch("classes.controls.applied.utils.get_return", side_effect=fake_patch):
+            # Fulfill blocked by SoD -> returns structured friendly error + error_code
+            res_sod = manager.update_design_control_commitments(
+                "App-SoD",
+                updates=[{"control_id": "c1", "commitment_state": "fulfilled"}],
+                evaluate_after=False,
+            )
+            self.assertEqual(res_sod["updated_count"], 0)
+            self.assertEqual(res_sod["failed_count"], 1)
+            self.assertEqual(res_sod["errors"][0]["error_code"], "theAccountableActorCannotCloseTheirOwnCommitment")
+            self.assertIn("Segregation of Duties", res_sod["errors"][0]["error"])
+
+            # Owner-only update resolves Actor UUID ('actor-eng', not raw user UUID 'user-eng')
+            res_own = manager.update_design_control_commitments(
+                "App-SoD",
+                updates=[{"control_id": "c1", "owner_email": "eng@example.com"}],
+                evaluate_after=False,
+            )
+            self.assertEqual(res_own["updated_count"], 1)
+            self.assertEqual(captured_patch[-1], {"owner": ["actor-eng"]})
+
+    def test_hidden_lifecycle_stage_detection_and_promotion(self):
+        """Verify application_lifecycle:q1 & IG-based detection work when lifecycle_selection IG is hidden."""
+        from classes.audits.compliance import ComplianceAssessmentDict
+
+        # 1. Pre-production detected from application_lifecycle:q1:c1
+        ra_lc_new = MagicMock()
+        ra_lc_new.get_requirement_ref_id.return_value = "application_lifecycle"
+        ra_lc_new.get_answers.return_value = {
+            "urn:intuitem:risk:req_node:appsec:application_lifecycle:q1": (
+                "urn:intuitem:risk:req_node:appsec:application_lifecycle:q1:c1"
+            )
+        }
+        self.assertTrue(ComplianceAssessmentDict._is_pre_production_lifecycle([ra_lc_new]))
+
+        # 2. Production detected from application_lifecycle:q1:c2
+        ra_lc_prod = MagicMock()
+        ra_lc_prod.get_requirement_ref_id.return_value = "application_lifecycle"
+        ra_lc_prod.get_answers.return_value = {
+            "urn:intuitem:risk:req_node:appsec:application_lifecycle:q1": (
+                "urn:intuitem:risk:req_node:appsec:application_lifecycle:q1:c2"
+            )
+        }
+        self.assertFalse(ComplianceAssessmentDict._is_pre_production_lifecycle([ra_lc_prod]))
+
+        # 3. Fallback detection from selected_implementation_groups when unanswered
+        self.assertTrue(ComplianceAssessmentDict._is_pre_production_lifecycle([], ["info", "new_app"]))
+        self.assertFalse(ComplianceAssessmentDict._is_pre_production_lifecycle([], ["info", "existing_app"]))
 
 
 if __name__ == "__main__":

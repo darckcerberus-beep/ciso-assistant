@@ -929,7 +929,16 @@ def determine_implementation_groups_triggered_by_others(
 
     # For new applications ("To be built" -> new_app), operational "what is in place"
     # questionnaire tracks are not asked, so suppress candidate & pending operational dependencies.
-    is_new_app_lifecycle = "new_app" in ciso_assistant_triggered_ref_ids
+    active_ref_ids_lower = set()
+    if active_groups:
+        for ag in (active_groups if isinstance(active_groups, (list, tuple, set)) else [active_groups]):
+            if ag:
+                active_ref_ids_lower.add(str(ag).strip().lower())
+    is_new_app_lifecycle = (
+        "new_app" in ciso_assistant_triggered_ref_ids
+        or "new_app" in active_ref_ids_lower
+        or "new application profiling (to be built)" in active_ref_ids_lower
+    )
     if is_new_app_lifecycle:
         explicit_active: set[str] = set(ciso_assistant_triggered_groups)
         if active_groups:
@@ -1429,7 +1438,7 @@ def extract_design_controls_for_groups(
         for key in (ref, name, urn):
             if key:
                 ig_norm_map[key.lower()] = canonical
-        if ig.get("default_selected") and canonical not in default_ig_refs:
+        if ig.get("default_selected") and canonical not in default_ig_refs and canonical.lower() != "lifecycle_selection":
             default_ig_refs.append(canonical)
 
     resolved_igs: list[str] = list(default_ig_refs)
@@ -1454,7 +1463,7 @@ def extract_design_controls_for_groups(
         for g in trig.get("visible_groups", []) or []:
             if isinstance(g, dict):
                 g_ref = str(g.get("ref_id") or g.get("name") or "").strip()
-                if g_ref.lower() not in ("new_app", "existing_app"):
+                if g_ref.lower() not in ("new_app", "existing_app", "lifecycle_selection"):
                     _add_ig(g_ref)
 
         # Derive applicable security control tracks from streamlined new-application

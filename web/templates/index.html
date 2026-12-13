@@ -420,28 +420,30 @@
           </div>
           <div id="sbd-pill-2" class="px-3 py-2 rounded-lg border border-slate-800 bg-surface-950/60 text-slate-400 flex items-center space-x-2">
             <span class="w-5 h-5 rounded-full bg-slate-800 text-[10px] font-bold flex items-center justify-center">2</span>
-            <span>Checklist (to_do)</span>
+            <span>Checklist &amp; Commit (G1)</span>
           </div>
           <div id="sbd-pill-3" class="px-3 py-2 rounded-lg border border-slate-800 bg-surface-950/60 text-slate-400 flex items-center space-x-2">
             <span class="w-5 h-5 rounded-full bg-slate-800 text-[10px] font-bold flex items-center justify-center">3</span>
-            <span>Review &amp; Risks</span>
+            <span>Build &amp; Risks</span>
           </div>
           <div id="sbd-pill-4" class="px-3 py-2 rounded-lg border border-slate-800 bg-surface-950/60 text-slate-400 flex items-center space-x-2">
             <span class="w-5 h-5 rounded-full bg-slate-800 text-[10px] font-bold flex items-center justify-center">4</span>
-            <span>Go-Live &amp; Promote</span>
+            <span>Go-Live &amp; Promote (G2)</span>
           </div>
         </div>
 
         <!-- Live Go-Live Readiness Summary -->
         <div id="sbd-readiness-panel" class="mt-5 hidden rounded-xl bg-surface-800/60 border border-slate-700/80 p-5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center space-x-3">
+            <div class="flex flex-wrap items-center gap-2">
               <span id="sbd-gate-badge" class="px-2.5 py-1 rounded-full text-xs font-bold border">Checking...</span>
+              <span id="sbd-commit-gate-badge" class="hidden px-2.5 py-1 rounded-full text-xs font-bold border">Gate 1...</span>
               <span id="sbd-lifecycle-text" class="text-xs text-slate-300 font-mono"></span>
               <span id="sbd-asset-lifecycle-badge" class="hidden px-2 py-0.5 rounded text-[10px] font-mono border bg-slate-800/80 text-slate-300 border-slate-700"></span>
             </div>
-            <div class="text-xs text-slate-400">
-              Checklist Completion: <strong id="sbd-completion-pct" class="text-white">0%</strong>
+            <div class="text-xs text-slate-400 flex items-center space-x-4">
+              <span>Committed: <strong id="sbd-commitment-pct" class="text-cyan-300">0%</strong></span>
+              <span>Completion: <strong id="sbd-completion-pct" class="text-white">0%</strong></span>
             </div>
           </div>
 
@@ -449,21 +451,29 @@
             <div id="sbd-completion-bar" class="h-full bg-cyan-500 transition-all duration-300" style="width: 0%"></div>
           </div>
 
-          <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div class="grid grid-cols-2 md:grid-cols-6 gap-3">
             <div class="p-3 rounded-lg bg-surface-900 border border-slate-800">
               <div class="text-[10px] uppercase tracking-wider text-slate-400">Active (Done)</div>
               <div id="sbd-stat-active" class="text-lg font-bold text-emerald-400 mt-0.5">0</div>
             </div>
             <div class="p-3 rounded-lg bg-surface-900 border border-slate-800">
-              <div class="text-[10px] uppercase tracking-wider text-slate-400">Open (to_do / in_progress)</div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Open</div>
               <div id="sbd-stat-open" class="text-lg font-bold text-amber-400 mt-0.5">0</div>
+            </div>
+            <div class="p-3 rounded-lg bg-surface-900 border border-slate-800">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Uncommitted</div>
+              <div id="sbd-stat-uncommitted" class="text-lg font-bold text-cyan-400 mt-0.5">0</div>
+            </div>
+            <div class="p-3 rounded-lg bg-surface-900 border border-slate-800">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">ETA Slipped</div>
+              <div id="sbd-stat-slipped" class="text-lg font-bold text-orange-400 mt-0.5">0</div>
             </div>
             <div class="p-3 rounded-lg bg-surface-900 border border-slate-800">
               <div class="text-[10px] uppercase tracking-wider text-slate-400">Overdue ETA</div>
               <div id="sbd-stat-overdue" class="text-lg font-bold text-rose-400 mt-0.5">0</div>
             </div>
             <div class="p-3 rounded-lg bg-surface-900 border border-slate-800">
-              <div class="text-[10px] uppercase tracking-wider text-slate-400">Declined (deprecated)</div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Declined</div>
               <div id="sbd-stat-declined" class="text-lg font-bold text-purple-400 mt-0.5">0</div>
             </div>
           </div>
@@ -548,6 +558,76 @@
         </button>
       </div>
 
+      <!-- Native Control Commitment Matrix (Gate 1: Design Commitment Triage) -->
+      <div id="sbd-commitment-panel" class="hidden bg-surface-900 border border-slate-800 rounded-xl p-5 shadow-lg space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 border-b border-slate-800 pb-4">
+          <div class="space-y-1">
+            <div class="flex items-center space-x-2">
+              <i data-lucide="handshake" class="w-4 h-4 text-cyan-400"></i>
+              <h3 class="text-sm font-bold text-white">Control Commitment Matrix (Gate 1 — Native CISO Assistant Commitments)</h3>
+            </div>
+            <p class="text-[11px] text-slate-400">
+              Triage each design control from <code class="text-amber-300">in_negotiation</code> to <code class="text-cyan-300">committed</code> (locks baseline <code>committed_eta</code>), <code class="text-emerald-300">fulfilled</code>, or <code class="text-rose-300">declined</code> (requires written justification &amp; auto-raises Risk Scenarios).
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="sbd-bulk-eta" type="date" title="Optional ETA applied on bulk commit" class="px-2.5 py-1.5 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-cyan-500">
+            <button type="button" onclick="bulkCommitSbdControls(false)" class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition">
+              Commit Selected
+            </button>
+            <button type="button" onclick="bulkCommitSbdControls(true)" class="px-3 py-1.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 text-xs font-medium transition">
+              Commit All Pending
+            </button>
+          </div>
+        </div>
+
+        <!-- Four-Eyes Segregation of Duties (SoD) Notice & Inline Error Banner -->
+        <div class="p-3 rounded-lg bg-slate-800/70 border border-slate-700/80 text-[11px] text-slate-300 flex items-start space-x-2">
+          <i data-lucide="shield-check" class="w-4 h-4 text-cyan-400 shrink-0 mt-0.5"></i>
+          <span>
+            <strong>Four-Eyes Segregation of Duties (CISO Assistant):</strong> The accountable <em>Owner</em> (engineering/app lead) commits to controls; an <strong>independent reviewer</strong> (different from the control's accountable owner) must close (<code>fulfilled</code> / <code>declined</code>) them. Use <em>Owner</em> below to assign the engineering owner when needed.
+          </span>
+        </div>
+        <div id="sbd-commit-error-banner" class="hidden p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-rose-300">Commitment Update Blocked</span>
+            <button type="button" onclick="document.getElementById('sbd-commit-error-banner').classList.add('hidden')" class="text-[11px] text-rose-300/80 hover:text-rose-200">Dismiss</button>
+          </div>
+          <ul id="sbd-commit-error-list" class="list-disc list-inside space-y-0.5 text-[11px]"></ul>
+        </div>
+
+        <!-- Filter Chips -->
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div id="sbd-commit-filters" class="flex flex-wrap gap-1.5">
+            <button type="button" onclick="setSbdCommitmentFilter('all')" data-filter="all" class="sbd-cfilter px-2.5 py-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 text-cyan-200 font-medium">All</button>
+            <button type="button" onclick="setSbdCommitmentFilter('pending')" data-filter="pending" class="sbd-cfilter px-2.5 py-1 rounded-md border border-slate-700 bg-surface-800 text-slate-300">In Negotiation / Pending</button>
+            <button type="button" onclick="setSbdCommitmentFilter('committed')" data-filter="committed" class="sbd-cfilter px-2.5 py-1 rounded-md border border-slate-700 bg-surface-800 text-slate-300">Committed</button>
+            <button type="button" onclick="setSbdCommitmentFilter('fulfilled')" data-filter="fulfilled" class="sbd-cfilter px-2.5 py-1 rounded-md border border-slate-700 bg-surface-800 text-slate-300">Fulfilled</button>
+            <button type="button" onclick="setSbdCommitmentFilter('declined')" data-filter="declined" class="sbd-cfilter px-2.5 py-1 rounded-md border border-slate-700 bg-surface-800 text-slate-300">Declined</button>
+            <button type="button" onclick="setSbdCommitmentFilter('slipped')" data-filter="slipped" class="sbd-cfilter px-2.5 py-1 rounded-md border border-slate-700 bg-surface-800 text-slate-300">ETA Slipped</button>
+          </div>
+          <span id="sbd-commit-status-msg" class="text-[11px] text-slate-400"></span>
+        </div>
+
+        <div class="overflow-x-auto border border-slate-800 rounded-lg">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-surface-950/80 text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="px-3 py-2.5 w-8"><input id="sbd-commit-select-all" type="checkbox" onchange="toggleAllSbdCommitmentRows(this.checked)" class="rounded bg-surface-800 border-slate-700 text-cyan-500 focus:ring-0"></th>
+                <th class="px-3 py-2.5">Control &amp; Priority</th>
+                <th class="px-3 py-2.5">Commitment State</th>
+                <th class="px-3 py-2.5">ETA / Baseline</th>
+                <th class="px-3 py-2.5">Notes / Rationale</th>
+                <th class="px-3 py-2.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="sbd-commitment-tbody" class="divide-y divide-slate-800/80 text-slate-200">
+              <tr><td colspan="6" class="px-4 py-6 text-center text-slate-500">Loading commitments...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <!-- 4-Step Guided SbD Workflow (dynamically filtered by current app status) -->
       <div id="sbd-steps-grid" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-6">
         <!-- Step 1: Provision to_do Checklist -->
@@ -560,7 +640,7 @@
             <p class="text-xs text-slate-400 leading-relaxed">
               Extracts applicable controls from <code>design_hosting</code> profiling (or explicit groups), creates them in <code>to_do</code> status, and pre-prioritizes them (<strong>P1–P4</strong>) from Data Classification impact while preserving existing statuses.
             </p>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
               <div>
                 <label class="block text-[11px] font-medium text-slate-300 mb-1">Implementation Groups (optional)</label>
                 <input id="design-groups-input" type="text" placeholder="Auto-detect, or baseline,custom_app,infra" class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500">
@@ -568,6 +648,10 @@
               <div>
                 <label class="block text-[11px] font-medium text-slate-300 mb-1">Target Go-Live ETA (optional)</label>
                 <input id="design-eta-input" type="date" class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-cyan-500">
+              </div>
+              <div>
+                <label class="block text-[11px] font-medium text-slate-300 mb-1" title="Assign the engineering/application owner so an independent reviewer can verify & fulfill commitments (Four-Eyes SoD)">Accountable Owner Email (optional)</label>
+                <input id="design-owner-input" type="email" placeholder="app.owner@example.com" class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500">
               </div>
             </div>
           </div>
@@ -609,7 +693,7 @@
               <h3 class="text-sm font-bold text-white">Run Go-Live Readiness Gate (Read-Only)</h3>
             </div>
             <p class="text-xs text-slate-400 leading-relaxed">
-              Verifies that all required pre-Go-Live controls are <code>active</code>, no ETAs are overdue, all <code>deprecated</code> controls have written justifications, and every declined Risk Scenario has formal treatment/acceptance.
+              Tiered gate check: <strong>P1/P2</strong> open controls, overdue ETAs, missing <code>deprecated</code> justifications, and unaccepted Risk Scenarios are <strong>hard blockers</strong>; open <strong>P3/P4</strong> controls with valid ETAs ≤ 90 days qualify for <strong>Conditional Go-Live</strong>.
             </p>
           </div>
           <div class="flex justify-end pt-2">
@@ -638,6 +722,10 @@
               <label class="inline-flex items-center space-x-1.5 cursor-pointer">
                 <input id="promote-activate-tracks" type="checkbox" class="rounded bg-surface-800 border-slate-700 text-emerald-500 focus:ring-0">
                 <span>Activate Operational Tracks</span>
+              </label>
+              <label class="inline-flex items-center space-x-1.5 cursor-pointer text-amber-300" title="Disable Conditional Go-Live and block on any open P3/P4 control">
+                <input id="promote-strict-gate" type="checkbox" class="rounded bg-surface-800 border-slate-700 text-amber-500 focus:ring-0">
+                <span>Strict Gate (0 Open Controls)</span>
               </label>
               <label id="promote-force-wrap" class="inline-flex items-center space-x-1.5 cursor-pointer text-rose-300">
                 <input id="promote-force" type="checkbox" class="rounded bg-surface-800 border-slate-700 text-rose-500 focus:ring-0">
@@ -2395,7 +2483,12 @@
       }
 
       const igCheckboxes = document.querySelectorAll("#audit-ig-checkboxes input[type='checkbox']:checked");
-      const selectedIgs = Array.from(igCheckboxes).map(cb => cb.value);
+      const selectedIgs = Array.from(igCheckboxes)
+        .map(cb => cb.value)
+        .filter(v => {
+          const low = String(v || "").trim().toLowerCase();
+          return low !== "lifecycle_selection" && low !== "application lifecycle stage selection";
+        });
       const lifecycleGroup = CURRENT_INTAKE_MODE === "sbd" ? "new_app" : "existing_app";
       if (!selectedIgs.some(g => g.toLowerCase() === lifecycleGroup)) {
         selectedIgs.push(lifecycleGroup);
@@ -2461,8 +2554,16 @@
         return;
       }
 
-      // Filter only always selectable implementation groups: groups that do not need to be triggered
-      const displayIgs = allIgs.filter(ig => Boolean(ig.always_selectable) || (Boolean(ig.default_selected) || !ig.is_triggered));
+      // Filter only always selectable implementation groups, excluding 'lifecycle_selection'
+      // because lifecycle mode ('new_app' vs 'existing_app') is implicit in the orchestrator intake.
+      const displayIgs = allIgs.filter(ig => {
+        const refLow = String(ig.ref_id || "").trim().toLowerCase();
+        const nameLow = String(ig.name || "").trim().toLowerCase();
+        if (refLow === "lifecycle_selection" || nameLow === "application lifecycle stage selection") {
+          return false;
+        }
+        return Boolean(ig.always_selectable) || (Boolean(ig.default_selected) || !ig.is_triggered);
+      });
       if (displayIgs.length === 0) {
         container.classList.add("hidden");
         listDiv.innerHTML = "";
@@ -3318,7 +3419,11 @@
         }
         CURRENT_SBD_READINESS = data;
         const totalControls = Number(data.total_controls || 0);
-        if (data.ready) {
+        if (data.ready && data.conditional_go_live) {
+          const condCount = Number(data.conditional_open_count || 0);
+          badge.className = "px-2.5 py-1 rounded-full text-xs font-bold border bg-amber-500/15 text-amber-300 border-amber-500/40";
+          badge.innerText = `CONDITIONAL GO-LIVE (${condCount} P3/P4 deferred)`;
+        } else if (data.ready) {
           badge.className = "px-2.5 py-1 rounded-full text-xs font-bold border bg-emerald-500/15 text-emerald-300 border-emerald-500/30";
           badge.innerText = "READY FOR GO-LIVE";
         } else if (totalControls === 0 && data.is_pre_production) {
@@ -3354,8 +3459,32 @@
         }
         document.getElementById("sbd-stat-active").innerText = data.active_count ?? 0;
         document.getElementById("sbd-stat-open").innerText = data.open_count ?? 0;
+        const uncommEl = document.getElementById("sbd-stat-uncommitted");
+        if (uncommEl) uncommEl.innerText = data.uncommitted_count ?? 0;
+        const slippedEl = document.getElementById("sbd-stat-slipped");
+        if (slippedEl) slippedEl.innerText = data.eta_slipped_count ?? 0;
         document.getElementById("sbd-stat-overdue").innerText = data.overdue_count ?? 0;
         document.getElementById("sbd-stat-declined").innerText = data.declined_count ?? 0;
+        const cPctEl = document.getElementById("sbd-commitment-pct");
+        if (cPctEl) cPctEl.innerText = `${Number(data.commitment_pct ?? 0)}%`;
+        const cBadge = document.getElementById("sbd-commit-gate-badge");
+        if (cBadge) {
+          if (totalControls > 0 && data.commitment_gate_status) {
+            cBadge.classList.remove("hidden");
+            if (data.commitment_ready) {
+              cBadge.className = "px-2.5 py-1 rounded-full text-xs font-bold border bg-cyan-500/15 text-cyan-300 border-cyan-500/30";
+              cBadge.innerText = "GATE 1: COMMITTED";
+            } else if (data.commitment_gate_status === "in_negotiation") {
+              cBadge.className = "px-2.5 py-1 rounded-full text-xs font-bold border bg-amber-500/15 text-amber-300 border-amber-500/40";
+              cBadge.innerText = `GATE 1: IN NEGOTIATION (${data.uncommitted_count ?? 0})`;
+            } else {
+              cBadge.className = "px-2.5 py-1 rounded-full text-xs font-bold border bg-rose-500/15 text-rose-300 border-rose-500/30";
+              cBadge.innerText = "GATE 1: BLOCKED";
+            }
+          } else {
+            cBadge.classList.add("hidden");
+          }
+        }
 
         const bBox = document.getElementById("sbd-blockers-box");
         const bList = document.getElementById("sbd-blockers-list");
@@ -3385,6 +3514,12 @@
           tRow.classList.add("hidden");
         }
         applySbdContextualVisibility();
+        if (totalControls > 0) {
+          loadSbdCommitments(appName);
+        } else {
+          const cp = document.getElementById("sbd-commitment-panel");
+          if (cp) cp.classList.add("hidden");
+        }
         lucide.createIcons();
       } catch (err) {
         if (badge) {
@@ -3392,6 +3527,240 @@
           badge.innerText = "ERROR";
         }
       }
+    }
+
+    let CURRENT_SBD_COMMITMENTS = null;
+    let SBD_COMMITMENT_FILTER = "all";
+
+    async function loadSbdCommitments(appNameOverride) {
+      const appName = (appNameOverride || _getSbdAppName() || "").trim();
+      const panel = document.getElementById("sbd-commitment-panel");
+      if (!panel) return;
+      if (!appName) {
+        panel.classList.add("hidden");
+        CURRENT_SBD_COMMITMENTS = null;
+        return;
+      }
+      panel.classList.remove("hidden");
+      const statusMsg = document.getElementById("sbd-commit-status-msg");
+      if (statusMsg) statusMsg.innerText = "Syncing commitments...";
+      try {
+        const res = await fetch(`/api/design-commitments/${encodeURIComponent(appName)}`);
+        const data = await res.json();
+        if (!res.ok) {
+          CURRENT_SBD_COMMITMENTS = null;
+          if (statusMsg) statusMsg.innerText = data.error || "Could not load commitments.";
+          return;
+        }
+        CURRENT_SBD_COMMITMENTS = data;
+        if (statusMsg) {
+          statusMsg.innerText = `${data.triaged_count ?? 0}/${data.total_controls ?? 0} triaged (${data.commitment_pct ?? 0}%)`;
+        }
+        renderSbdCommitmentsTable();
+      } catch (err) {
+        if (statusMsg) statusMsg.innerText = "Error loading commitments.";
+      }
+    }
+
+    function setSbdCommitmentFilter(filterKey) {
+      SBD_COMMITMENT_FILTER = filterKey || "all";
+      document.querySelectorAll(".sbd-cfilter").forEach(btn => {
+        const active = btn.getAttribute("data-filter") === SBD_COMMITMENT_FILTER;
+        btn.className = active
+          ? "sbd-cfilter px-2.5 py-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 text-cyan-200 font-medium"
+          : "sbd-cfilter px-2.5 py-1 rounded-md border border-slate-700 bg-surface-800 text-slate-300 hover:bg-slate-700";
+      });
+      renderSbdCommitmentsTable();
+    }
+
+    function toggleAllSbdCommitmentRows(checked) {
+      document.querySelectorAll(".sbd-commit-row-chk").forEach(chk => { chk.checked = Boolean(checked); });
+    }
+
+    function _renderCommitmentBadge(state) {
+      const s = String(state || "--").toLowerCase();
+      if (s === "committed") return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-cyan-500/15 text-cyan-300 border-cyan-500/30">Committed</span>`;
+      if (s === "fulfilled") return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-emerald-500/15 text-emerald-300 border-emerald-500/30">Fulfilled</span>`;
+      if (s === "declined") return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-rose-500/15 text-rose-300 border-rose-500/30">Declined</span>`;
+      if (s === "in_negotiation") return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-amber-500/15 text-amber-300 border-amber-500/40">In Negotiation</span>`;
+      return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-slate-800 text-slate-400 border-slate-700">Undefined</span>`;
+    }
+
+    function _renderPriorityPill(prio) {
+      if (prio === 1) return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">P1</span>`;
+      if (prio === 2) return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-orange-500/20 text-orange-300 border border-orange-500/30">P2</span>`;
+      if (prio === 3) return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">P3</span>`;
+      if (prio === 4) return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-700 text-slate-300 border border-slate-600">P4</span>`;
+      return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-500 border border-slate-700">P?</span>`;
+    }
+
+    function renderSbdCommitmentsTable() {
+      const tbody = document.getElementById("sbd-commitment-tbody");
+      if (!tbody) return;
+      const controls = (CURRENT_SBD_COMMITMENTS && CURRENT_SBD_COMMITMENTS.controls) || [];
+      const filtered = controls.filter(c => {
+        if (SBD_COMMITMENT_FILTER === "pending") return c.commitment_state === "in_negotiation" || c.commitment_state === "--";
+        if (SBD_COMMITMENT_FILTER === "committed") return c.commitment_state === "committed";
+        if (SBD_COMMITMENT_FILTER === "fulfilled") return c.commitment_state === "fulfilled";
+        if (SBD_COMMITMENT_FILTER === "declined") return Boolean(c.is_declined);
+        if (SBD_COMMITMENT_FILTER === "slipped") return Boolean(c.eta_slipped);
+        return true;
+      });
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-6 text-center text-slate-500">No controls match the selected filter.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = filtered.map(c => {
+        const cidEsc = escapeHtml(c.id);
+        const nameEsc = escapeHtml(c.name);
+        const etaText = c.eta ? escapeHtml(c.eta) : `<span class="text-slate-500">No ETA</span>`;
+        const baseText = c.committed_eta ? `<div class="text-[10px] text-slate-400">Locked: ${escapeHtml(c.committed_eta)}</div>` : "";
+        const slipBadge = c.eta_slipped ? `<span class="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-orange-500/20 text-orange-300 border border-orange-500/30">SLIPPED</span>` : "";
+        const reopenBadge = c.commitment_reopen_count > 0 ? `<span class="inline-block ml-1 px-1.5 py-0.5 rounded text-[9px] font-semibold bg-purple-500/20 text-purple-300 border border-purple-500/30">Reopened x${c.commitment_reopen_count}</span>` : "";
+        const notesText = escapeHtml(c.commitment_notes || c.observation || "");
+        const committedBy = c.committed_by ? `<div class="text-[10px] text-slate-500">Committed by: ${escapeHtml(c.committed_by)}</div>` : "";
+        const ownerList = (c.owners || []).filter(Boolean).join(", ");
+        const ownerLine = ownerList ? `<div class="text-[10px] text-slate-400">Owner: ${escapeHtml(ownerList)}</div>` : `<div class="text-[10px] text-slate-500">Owner: Unassigned</div>`;
+        return `
+          <tr class="hover:bg-surface-800/50 transition">
+            <td class="px-3 py-2.5 align-top">
+              <input type="checkbox" class="sbd-commit-row-chk rounded bg-surface-800 border-slate-700 text-cyan-500 focus:ring-0" value="${cidEsc}">
+            </td>
+            <td class="px-3 py-2.5 align-top">
+              <div class="flex items-start space-x-2">
+                ${_renderPriorityPill(c.priority)}
+                <div>
+                  <div class="font-medium text-slate-100 leading-snug">${nameEsc}</div>
+                  <div class="text-[10px] text-slate-400 font-mono mt-0.5">status: ${escapeHtml(c.status)}${reopenBadge}</div>
+                  ${ownerLine}
+                </div>
+              </div>
+            </td>
+            <td class="px-3 py-2.5 align-top whitespace-nowrap">
+              ${_renderCommitmentBadge(c.commitment_state)}
+              ${committedBy}
+            </td>
+            <td class="px-3 py-2.5 align-top whitespace-nowrap font-mono text-[11px]">
+              <div>${etaText}</div>
+              ${baseText}
+              ${slipBadge}
+            </td>
+            <td class="px-3 py-2.5 align-top max-w-xs">
+              <div class="text-[11px] text-slate-300 line-clamp-2">${notesText || '<span class="text-slate-500">—</span>'}</div>
+            </td>
+            <td class="px-3 py-2.5 align-top text-right whitespace-nowrap space-x-1">
+              <button type="button" onclick="quickAssignSbdOwner('${cidEsc}')" title="Assign accountable owner email" class="px-2 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 border border-indigo-500/30 text-[10px] font-medium transition">Owner</button>
+              ${c.commitment_state !== "committed" ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'committed')" class="px-2 py-1 rounded bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/30 text-[10px] font-medium transition">Commit</button>` : ""}
+              ${c.commitment_state !== "fulfilled" ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'fulfilled')" class="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-[10px] font-medium transition">Fulfill</button>` : ""}
+              ${!c.is_declined ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'declined')" class="px-2 py-1 rounded bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30 text-[10px] font-medium transition">Decline</button>` : ""}
+              ${c.commitment_state !== "in_negotiation" ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'in_negotiation')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-medium transition">Reopen</button>` : ""}
+            </td>
+          </tr>`;
+      }).join("");
+    }
+
+    function _showSbdCommitmentErrors(errorItems) {
+      const box = document.getElementById("sbd-commit-error-banner");
+      const list = document.getElementById("sbd-commit-error-list");
+      if (!box || !list) return;
+      if (!errorItems || errorItems.length === 0) {
+        box.classList.add("hidden");
+        list.innerHTML = "";
+        return;
+      }
+      box.classList.remove("hidden");
+      list.innerHTML = errorItems.map(e => {
+        const label = e.name || e.control_id || "Error";
+        return `<li><strong>${escapeHtml(label)}:</strong> ${escapeHtml(e.error || String(e))}</li>`;
+      }).join("");
+      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    async function submitSbdCommitmentPayload(payload) {
+      const statusMsg = document.getElementById("sbd-commit-status-msg");
+      if (statusMsg) statusMsg.innerText = "Saving commitment...";
+      _showSbdCommitmentErrors([]);
+      try {
+        const res = await fetch("/api/design-commitments", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          _showSbdCommitmentErrors([{ name: "Request", error: data.error || "Failed to update control commitment." }]);
+          if (statusMsg) statusMsg.innerText = data.error || "Update failed.";
+          return;
+        }
+        if ((data.errors || []).length > 0) {
+          _showSbdCommitmentErrors(data.errors);
+        }
+        await loadSbdReadiness();
+      } catch (err) {
+        _showSbdCommitmentErrors([{ name: "Network", error: "Network error while saving commitment." }]);
+      }
+    }
+
+    async function quickAssignSbdOwner(controlId) {
+      const appName = _getSbdAppName();
+      if (!appName) return;
+      const controls = (CURRENT_SBD_COMMITMENTS && CURRENT_SBD_COMMITMENTS.controls) || [];
+      const ctrl = controls.find(c => c.id === controlId);
+      const curOwner = (ctrl && ctrl.owners && ctrl.owners[0]) || "";
+      const email = prompt("Assign Accountable Owner email (must be a CISO Assistant Actor):", curOwner);
+      if (email === null || !email.trim()) return;
+      await submitSbdCommitmentPayload({
+        app_name: appName,
+        updates: [{ control_id: controlId, owner_email: email.trim() }],
+        evaluate_after: false,
+      });
+    }
+
+    async function quickUpdateSbdCommitment(controlId, targetState) {
+      const appName = _getSbdAppName();
+      if (!appName) return;
+      const controls = (CURRENT_SBD_COMMITMENTS && CURRENT_SBD_COMMITMENTS.controls) || [];
+      const ctrl = controls.find(c => c.id === controlId);
+      const upd = { control_id: controlId, commitment_state: targetState };
+
+      if (targetState === "declined") {
+        const existingJust = (ctrl && (ctrl.commitment_notes || ctrl.observation)) || "";
+        const reason = prompt("Written justification for declining this control (required for Risk Acceptance):", existingJust);
+        if (reason === null) return;
+        if (!reason.trim()) {
+          alert("A written justification is required when declining a control.");
+          return;
+        }
+        upd.commitment_notes = reason.trim();
+      } else if (targetState === "committed") {
+        const curEta = (ctrl && ctrl.eta) || (document.getElementById("sbd-bulk-eta")?.value || "");
+        const etaInput = prompt("Target ETA for this commitment (YYYY-MM-DD, leave blank to keep existing):", curEta);
+        if (etaInput === null) return;
+        if (etaInput.trim()) upd.eta = etaInput.trim();
+      }
+
+      await submitSbdCommitmentPayload({ app_name: appName, updates: [upd], evaluate_after: true });
+    }
+
+    async function bulkCommitSbdControls(commitAllPending) {
+      const appName = _getSbdAppName();
+      if (!appName) {
+        alert("Please select a Target New Application above first.");
+        return;
+      }
+      const bulkEta = (document.getElementById("sbd-bulk-eta")?.value || "").trim() || null;
+      let controlIds = null;
+      if (!commitAllPending) {
+        controlIds = Array.from(document.querySelectorAll(".sbd-commit-row-chk:checked")).map(el => el.value);
+        if (controlIds.length === 0) {
+          alert("Select at least one control checkbox first (or click 'Commit All Pending').");
+          return;
+        }
+      }
+      const payload = { app_name: appName, commitment_state: "committed", evaluate_after: true };
+      if (controlIds) payload.control_ids = controlIds;
+      if (bulkEta) payload.eta = bulkEta;
+      await submitSbdCommitmentPayload(payload);
     }
 
     function _getSbdAppName() {
@@ -3406,9 +3775,11 @@
       }
       const groups = (document.getElementById("design-groups-input")?.value || "").trim();
       const eta = (document.getElementById("design-eta-input")?.value || "").trim();
+      const ownerEmail = (document.getElementById("design-owner-input")?.value || "").trim();
       const payload = { app_name: appName };
       if (groups) payload.implementation_groups = groups;
       if (eta) payload.eta = eta;
+      if (ownerEmail) payload.owner_email = ownerEmail;
       startTaskPost("/api/design-controls", payload);
     }
 
@@ -3438,6 +3809,7 @@
       }
       const dryRun = Boolean(document.getElementById("promote-dry-run")?.checked);
       const activateTracks = Boolean(document.getElementById("promote-activate-tracks")?.checked);
+      const strictGate = Boolean(document.getElementById("promote-strict-gate")?.checked);
       const force = Boolean(document.getElementById("promote-force")?.checked);
       if (!dryRun) {
         const msg = force
@@ -3445,12 +3817,14 @@
           : `Run Go-Live gate and promote '${appName}' from 'To be built' to 'Existing app'?`;
         if (!confirm(msg)) return;
       }
-      startTaskPost("/api/promote-to-production", {
+      const promotePayload = {
         app_name: appName,
         dry_run: dryRun,
         activate_tracks: activateTracks,
         force: force,
-      });
+      };
+      if (strictGate) promotePayload.strict = true;
+      startTaskPost("/api/promote-to-production", promotePayload);
     }
 
     function confirmRemoveAll() {

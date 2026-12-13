@@ -12,7 +12,7 @@ This document describes how applied security controls are categorized (`active` 
 | :--- | :--- | :--- | :--- |
 | **`existing`** | `active` | `AppliedControl.is_active()` | Operational control already implemented (`100%` compliance). Linked to risk scenarios as `existing_applied_controls` with empty owner list. |
 | **`planned`** | `to_do`, `in_progress`, `on_hold` | `AppliedControl.is_planned()` | Planned remediation or design-phase Go-Live control (`< 100%` compliance or pre-production checklist). Linked to risk scenarios as `applied_controls` and receives a dynamic P1–P4 priority. |
-| **`deprecated`** | `deprecated` (*"will not be done"*) | `AppliedControl.is_declined()` | Explicitly declined control. **Excluded** from both `existing_applied_controls` and `applied_controls`. In design-phase evaluations (`--evaluate-design`), raises the linked Risk Scenario at maximum likelihood (Level 4). |
+| **`deprecated`** | `deprecated` (*"will not be done"*) | `AppliedControl.is_declined()` | Explicitly declined control. **Excluded** from both `existing_applied_controls` and `applied_controls`. In design-phase evaluations (`--evaluate-design`), raises the linked Risk Scenario at maximum likelihood (Level 4 for full decline, or proportional Level 3 / Level 2 for partial decline). |
 
 `AppliedControlDict.get_control_ids_by_status_for_requirement_assessments(requirement_assessment_ids, requirement_assessments=None)` returns:
 ```python
@@ -34,6 +34,16 @@ Control remediation priority is derived directly from the associated risk scenar
 
 - Accepts an `int`, numeric string, or a `dict` containing an `id` or `value` key (`id` is preferred over `value`).
 - If the value cannot be coerced to `int`, raises `ValueError("Invalid risk level value: ...")` rather than silently returning a default.
+
+### Design-Phase Pre-Prioritization (`provision_design_phase_controls`)
+For greenfield (`To be built`) applications where Risk Scenarios do not yet exist, `ExamplesManager.provision_design_phase_controls(...)` immediately pre-prioritizes newly created `to_do` controls per security objective:
+- Confidentiality-driven controls inherit from `data_classification` impact (`1`–`4`).
+- Availability-driven controls (e.g. Cloudflare WAF / rate limiting, backup & disaster recovery, SaaS resilience) inherit from `availability_classification` impact (`1`–`4`, falling back to confidentiality impact if unanswered; controls mitigating both take `max(conf_impact, avail_impact)`).
+$$\text{ctrl\_priority} = \max(1, \min(4, 5 - \text{ctrl\_impact}))$$
+- Impact `4` (*Secret / Mission-Critical < 4h*) $\rightarrow$ **`P1` (Urgent)**
+- Impact `3` (*Confidential / Business-Critical 4–24h*) $\rightarrow$ **`P2` (High)**
+- Impact `2` (*Internal / Standard Business 24–72h*) $\rightarrow$ **`P3` (Medium)**
+- Impact `1` (*Public / Non-Critical > 72h*) $\rightarrow$ **`P4` (Low)**
 
 ---
 
@@ -58,6 +68,7 @@ Control remediation priority is derived directly from the associated risk scenar
 ## 4. Callers & Error Handling
 
 Key call sites:
+- `ExamplesManager.provision_design_phase_controls(...)` — pre-prioritizes newly provisioned design-phase `to_do` controls (`P1`–`P4`) directly from Data Classification impact.
 - `AppliedControlDict.update_priority_for_requirement_assessment(...)` — patches priority on existing planned applied controls (called during `ExamplesManager.link_controls_for_application`).
 - `ComplianceAssessmentDict.create_missing_applied_controls(...)` — sets initial priority when provisioning missing applied controls after risk scenarios exist.
 

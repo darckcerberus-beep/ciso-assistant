@@ -1713,22 +1713,153 @@ def design_phase_controls_ui(
         print(f"     [OK] Framework:              {res['framework']}")
         print(f"     [OK] Implementation Groups:  {', '.join(res['implementation_groups']) or 'None'}")
         if res.get("initial_priority") is not None:
-            print(f"     [OK] Initial Priority:       P{res['initial_priority']} (from Data Classification Impact {res.get('impact_level', 2)}/4)")
+            avail_note = (
+                f", Availability Impact {res['availability_impact']}/4"
+                if res.get("availability_impact") is not None
+                and res.get("availability_impact") != res.get("impact_level")
+                else ""
+            )
+            print(
+                f"     [OK] Initial Priority:       P{res['initial_priority']} "
+                f"(Data Classification Impact {res.get('impact_level', 2)}/4{avail_note})"
+            )
         print(f"     [OK] Applicable Controls:    {res['total_applicable']}")
         print(f"     [OK] Newly Created (to_do):  {res['created_count']}")
         print(f"     [OK] Already Existing:       {res['existing_count']}")
         if res.get("status_counts"):
             breakdown = ", ".join(f"{k}={v}" for k, v in sorted(res["status_counts"].items()))
             print(f"     [OK] Status Breakdown:       {breakdown}")
+        if res.get("commitment_counts"):
+            c_breakdown = ", ".join(f"{k}={v}" for k, v in sorted(res["commitment_counts"].items()) if v)
+            if c_breakdown:
+                print(f"     [OK] Commitment Breakdown:   {c_breakdown}")
         if res.get("skipped_count"):
             print(f"     [WARN] Skipped:              {res['skipped_count']}")
         print(
-            "\nNext step: Review these controls in CISO Assistant. Keep accepted controls in "
-            "'to_do'/'in_progress' (with Go-Live ETA), and set declined ('will not be done') "
-            "controls to 'deprecated', then run '--evaluate-design'."
+            "\nNext step: Review controls in CISO Assistant (or run '--commit-controls' / '--check-design-gate'). "
+            "Commit controls with target ETAs ('committed') or decline with written rationale ('declined' / 'deprecated'), "
+            "then run '--evaluate-design'."
         )
     except Exception as e:
         print(f"[ERROR] Failed to provision design-phase controls for {app_name}: {e}")
+
+
+def check_design_commitment_gate_ui(
+    manager: ExamplesManager,
+    app_name: str,
+    framework_ref_or_name: str | None = None,
+):
+    """Inspect native control commitments and Gate 1 (Design Commitment Gate) status."""
+    ok, msg = manager.test_connection()
+    if not ok:
+        print(f"\n[ERROR] API Connection Failed: {msg}")
+        return
+
+    print(f"\n---> Checking Design Commitment Gate (Gate 1) for {app_name}...")
+    try:
+        res = manager.get_design_commitments(
+            app_name=app_name,
+            framework_ref_or_name=framework_ref_or_name,
+        )
+        gate_label = (
+            "READY (100% Triaged)"
+            if res.get("commitment_ready")
+            else ("IN NEGOTIATION" if res.get("commitment_gate_status") == "in_negotiation" else "BLOCKED")
+        )
+        print(f"     Gate 1 Status:        {gate_label}")
+        print(
+            f"     Commitment Progress:  {res.get('commitment_pct', 0)}% "
+            f"({res.get('triaged_count', 0)}/{res.get('total_controls', 0)} triaged)"
+        )
+        cc = res.get("commitment_counts") or {}
+        print(
+            f"     Breakdown:            in_negotiation={cc.get('in_negotiation', 0)}, "
+            f"committed={cc.get('committed', 0)}, fulfilled={cc.get('fulfilled', 0)}, "
+            f"declined={cc.get('declined', 0)}, undefined={cc.get('--', 0)}"
+        )
+        if res.get("eta_slipped_count"):
+            print(f"     ETA Drift:            {res['eta_slipped_count']} control(s) slipped past committed_eta")
+        if res.get("reopened_count"):
+            print(f"     Reopened Commitments: {res['reopened_count']} control(s)")
+
+        if res.get("controls"):
+            print("\n     [CONTROLS]")
+            for ctrl in res["controls"]:
+                prio = f"P{ctrl['priority']}" if ctrl.get("priority") else "P?"
+                eta_str = ctrl.get("eta") or "-"
+                c_eta = f" (baseline: {ctrl['committed_eta']})" if ctrl.get("committed_eta") else ""
+                drift_tag = " [SLIPPED]" if ctrl.get("eta_slipped") else ""
+                reopen_tag = f" [REOPENED x{ctrl['commitment_reopen_count']}]" if ctrl.get("commitment_reopen_count") else ""
+                print(
+                    f"       - [{prio}] [{ctrl['commitment_state']:<14}] [{ctrl['status']:<11}] "
+                    f"{ctrl['name']} | ETA: {eta_str}{c_eta}{drift_tag}{reopen_tag} (id: {ctrl['id']})"
+                )
+
+        if res.get("blockers"):
+            print("\n     [GATE 1 BLOCKERS]")
+            for b in res["blockers"]:
+                print(f"       - {b}")
+        if res.get("warnings"):
+            print("\n     [WARNINGS]")
+            for w in res["warnings"]:
+                print(f"       - {w}")
+    except Exception as e:
+        print(f"[ERROR] Failed to check Design Commitment Gate for {app_name}: {e}")
+
+
+def commit_design_controls_ui(
+    manager: ExamplesManager,
+    app_name: str,
+    commitment_state: str = "committed",
+    control_ids: list[str] | None = None,
+    eta: str | None = None,
+    commitment_notes: str | None = None,
+    owner_email: str | None = None,
+    framework_ref_or_name: str | None = None,
+):
+    """Update native CISO Assistant commitment state on design-phase controls."""
+    ok, msg = manager.test_connection()
+    if not ok:
+        print(f"\n[ERROR] API Connection Failed: {msg}")
+        return
+
+    scope_str = f"{len(control_ids)} control(s)" if control_ids else "all eligible controls"
+    print(f"\n---> Updating commitment state -> '{commitment_state}' for {scope_str} on {app_name}...")
+    try:
+        res = manager.update_design_control_commitments(
+            app_name=app_name,
+            control_ids=control_ids,
+            commitment_state=commitment_state,
+            eta=eta,
+            commitment_notes=commitment_notes,
+            owner_email=owner_email,
+            framework_ref_or_name=framework_ref_or_name,
+        )
+        print(f"     [OK] Updated Controls: {res['updated_count']}")
+        for uc in res.get("updated_controls", []):
+            print(
+                f"          - {uc['name']}: {uc['previous_commitment_state']} -> {uc['commitment_state']} "
+                f"(status={uc['status']}, eta={uc.get('eta') or '-'})"
+            )
+        if res.get("errors"):
+            print(f"     [WARN] Errors ({res['failed_count']}):")
+            for err in res["errors"]:
+                print(f"          - {err.get('name') or err.get('control_id')}: {err.get('error')}")
+        if res.get("evaluation"):
+            ev = res["evaluation"]
+            print(
+                f"     [OK] Auto-Evaluated Declined Controls: declined={ev.get('declined_count', 0)}, "
+                f"scenarios_raised={len(ev.get('risk_scenarios_created', []))}, "
+                f"pruned={len(ev.get('risk_scenarios_removed', []))}"
+            )
+        cs = res.get("commitment_summary") or {}
+        if cs:
+            print(
+                f"     [OK] Gate 1 Status: {str(cs.get('commitment_gate_status', '')).upper()} "
+                f"({cs.get('commitment_pct', 0)}% triaged, {cs.get('uncommitted_count', 0)} uncommitted)"
+            )
+    except Exception as e:
+        print(f"[ERROR] Failed to update control commitments for {app_name}: {e}")
 
 
 def evaluate_design_phase_controls_ui(
@@ -1751,7 +1882,11 @@ def evaluate_design_phase_controls_ui(
         print(f"     [OK] Framework:                  {res['framework']}")
         print(f"     [OK] Impact Level:               {res['impact_level']}/4")
         print(f"     [OK] Accepted / Planned Controls: {res['accepted_count']}")
-        print(f"     [OK] Declined ('deprecated'):     {res['declined_count']}")
+        print(f"     [OK] Declined ('deprecated'/'declined'): {res['declined_count']}")
+        if res.get("commitment_counts"):
+            c_breakdown = ", ".join(f"{k}={v}" for k, v in sorted(res["commitment_counts"].items()) if v)
+            if c_breakdown:
+                print(f"     [OK] Commitment Breakdown:        {c_breakdown}")
         print(f"     [OK] Risk Scenarios Raised:       {len(res['risk_scenarios_created'])}")
         if res.get("partial_decline_scenarios"):
             print(f"     [OK]   (Partial Declines):        {len(res['partial_decline_scenarios'])}")
@@ -1767,25 +1902,53 @@ def check_go_live_readiness_ui(
     manager: ExamplesManager,
     app_name: str,
     framework_ref_or_name: str | None = None,
+    strict: bool = False,
+    conditional_max_eta_days: int = 90,
 ):
-    """Run Go-Live readiness gate check for a design-phase application without mutating state."""
+    """Run tiered Go-Live readiness gate check for a design-phase application without mutating state."""
     ok, msg = manager.test_connection()
     if not ok:
         print(f"\n[ERROR] API Connection Failed: {msg}")
         return
 
-    print(f"\n---> Checking Go-Live readiness for {app_name}...")
+    mode_str = " [STRICT]" if strict else f" [Tiered Gate: P3/P4 <= {conditional_max_eta_days}d]"
+    print(f"\n---> Checking Go-Live readiness for {app_name}{mode_str}...")
     try:
-        res = manager.check_go_live_readiness(
-            app_name=app_name,
-            framework_ref_or_name=framework_ref_or_name,
-        )
-        gate_label = "READY FOR GO-LIVE" if res["ready"] else "BLOCKED"
+        kwargs = {
+            "app_name": app_name,
+            "framework_ref_or_name": framework_ref_or_name,
+        }
+        if strict:
+            kwargs["strict"] = True
+        if conditional_max_eta_days != 90:
+            kwargs["conditional_max_eta_days"] = conditional_max_eta_days
+        res = manager.check_go_live_readiness(**kwargs)
+        if not res["ready"]:
+            gate_label = "BLOCKED"
+        elif res.get("conditional_go_live"):
+            gate_label = "CONDITIONAL GO-LIVE (P3/P4 Deferred)"
+        else:
+            gate_label = "READY FOR GO-LIVE"
         print(f"     Gate Status:          {gate_label}")
         print(f"     Lifecycle Stage:      {res['lifecycle_stage']}")
         if res.get("asset_lifecycle_stage"):
             print(f"     Asset Lifecycle:      {res['asset_lifecycle_stage']}")
-        print(f"     Control Completion:   {res['completion_pct']}% ({res['active_count']} active / {res['open_count']} open / {res['declined_count']} deprecated)")
+        open_detail = ""
+        if res.get("open_count") and (res.get("blocking_open_count") is not None or res.get("conditional_open_count")):
+            open_detail = f" [{res.get('blocking_open_count', 0)} blocking, {res.get('conditional_open_count', 0)} conditional P3/P4]"
+        print(
+            f"     Control Completion:   {res['completion_pct']}% "
+            f"({res['active_count']} active / {res['open_count']} open{open_detail} / {res['declined_count']} declined)"
+        )
+        if res.get("commitment_gate_status"):
+            cc = res.get("commitment_counts") or {}
+            print(
+                f"     Commitment Gate (G1): {str(res['commitment_gate_status']).upper()} "
+                f"({res.get('commitment_pct', 0)}% triaged | in_negotiation={cc.get('in_negotiation', 0)}, "
+                f"committed={cc.get('committed', 0)}, fulfilled={cc.get('fulfilled', 0)}, declined={cc.get('declined', 0)})"
+            )
+        if res.get("eta_slipped_count"):
+            print(f"     ETA Slippage Drift:   {res['eta_slipped_count']} control(s) past committed_eta")
         if res["overdue_count"]:
             print(f"     Overdue Controls:     {res['overdue_count']} (as of {res['as_of_date']})")
         print(f"     Risk Scenarios:       {len(res['accepted_risk_scenarios'])} treated/accepted, {len(res['unaccepted_risk_scenarios'])} open")
@@ -1813,23 +1976,30 @@ def promote_to_production_ui(
     force: bool = False,
     dry_run: bool = False,
     activate_tracks: bool = False,
+    strict: bool = False,
+    conditional_max_eta_days: int = 90,
 ):
-    """Run Go-Live gate and promote a 'To be built' application to 'Existing app'."""
+    """Run tiered Go-Live gate and promote a 'To be built' application to 'Existing app'."""
     ok, msg = manager.test_connection()
     if not ok:
         print(f"\n[ERROR] API Connection Failed: {msg}")
         return
 
-    mode_str = " [DRY RUN]" if dry_run else (" [FORCE]" if force else "")
+    mode_str = " [DRY RUN]" if dry_run else (" [FORCE]" if force else (" [STRICT]" if strict else ""))
     print(f"\n---> Promoting {app_name} to Production ('Existing app'){mode_str}...")
     try:
-        res = manager.promote_to_production(
-            app_name=app_name,
-            framework_ref_or_name=framework_ref_or_name,
-            force=force,
-            dry_run=dry_run,
-            activate_tracks=activate_tracks,
-        )
+        kwargs = {
+            "app_name": app_name,
+            "framework_ref_or_name": framework_ref_or_name,
+            "force": force,
+            "dry_run": dry_run,
+            "activate_tracks": activate_tracks,
+        }
+        if strict:
+            kwargs["strict"] = True
+        if conditional_max_eta_days != 90:
+            kwargs["conditional_max_eta_days"] = conditional_max_eta_days
+        res = manager.promote_to_production(**kwargs)
         if res.get("blocked"):
             print(f"     [BLOCKED] {res['message']}")
             for b in res["readiness"]["blockers"]:
@@ -1841,6 +2011,8 @@ def promote_to_production_ui(
         print(f"     {status_tag} {res['message']}")
         if res.get("forced"):
             print("     [WARN] Promotion was forced despite open Go-Live blockers.")
+        elif res.get("conditional_go_live"):
+            print("     [WARN] Conditional Go-Live: deferred P3/P4 controls must be completed within their target ETAs.")
         print(f"     {status_tag} Selected IGs:        {', '.join(res.get('selected_implementation_groups') or [])}")
         print(f"     {status_tag} Controls Preserved:  {res.get('preserved_controls_count', 0)}")
         for act in res.get("actions") or []:
@@ -1868,7 +2040,7 @@ def interactive_menu(manager: ExamplesManager):
         print(" 13) Select Implementation Groups for an Audit (Add / Modify Groups)")
         print(" 14) Assign Triggered Implementation Groups (Multi-Step Audit Workflow)")
         print(" 15) Manage Frameworks (Load New Frameworks & Backup Existing Data)")
-        print(" 16) Design-Phase Controls (Provision 'to_do' Checklist / Evaluate 'deprecated')")
+        print(" 16) Design-Phase Controls, Commitments (Gate 1) & Go-Live Gate (Gate 2)")
         print(" 0) Exit")
         print("=" * 80)
 
@@ -2102,25 +2274,48 @@ def interactive_menu(manager: ExamplesManager):
                 force = input("Force reload if already loaded? [y/N]: ").strip().lower() == "y"
                 load_framework_ui(manager, target=f_path, backup_type=b_type, force_reload=force)
         elif choice == "16":
-            print("\nSelect Design-Phase Controls & Go-Live Gate action:")
-            print(" 1) Provision applicable controls in 'to_do' status from profiling/tracks")
-            print(" 2) Evaluate design decisions ('deprecated' controls -> Risk Scenarios)")
-            print(" 3) Check Go-Live readiness gate (read-only)")
-            print(" 4) Promote to Production ('To be built' -> 'Existing app')")
-            d_choice = input("Enter choice [1-4, default: 1] (or 'c' to cancel): ").strip()
+            print("\nSelect Design-Phase Controls, Commitments & Go-Live Gate action:")
+            print(" 1) Provision applicable controls ('to_do' + 'in_negotiation') from profiling/tracks")
+            print(" 2) Check Design Commitment Gate (Gate 1 — inspect native commitments & ETA drift)")
+            print(" 3) Update control commitments (Commit / Decline / Fulfill / Reopen)")
+            print(" 4) Evaluate design decisions ('deprecated' / 'declined' controls -> Risk Scenarios)")
+            print(" 5) Check Go-Live readiness gate (Gate 2 — read-only)")
+            print(" 6) Promote to Production ('To be built' -> 'Existing app')")
+            d_choice = input("Enter choice [1-6, default: 1] (or 'c' to cancel): ").strip()
             if d_choice.lower() in ("c", "cancel"):
                 pass
             elif d_choice == "2":
                 app_n = input("Enter application name: ").strip()
                 if app_n:
                     fw_n = input("Framework ref_id/name [default: auto / appsec]: ").strip() or None
-                    evaluate_design_phase_controls_ui(manager, app_name=app_n, framework_ref_or_name=fw_n)
+                    check_design_commitment_gate_ui(manager, app_name=app_n, framework_ref_or_name=fw_n)
             elif d_choice == "3":
+                app_n = input("Enter application name: ").strip()
+                if app_n:
+                    c_st = input("Target commitment_state [committed/declined/fulfilled/in_negotiation, default: committed]: ").strip().lower() or "committed"
+                    c_ids_raw = input("Control UUIDs (comma-separated, or Enter for all eligible): ").strip()
+                    c_ids = [x.strip() for x in c_ids_raw.split(",") if x.strip()] if c_ids_raw else None
+                    eta_val = input("Target ETA (YYYY-MM-DD, optional): ").strip() or None
+                    notes_val = input("Commitment notes / decline justification (required for declined): ").strip() or None
+                    commit_design_controls_ui(
+                        manager,
+                        app_name=app_n,
+                        commitment_state=c_st,
+                        control_ids=c_ids,
+                        eta=eta_val,
+                        commitment_notes=notes_val,
+                    )
+            elif d_choice == "4":
+                app_n = input("Enter application name: ").strip()
+                if app_n:
+                    fw_n = input("Framework ref_id/name [default: auto / appsec]: ").strip() or None
+                    evaluate_design_phase_controls_ui(manager, app_name=app_n, framework_ref_or_name=fw_n)
+            elif d_choice == "5":
                 app_n = input("Enter application name: ").strip()
                 if app_n:
                     fw_n = input("Framework ref_id/name [default: auto / appsec]: ").strip() or None
                     check_go_live_readiness_ui(manager, app_name=app_n, framework_ref_or_name=fw_n)
-            elif d_choice == "4":
+            elif d_choice == "6":
                 app_n = input("Enter application name: ").strip()
                 if app_n:
                     fw_n = input("Framework ref_id/name [default: auto / appsec]: ").strip() or None
@@ -2389,12 +2584,38 @@ def main():
     parser.add_argument(
         "--design-controls",
         metavar="APP_NAME",
-        help="Provision applicable design-phase security controls in 'to_do' status for an application (auto-detected from profiling answers or explicit --groups).",
+        help="Provision applicable design-phase security controls in 'to_do' / 'in_negotiation' state for an application (auto-detected from profiling answers or explicit --groups).",
+    )
+    parser.add_argument(
+        "--check-design-gate",
+        metavar="APP_NAME",
+        help="Run Gate 1 (Design Commitment Gate) check to inspect native control commitments, pending negotiations, and ETA slippage.",
+    )
+    parser.add_argument(
+        "--commit-controls",
+        metavar="APP_NAME",
+        help="Update native commitment_state on design-phase controls (use with --commitment-state, --control-ids, --eta, --commitment-notes).",
+    )
+    parser.add_argument(
+        "--commitment-state",
+        choices=["in_negotiation", "committed", "declined", "fulfilled", "--"],
+        default="committed",
+        help="Target native commitment_state used with --commit-controls (default: committed).",
+    )
+    parser.add_argument(
+        "--control-ids",
+        metavar="UUIDS",
+        help="Optional comma-separated AppliedControl UUIDs to update with --commit-controls (defaults to all eligible controls).",
+    )
+    parser.add_argument(
+        "--commitment-notes",
+        metavar="TEXT",
+        help="Commitment notes or decline justification applied with --commit-controls.",
     )
     parser.add_argument(
         "--evaluate-design",
         metavar="APP_NAME",
-        help="Evaluate design-phase control decisions: exclude 'deprecated' ('will not be done') controls from planned mitigations and raise Risk Scenarios for them.",
+        help="Evaluate design-phase control decisions: exclude 'deprecated'/'declined' controls from planned mitigations and raise Risk Scenarios for them.",
     )
     parser.add_argument(
         "--eta",
@@ -2420,6 +2641,18 @@ def main():
         "--activate-tracks",
         action="store_true",
         help="Also activate inferred operational tracks (e.g. baseline, custom_app, infra) immediately upon --promote-to-production.",
+    )
+    parser.add_argument(
+        "--strict-gate",
+        action="store_true",
+        help="Strict Go-Live gate mode: disable Conditional Go-Live and block on any open control regardless of priority/ETA.",
+    )
+    parser.add_argument(
+        "--conditional-max-eta-days",
+        type=int,
+        default=90,
+        metavar="DAYS",
+        help="Maximum days ahead an open P3/P4 control ETA may be to qualify for Conditional Go-Live (default: 90).",
     )
     args = parser.parse_args()
 
@@ -2568,6 +2801,28 @@ def main():
         )
         return
 
+    if args.check_design_gate:
+        check_design_commitment_gate_ui(
+            manager,
+            app_name=args.check_design_gate,
+            framework_ref_or_name=args.framework,
+        )
+        return
+
+    if args.commit_controls:
+        ctrl_ids = [x.strip() for x in args.control_ids.split(",") if x.strip()] if args.control_ids else None
+        commit_design_controls_ui(
+            manager,
+            app_name=args.commit_controls,
+            commitment_state=args.commitment_state,
+            control_ids=ctrl_ids,
+            eta=args.eta,
+            commitment_notes=args.commitment_notes or args.notes,
+            owner_email=args.user,
+            framework_ref_or_name=args.framework,
+        )
+        return
+
     if args.evaluate_design:
         evaluate_design_phase_controls_ui(
             manager,
@@ -2581,6 +2836,8 @@ def main():
             manager,
             app_name=args.check_go_live,
             framework_ref_or_name=args.framework,
+            strict=args.strict_gate,
+            conditional_max_eta_days=args.conditional_max_eta_days,
         )
         return
 
@@ -2592,6 +2849,8 @@ def main():
             force=args.force,
             dry_run=args.dry_run,
             activate_tracks=args.activate_tracks,
+            strict=args.strict_gate,
+            conditional_max_eta_days=args.conditional_max_eta_days,
         )
         return
 

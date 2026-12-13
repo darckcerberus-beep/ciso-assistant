@@ -1,6 +1,6 @@
 # CISO Assistant Automation & Orchestration Platform
 
-An enterprise-grade automation and orchestration platform for **CISO Assistant**, bridging compliance audits, dynamic risk modeling, applied control remediation, design-phase Security by Design (SbD) checklists, audit findings, and third-party risk management (TPRM).
+An enterprise-grade automation and orchestration platform for **CISO Assistant**, bridging compliance audits, dynamic risk modeling, applied control remediation, end-to-end Security by Design (SbD) lifecycle workflows (from pre-Go-Live checklists to Go-Live gates and zero-data-loss production promotion), audit findings, and third-party risk management (TPRM).
 
 ---
 
@@ -11,7 +11,7 @@ An enterprise-grade automation and orchestration platform for **CISO Assistant**
 It includes:
 - **Executive Summary & Business ROI**
 - **Core Architecture & Flowchart**
-- **Detailed Feature Breakdown** (including Design-Phase Controls, Multi-Step IG Delegation, TPRM, NIS2-ReCyF Domain Provisioning, and Framework Answers Snapshots)
+- **Detailed Feature Breakdown** (including Full Security by Design Lifecycle & Go-Live Promotion, Asset Lifecycle Stage Materialization, Multi-Step IG Delegation, TPRM, NIS2-ReCyF Domain Provisioning, and Framework Answers Snapshots)
 - **28 Pre-Configured Reference Applications & Vendor Profiles** across `newDPP.yml`, `vendor-due-diligence.yaml`, and self-contained `appsec.yml`
 - **Live Demonstration Script for Leadership**
 - **Complete CLI, Interactive Menu (Options 0–16), and Web UI REST API Reference**
@@ -70,16 +70,29 @@ python3 main.py --assign-groups App-Demo-Auditor --groups infra --user infra.lea
 python3 main.py --generate-risks App-Demo-Auditor
 ```
 
-### 7. Design-Phase Controls (Security by Design vs. Existing Apps)
-For new applications (`To be built` in `application_description:q3`), provision all applicable framework controls in `to_do` status as a pre-Go-Live checklist and track declined (`deprecated`) controls as explicit design-time Risk Scenarios:
+### 7. Security by Design Lifecycle, Native Control Commitments (Gate 1) & Go-Live Gate (Gate 2)
+For new applications (`To be built` in `application_description:q3`), provision all applicable framework controls in `to_do` / `in_negotiation` state (pre-prioritized `P1`–`P4` from Confidentiality & Availability impact), triage commitments natively (`in_negotiation` → `committed` / `declined` / `fulfilled` with locked `committed_eta` drift tracking), evaluate declined (`deprecated` / `declined`) controls into full or partial-decline Risk Scenarios, run the read-only Go-Live readiness gate, and promote to production (`Existing app`) with zero data loss and automatic Asset `lifecycle_stage` transitions (`planned` → `implementing` → `active`):
 ```bash
-# Provision applicable design-phase controls in 'to_do' status (with optional Go-Live ETA)
+# 1. Provision applicable design-phase controls ('to_do' + commitment_state='in_negotiation')
 python3 main.py --design-controls App-AppSec-New-Design --eta 2027-06-30
 
-# Evaluate control decisions: controls marked 'deprecated' raise max-likelihood Risk Scenarios
+# 2. Gate 1 — Inspect native control commitments, pending negotiations & ETA slippage
+python3 main.py --check-design-gate App-AppSec-New-Design
+
+# 3. Commit pending controls (or decline specific controls with written rationale)
+python3 main.py --commit-controls App-AppSec-New-Design --commitment-state committed --eta 2027-06-30
+
+# 4. Evaluate control decisions: controls marked 'deprecated' or 'declined' raise quantified Risk Scenarios
 python3 main.py --evaluate-design App-AppSec-New-Design
+
+# 5. Gate 2 — Run read-only tiered Go-Live readiness gate (uncommitted & P1/P2 hard blockers; committed P3/P4 with ETA <= 90d -> Conditional Go-Live)
+python3 main.py --check-go-live App-AppSec-New-Design [--strict-gate] [--conditional-max-eta-days 90]
+
+# 6. Preview or execute zero-data-loss promotion to Production ('Existing app')
+python3 main.py --promote-to-production App-AppSec-New-Design --dry-run
+python3 main.py --promote-to-production App-AppSec-New-Design [--activate-tracks] [--strict-gate] [--conditional-max-eta-days 90] [--force]
 ```
-*(Also available via Interactive Menu Option `16` and Web UI endpoints `/api/design-controls` and `/api/evaluate-design`.)*
+*(Also available via Interactive Menu Option `16`, the dedicated Web UI **Security by Design (New Apps)** workspace tab with its inline **Control Commitment Matrix**, and REST endpoints `/api/design-controls`, `GET/POST /api/design-commitments`, `/api/evaluate-design`, `GET/POST /api/go-live-readiness`, and `/api/promote-to-production`.)*
 
 ### 8. Backup, Framework Answers Snapshots & Disaster Recovery
 ```bash
@@ -126,10 +139,10 @@ python3 main.py --unload-framework "Controlli-Minimi-AGID" --backup-before-load 
 | Document | Scope |
 | :--- | :--- |
 | [FEATURES_OVERVIEW.md](FEATURES_OVERVIEW.md) | Executive overview, ROI, architecture, CLI/Menu/Web API reference, and 28-profile portfolio. |
-| [docs/design_phase_controls_guide.md](docs/design_phase_controls_guide.md) | Split between Design-Phase (`To be built`) and Existing Apps, `to_do` checklists, `c_planned` choices, and `deprecated` risk raising. |
-| [docs/appsec_policy_applicability_matrix.md](docs/appsec_policy_applicability_matrix.md) | AppSec (`YML/appsec.yml` v66) policy rules, chapter breakdown, and requirements applicability matrix. |
-| [docs/appsec_manual_conditional_ig_graph.md](docs/appsec_manual_conditional_ig_graph.md) | Conditional Implementation Group (IG) decision graph, `new_app`/`existing_app` split, 10 IG dependency rules, and 6-case matrix. |
-| [docs/appsec_questions_cases.md](docs/appsec_questions_cases.md) | Complete catalog of all 118 questions across 49 assessable requirement nodes in `YML/appsec.yml`. |
+| [docs/design_phase_controls_guide.md](docs/design_phase_controls_guide.md) | End-to-end Security by Design (`To be built`) vs. Existing Apps workflow, pre-prioritized `to_do` checklists, full/partial `deprecated` risk raising, Asset `lifecycle_stage` sync, Go-Live gate, and production promotion. |
+| [docs/appsec_policy_applicability_matrix.md](docs/appsec_policy_applicability_matrix.md) | AppSec (`YML/appsec.yml` v72) policy rules, `availability_classification` RTO/MTD tiers, 3-way network exposure (`internet_facing` Cloudflare WAF & `internal_internet_exposed` Azure App Proxy/VPN), and 51-node applicability matrix. |
+| [docs/appsec_manual_conditional_ig_graph.md](docs/appsec_manual_conditional_ig_graph.md) | Conditional Implementation Group (IG) decision graph, `new_app`/`existing_app` split, 11 IGs, 11 IG dependency rules, and full case matrix. |
+| [docs/appsec_questions_cases.md](docs/appsec_questions_cases.md) | Complete catalog of all 121 questions across 51 assessable requirement nodes in `YML/appsec.yml` (v72). |
 | [docs/appsec_framework_improvement_plan.md](docs/appsec_framework_improvement_plan.md) | AppSec framework evolution history, scoring mathematics, and completed improvement phases. |
 | [docs/data_classification_policy_guide.md](docs/data_classification_policy_guide.md) | Multi-dimensional data classification policy, 2D retail/enterprise matrix, and GDPR volume scaling. |
 | [docs/risk_assessment_and_scenarios_logic.md](docs/risk_assessment_and_scenarios_logic.md) | Multi-framework risk scenario engine, inverse likelihood math, GDPR impact derivation, and declined-control risk raising. |
@@ -142,7 +155,7 @@ python3 main.py --unload-framework "Controlli-Minimi-AGID" --backup-before-load 
 
 ## 🧪 Testing & Verification
 
-Run the automated test suite across all 17 test modules (347 tests):
+Run the automated test suite across all 17 test modules (373 tests):
 ```bash
 python3 -m unittest discover tests
 ```

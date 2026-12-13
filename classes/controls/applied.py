@@ -13,12 +13,17 @@ Status and Priority Rules:
     Risk Level 1 (Low)      -> Priority 4 (Low)
 """
 
+from datetime import date
 import logging
 
 from .. import utils
 
 
 DECLINED_CONTROL_STATUSES = {"deprecated"}
+COMMITMENT_STATES = ("--", "in_negotiation", "committed", "declined", "fulfilled")
+PENDING_COMMITMENT_STATES = {"--", "in_negotiation", ""}
+COMMITTED_STATES = {"committed", "fulfilled"}
+DECLINED_COMMITMENT_STATES = {"declined"}
 
 
 class AppliedControl:
@@ -61,18 +66,106 @@ class AppliedControl:
         """Return the implementation status of this control."""
         return self.json_object.get('status', '')
 
+    def get_commitment_state(self):
+        """Return the native CISO Assistant commitment state ('--', 'in_negotiation', 'committed', 'declined', 'fulfilled')."""
+        raw = self.json_object.get('commitment_state')
+        if isinstance(raw, dict):
+            raw = raw.get('value') or raw.get('id') or raw.get('name')
+        val = str(raw or '').strip().lower()
+        return val if val in COMMITMENT_STATES else '--'
+
+    def has_commitment_field(self):
+        """Return True when the underlying API payload explicitly exposes commitment_state."""
+        return 'commitment_state' in self.json_object and self.json_object.get('commitment_state') is not None
+
+    def is_commitment_in_negotiation(self):
+        """Return True if commitment negotiation is actively underway."""
+        return self.get_commitment_state() == "in_negotiation"
+
+    def is_commitment_pending(self):
+        """Return True if the control has not yet been committed, fulfilled, or declined."""
+        return self.get_commitment_state() in PENDING_COMMITMENT_STATES
+
+    def is_committed(self):
+        """Return True if the team has formally committed to this control."""
+        return self.get_commitment_state() == "committed"
+
+    def is_commitment_fulfilled(self):
+        """Return True if the commitment is marked fulfilled."""
+        return self.get_commitment_state() == "fulfilled"
+
+    def is_commitment_declined(self):
+        """Return True if the control commitment was formally declined."""
+        return self.get_commitment_state() in DECLINED_COMMITMENT_STATES
+
+    def get_eta(self):
+        """Return normalized YYYY-MM-DD ETA string or None."""
+        raw = self.json_object.get('eta')
+        return str(raw).strip()[:10] if raw else None
+
+    def get_committed_eta(self):
+        """Return normalized YYYY-MM-DD committed baseline ETA string or None."""
+        raw = self.json_object.get('committed_eta')
+        return str(raw).strip()[:10] if raw else None
+
+    def get_commitment_date(self):
+        """Return normalized YYYY-MM-DD commitment date string or None."""
+        raw = self.json_object.get('commitment_date')
+        return str(raw).strip()[:10] if raw else None
+
+    def get_commitment_notes(self):
+        """Return trimmed commitment notes string."""
+        return str(self.json_object.get('commitment_notes') or '').strip()
+
+    def get_committed_by(self):
+        """Return readable string identifying who committed this control, or None."""
+        raw = self.json_object.get('committed_by')
+        if isinstance(raw, dict):
+            return raw.get('str') or raw.get('email') or raw.get('name') or raw.get('id')
+        return str(raw).strip() if raw else None
+
+    def get_commitment_reopen_count(self):
+        """Return integer count of how many times the commitment was reopened."""
+        try:
+            return int(self.json_object.get('commitment_reopen_count') or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    def get_commitment_history(self):
+        """Return the list of native commitment history events."""
+        hist = self.json_object.get('commitment_history')
+        return list(hist) if isinstance(hist, list) else []
+
+    def has_eta_slippage(self):
+        """Return True when the current ETA has slipped past the locked committed_eta."""
+        eta_str = self.get_eta()
+        committed_str = self.get_committed_eta()
+        if not eta_str or not committed_str:
+            return False
+        try:
+            return date.fromisoformat(eta_str) > date.fromisoformat(committed_str)
+        except ValueError:
+            return False
+
+    def get_decline_justification(self):
+        """Return written justification for declining (prefers commitment_notes, falls back to observation)."""
+        notes = self.get_commitment_notes()
+        if notes:
+            return notes
+        return str(self.json_object.get('observation') or '').strip()
+
     def is_declined(self):
-        """Return True if this control was explicitly declined ('deprecated' / will not be done)."""
-        return str(self.get_status() or '').strip().lower() in DECLINED_CONTROL_STATUSES
+        """Return True if this control was explicitly declined ('deprecated' status or 'declined' commitment_state)."""
+        status_declined = str(self.get_status() or '').strip().lower() in DECLINED_CONTROL_STATUSES
+        return status_declined or self.is_commitment_declined()
 
     def is_active(self):
-        """Return True if this control is implemented and active."""
-        return str(self.get_status() or '').strip().lower() == "active"
+        """Return True if this control is implemented and active (and not declined)."""
+        return str(self.get_status() or '').strip().lower() == "active" and not self.is_declined()
 
     def is_planned(self):
         """Return True if this control is planned/in-progress (neither active nor declined)."""
-        status = str(self.get_status() or '').strip().lower()
-        return status != "active" and status not in DECLINED_CONTROL_STATUSES
+        return not self.is_active() and not self.is_declined()
 
     def get_reference_control_id(self):
         """Return the reference control UUID."""
@@ -725,6 +818,73 @@ class AppliedControlDict:
             except Exception:
                 pass
         return created
+
+    def update_commitment(
+        self,
+        control_id,
+        commitment_state=None,
+        eta=None,
+        commitment_notes=None,
+        commitment_date=None,
+        owner_ids=None,
+        sync_status=True,
+    ):
+        """Update native CISO Assistant commitment fields on an applied control.
+
+        When ``sync_status=True`` and ``commitment_state`` is provided, keeps ``status`` aligned:
+        - ``declined`` -> ``status='deprecated'`` (and mirrors notes into ``observation`` if empty)
+        - ``fulfilled`` -> ``status='active'``
+        - ``committed`` / ``in_negotiation`` -> ``status='to_do'`` when previously ``deprecated`` or ``--``
+        """
+        norm_state = None
+        if commitment_state is not None:
+            norm_state = str(commitment_state or '').strip().lower()
+            if norm_state not in COMMITMENT_STATES:
+                raise ValueError(
+                    f"Invalid commitment_state {commitment_state!r}. Expected one of: {', '.join(COMMITMENT_STATES)}"
+                )
+
+        ctrl = self.controls.get(control_id)
+        cur_json = ctrl.get_json() if ctrl else {}
+        cur_status = str(cur_json.get("status") or "").strip().lower()
+
+        payload = {}
+        if norm_state is not None:
+            payload["commitment_state"] = norm_state
+        if eta is not None:
+            payload["eta"] = eta or None
+        if commitment_notes is not None:
+            payload["commitment_notes"] = commitment_notes
+        if commitment_date is not None:
+            payload["commitment_date"] = commitment_date or None
+        if owner_ids is not None:
+            payload["owner"] = list(owner_ids)
+
+        if not payload:
+            return cur_json
+
+        if sync_status and norm_state is not None:
+            if norm_state == "declined":
+                payload["status"] = "deprecated"
+                cur_obs = str(cur_json.get("observation") or "").strip()
+                if commitment_notes and not cur_obs:
+                    payload["observation"] = str(commitment_notes).strip()
+            elif norm_state == "fulfilled":
+                payload["status"] = "active"
+            elif norm_state in ("in_negotiation", "committed") and cur_status in ("deprecated", "--", ""):
+                payload["status"] = "to_do"
+
+        response = utils.get_return(
+            f"/api/applied-controls/{control_id}/",
+            method="PATCH",
+            payload=payload,
+        )
+        if isinstance(response, dict) and not response.get("error"):
+            if ctrl is not None:
+                ctrl.json_object = response
+            elif response.get("id"):
+                self.controls[response["id"]] = AppliedControl(response)
+        return response
 
     def delete_applied_control(self, control_id):
         """Delete an applied control by UUID."""

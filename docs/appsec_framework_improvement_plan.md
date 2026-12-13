@@ -1,8 +1,8 @@
 # AppSec Framework (`YML/appsec.yml`) Questions & Risk Evaluation Improvement Plan
 
-**Last Updated**: December 10, 2026  
-**Current Consolidated Framework Version**: [`YML/appsec.yml`](../YML/appsec.yml) (**v65**, self-contained — legacy `appsec_manual.yml` and `appsec_objects.yml` were merged and removed)  
-**Current Scope**: 61 requirement nodes (48 assessable), 115 questions, 8 Implementation Groups, 45 risk scenarios, 27 reference controls, 9 threats, 19 vulnerabilities  
+**Last Updated**: December 11, 2026  
+**Current Consolidated Framework Version**: [`YML/appsec.yml`](../YML/appsec.yml) (**v72**, self-contained — legacy `appsec_manual.yml` and `appsec_objects.yml` were merged and removed)  
+**Current Scope**: 64 requirement nodes (51 assessable), 121 questions, 11 Implementation Groups, 46 risk scenarios, 28 reference controls, 9 threats, 20 vulnerabilities  
 **Affected Files**:
 - [YML/appsec.yml](../YML/appsec.yml) *(Self-Contained AppSec Framework & Risk Objects)*
 - [docs/design_phase_controls_guide.md](design_phase_controls_guide.md) *(Design-Phase `To be built` vs. `Existing app` Split)*
@@ -152,7 +152,7 @@ Single Yes/No questions worth `100` points that bundle multiple independent cont
   3. Point the `impact` of availability-driven scenarios (`prolonged_outage_data_loss`, `api_abuse_and_denial_of_service`, and optionally `saas_backup_and_business_continuity`) to `availability_classification`.
 
 ### 4.2 Connect Unlinked Requirements to Risk Scenarios
-Previously, **19 out of 34 assessable requirements** were not referenced by any risk scenario's `likelihood` (now resolved with 45 linked scenarios in [`YML/appsec.yml`](../YML/appsec.yml)):
+Previously, **19 out of 34 assessable requirements** were not referenced by any risk scenario's `likelihood` (now resolved with 46 linked scenarios in [`YML/appsec.yml`](../YML/appsec.yml)):
 
 | Track | Unlinked Requirement Node(s) | Recommended Risk Scenario Linkage |
 | :--- | :--- | :--- |
@@ -175,10 +175,16 @@ Previously, **19 out of 34 assessable requirements** were not referenced by any 
   - Support stateless token architectures in `session_management:q1` (session identifiers and API bearer tokens).
   - Split compound questions into two 50+50 point questions in `backup_and_disaster_recovery` (`q2` depends on `q1:c1`), `owasp_top_10_defenses`, `code_review_and_ci_cd_integrity`, and `api_security_and_rate_limiting`.
   - Synchronize all 15 application profiles in `test_data/` and verify 100% automated test suite passing.
-- [x] **Step 3 (Phase 3 — Risk Scenario Linkage, Consolidation & Design-Phase Split) [COMPLETED — Availability Profiling Remains Optional Backlog]**:
-  - [ ] Add `availability_classification` to Chapter 1 and `criticality_mapping.availability` (Phase 3 Point 1 — open enhancement).
+- [x] **Step 3 (Phase 3 — Risk Scenario Linkage, Consolidation, Design-Phase Split & Availability Profiling) [COMPLETED]**:
+  - [x] **Availability & Business Criticality Classification (`YML/appsec.yml` v72) [COMPLETED]**:
+    - Added `availability_classification` (`info` IG, 4 RTO/MTD tiers) to Chapter 1, populated `criticality_mapping.availability` (`0..3`), set `test_metadata.availability_node_ref: "availability_classification"`, and routed the 4 availability-driven risk scenarios (`api_abuse_and_denial_of_service`, `prolonged_outage_data_loss`, `os_and_host_unpatched_vulnerability`, and `saas_service_disruption_and_data_loss`) to `availability_classification`.
+    - Implemented `derive_availability_impact`, non-clobbering Asset `confidentiality`/`availability` criticality sync in `compliance.py`, per-objective design control pre-prioritization & declined-control impact resolution in `examples_manager.py`, and graceful fallback to `data_classification` on legacy assessments.
   - [x] **100% Risk Scenario Linkage & Consolidation into Self-Contained `YML/appsec.yml` (v65) [COMPLETED]**:
     - Consolidated `appsec_manual.yml` and `appsec_objects.yml` into a single self-contained [`YML/appsec.yml`](../YML/appsec.yml) (v65) with **48 assessable requirement nodes**, **115 questions**, and **45 risk scenarios** (including `software_patchability_and_obsolescence`, `saas_subcontractor_management:q2` AI training prohibition, `saas_pci_dss:q3`, and merged edge WAF/reverse proxy in `api_security_and_rate_limiting`).
     - Added **Design-Phase (`To be built`) vs. Existing App (`Existing app`) split** via `application_description:q3`, 77 `c_planned` (*"Designed / Planned for Go-Live"*) choices, `--design-controls` / `--evaluate-design` CLI & Web UI endpoints, and reference profile `test_data/app_appsec_new_design.yml`.
+  - [x] **Full Security by Design Workflow & `internal_internet_exposed` Track (`YML/appsec.yml` v71) [COMPLETED]**:
+    - Expanded self-hosted network exposure (`design_hosting:q2` & `hosting:q2`, consolidating intended users from removed `application_description:q2`) into 3 tiers: Internal/M2M (`c1`), Public Internet-Facing (`c2` → `internet_facing`, Cloudflare WAF), and Internal Internet-Exposed for WFH/contractors (`c3` → `internal_internet_exposed`, `hosting:q8b`/`q8b_delegate`, `internal_remote_access_proxy_vpn`, `azure_app_proxy_or_vpn`, and risk scenario `unprotected_internal_internet_exposure`).
+    - Upgraded to **63 requirement nodes (50 assessable)**, **120 questions**, **11 Implementation Groups**, **11 IG dependencies**, **78 `c_planned`** (*"Remediation planned / In progress"*) choices, **46 risk scenarios**, **28 reference controls**, **9 threats**, and **20 vulnerabilities**.
+    - Completed end-to-end Security by Design orchestration: P1–P4 pre-prioritization of design controls from Data Classification, full & partial `deprecated` decline risk scoring, read-only Go-Live readiness gate (`--check-go-live`), zero-data-loss production promotion (`--promote-to-production`), automatic Asset `lifecycle_stage` materialization (`planned` → `implementing` → `active`), and dedicated Web UI **Security by Design (New Apps)** workspace (`tab-sbd`).
 - [x] **Step 4 (Sync Docs & Examples) [COMPLETED]**:
-  - Synchronized [docs/appsec_questions_cases.md](appsec_questions_cases.md), [docs/appsec_policy_applicability_matrix.md](appsec_policy_applicability_matrix.md), [docs/appsec_manual_conditional_ig_graph.md](appsec_manual_conditional_ig_graph.md), and added [docs/design_phase_controls_guide.md](design_phase_controls_guide.md).
+  - Synchronized [README.md](../README.md), [FEATURES_OVERVIEW.md](../FEATURES_OVERVIEW.md), [docs/appsec_questions_cases.md](appsec_questions_cases.md), [docs/appsec_policy_applicability_matrix.md](appsec_policy_applicability_matrix.md), [docs/appsec_manual_conditional_ig_graph.md](appsec_manual_conditional_ig_graph.md), [docs/design_phase_controls_guide.md](design_phase_controls_guide.md), [docs/risk_assessment_and_scenarios_logic.md](risk_assessment_and_scenarios_logic.md), [docs/control_priority_logic.md](control_priority_logic.md), and [docs/framework_snapshots_guide.md](framework_snapshots_guide.md).
