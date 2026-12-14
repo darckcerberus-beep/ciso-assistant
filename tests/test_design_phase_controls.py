@@ -1404,7 +1404,21 @@ class TestDesignPhaseHardeningEnhancements(unittest.TestCase):
         self.assertTrue(len(captured_payloads) > 0)
         for p in captured_payloads:
             self.assertEqual(p["priority"], 1)
-            self.assertEqual(p["status"], "to_do")
+            self.assertIn(p["status"], ("to_do", "active"))
+        dc_ctrl = next(
+            (c for c in res["controls"] if str(c.get("reference_control_urn", "")).endswith(":identify_data_classification")),
+            None,
+        )
+        self.assertIsNotNone(dc_ctrl)
+        self.assertEqual(dc_ctrl["status"], "active")
+        self.assertTrue(dc_ctrl.get("auto_completed"))
+        other_ctrls = [
+            c for c in res["controls"]
+            if not str(c.get("reference_control_urn", "")).endswith(":identify_data_classification")
+        ]
+        self.assertTrue(len(other_ctrls) > 0)
+        for c in other_ctrls:
+            self.assertEqual(c["status"], "to_do")
 
     def test_pipeline_auto_sync_runs_both_provision_and_evaluate(self):
         """provision_design_phase_controls_for_pre_production also auto-evaluates deprecated controls."""
@@ -2290,6 +2304,866 @@ class TestNativeControlCommitmentWorkflow(unittest.TestCase):
         # 3. Fallback detection from selected_implementation_groups when unanswered
         self.assertTrue(ComplianceAssessmentDict._is_pre_production_lifecycle([], ["info", "new_app"]))
         self.assertFalse(ComplianceAssessmentDict._is_pre_production_lifecycle([], ["info", "existing_app"]))
+
+
+class TestRespondentAndControlOwnerSeparation(unittest.TestCase):
+    """Verify distinct Respondent (questionnaire) vs. Control Owner (Perimeter/Asset/Controls) wiring."""
+
+    def _make_intake_manager(self, existing_users: dict[str, str]):
+        manager = ExamplesManager.__new__(ExamplesManager)
+        manager.folder_name = "Test domain"
+        manager.get_or_create_folder = MagicMock(return_value="folder-1")
+
+        fw = MagicMock()
+        fw.get_id.return_value = "fw-1"
+        fw.get_name.return_value = "AppSec"
+        fw.json_object = {"ref_id": "appsec"}
+        manager.find_target_framework = MagicMock(return_value=fw)
+        manager.get_framework_field_visibility = MagicMock(return_value={})
+        manager._sync_asset_lifecycle_stage = MagicMock()
+
+        users_map = dict(existing_users)
+        created_calls = []
+
+        user_dict = MagicMock()
+        user_dict.get_id_from_email.side_effect = lambda email: users_map.get(str(email).lower())
+
+        def fake_create_user(email, first_name="", last_name="", is_third_party=False):
+            uid = f"user-new-{len(created_calls) + 1}"
+            users_map[email.lower()] = uid
+            created_calls.append((email.lower(), is_third_party))
+            return {"id": uid, "email": email.lower()}
+
+        user_dict.create_user_if_missing.side_effect = fake_create_user
+        user_dict.ensure_user_is_assignable_actor = MagicMock()
+
+        def fake_resolve_actor(user_id=None, user_email=None, folder_id=None):
+            return f"actor-for-{user_email}"
+
+        manager.resolve_actor_id = MagicMock(side_effect=fake_resolve_actor)
+
+        entity_dict = MagicMock()
+        entity_dict.create_entity.return_value = {"id": "ent-1"}
+
+        entity_rep_dict = MagicMock()
+
+        ea_obj = MagicMock()
+        ea_obj.get_id.return_value = "ea-1"
+        entity_assessment_dict = MagicMock()
+        entity_assessment_dict.create_entity_assessment.return_value = {"id": "ea-1"}
+        entity_assessment_dict.get_entity_assessments.return_value = [ea_obj]
+
+        perimeter_dict = MagicMock()
+        perimeter_dict.get_id_from_name.return_value = "perim-1"
+
+        asset_obj = MagicMock()
+        asset_obj.get_id.return_value = "asset-1"
+        asset_dict = MagicMock()
+        asset_dict.create_asset.return_value = asset_obj
+        asset_dict.get_asset_id_from_perimeter_name.return_value = "asset-1"
+        asset_dict.get_assets.return_value = [asset_obj]
+
+        ca_obj = MagicMock()
+        ca_obj.get_id.return_value = "ca-1"
+        ca_obj.get_name.return_value = "App-Split AppSec"
+        ca_obj.get_perimeter_id.return_value = "perim-1"
+        ca_obj.get_framework_id.return_value = "fw-1"
+        ca_obj.get_selected_implementation_groups.return_value = ["info", "new_app"]
+
+        comp_dict = MagicMock()
+        comp_dict.get_compliance_assessments.side_effect = [{}, {"ca-1": ca_obj}, {"ca-1": ca_obj}]
+        comp_dict.requirement_assessments.get_requirement_assessment_id_list_from_compliance_assessment_id.return_value = [
+            "ra-1"
+        ]
+        comp_dict.requirement_assessments.get_requirement_assessments.return_value = {}
+        comp_dict.requirement_assignments.get_requirement_assignment_id_list_from_compliance_assessment_id.side_effect = [
+            [],
+            ["assign-1"],
+        ]
+
+        domain_dict = MagicMock()
+        domain_dict.get_name_from_id.return_value = "Test domain"
+
+        manager._init_data = MagicMock(
+            return_value={
+                "domain_dict": domain_dict,
+                "user_dict": user_dict,
+                "entity_dict": entity_dict,
+                "entity_representative_dict": entity_rep_dict,
+                "entity_assessment_dict": entity_assessment_dict,
+                "perimeter_dict": perimeter_dict,
+                "asset_dict": asset_dict,
+                "compliance_assessment_dict": comp_dict,
+            }
+        )
+        return {
+            "manager": manager,
+            "user_dict": user_dict,
+            "entity_rep_dict": entity_rep_dict,
+            "entity_assessment_dict": entity_assessment_dict,
+            "ea_obj": ea_obj,
+            "perimeter_dict": perimeter_dict,
+            "asset_dict": asset_dict,
+            "asset_obj": asset_obj,
+            "created_calls": created_calls,
+        }
+
+    def test_create_application_for_audit_separate_respondent_and_control_owner(self):
+        """Respondent receives questionnaire assignment; distinct Control Owner owns Perimeter and Asset."""
+        env = self._make_intake_manager({"architect@example.com": "user-arch"})
+        manager = env["manager"]
+
+        with patch("classes.examples_manager.utils.get_return", return_value={"id": "ca-1"}), \
+             patch("classes.examples_manager.resolve_implementation_groups", side_effect=lambda igs, *a, **kw: list(igs)):
+            res = manager.create_application_for_audit(
+                app_name="App-Split",
+                user_email="architect@example.com",
+                control_owner_email="pm@example.com",
+                framework_ref_or_name="appsec",
+                implementation_groups=["info", "new_app"],
+            )
+
+        # Control owner was auto-created and ensured as assignable actor
+        self.assertEqual(env["created_calls"], [("pm@example.com", False)])
+        self.assertTrue(res["control_owner_created"])
+        self.assertFalse(res["user_created"])
+
+        # Perimeter & Asset are owned by the Control Owner's Actor ID
+        env["perimeter_dict"].create_perimeter.assert_called_once_with(
+            "App-Split", "actor-for-pm@example.com", "folder-1"
+        )
+        env["asset_dict"].create_asset.assert_called_once_with(
+            "App-Split", "PR", "folder-1", owner_id="actor-for-pm@example.com", lifecycle_stage="planned"
+        )
+        env["asset_obj"].set_owner_if_missing.assert_called_once_with("actor-for-pm@example.com")
+
+        # Questionnaire (Entity Rep, Entity Assessment, Requirement Assignment) goes to Respondent
+        env["entity_rep_dict"].upsert_entity_representative.assert_called_once_with(
+            entity_id="ent-1", user_id="user-arch", role="representative"
+        )
+        env["entity_assessment_dict"].create_entity_assessment.assert_called_once_with(
+            name="Third-party assessment for App-Split",
+            entity_id="ent-1",
+            compliance_assessment_id="ca-1",
+            representative_ids=["user-arch"],
+            status="in_progress",
+        )
+        env["ea_obj"].assign_requirements_to_representatives.assert_called_once_with(
+            ["user-arch"], compliance_assessment_id="ca-1", folder_id="folder-1"
+        )
+
+        # Return payload exposes both roles clearly
+        self.assertEqual(res["respondent_email"], "architect@example.com")
+        self.assertEqual(res["respondent_actor_id"], "actor-for-architect@example.com")
+        self.assertEqual(res["control_owner_email"], "pm@example.com")
+        self.assertEqual(res["control_owner_actor_id"], "actor-for-pm@example.com")
+
+    def test_create_application_for_audit_control_owner_defaults_to_respondent(self):
+        """Omitting control_owner_email defaults Control Owner to Respondent without duplicate lookups."""
+        env = self._make_intake_manager({"pm@example.com": "user-pm"})
+        manager = env["manager"]
+
+        with patch("classes.examples_manager.utils.get_return", return_value={"id": "ca-1"}), \
+             patch("classes.examples_manager.resolve_implementation_groups", side_effect=lambda igs, *a, **kw: list(igs)):
+            res = manager.create_application_for_audit(
+                app_name="App-Default-Owner",
+                user_email="pm@example.com",
+                framework_ref_or_name="appsec",
+                implementation_groups=["info", "new_app"],
+            )
+
+        self.assertEqual(env["created_calls"], [])
+        self.assertEqual(manager.resolve_actor_id.call_count, 1)
+        env["perimeter_dict"].create_perimeter.assert_called_once_with(
+            "App-Default-Owner", "actor-for-pm@example.com", "folder-1"
+        )
+        env["asset_dict"].create_asset.assert_called_once_with(
+            "App-Default-Owner", "PR", "folder-1", owner_id="actor-for-pm@example.com", lifecycle_stage="planned"
+        )
+        self.assertEqual(res["respondent_email"], "pm@example.com")
+        self.assertEqual(res["control_owner_email"], "pm@example.com")
+        self.assertEqual(res["control_owner_actor_id"], res["respondent_actor_id"])
+
+    def test_provision_design_controls_auto_creates_missing_control_owner(self):
+        """Explicit owner_email on provision_design_phase_controls creates missing user & resolves Actor UUID."""
+        manager = ExamplesManager.__new__(ExamplesManager)
+
+        perim = MagicMock()
+        perim.get_default_assignee.return_value = "actor-old"
+        perim_dict = MagicMock()
+        perim_dict.get_id_from_name.return_value = "perim-1"
+        perim_dict.get_folder_uuid_from_perimeter_id.return_value = "folder-1"
+        perim_dict.perimeters = {"perim-1": perim}
+
+        asset_dict = MagicMock()
+        asset_dict.get_asset_id_from_perimeter_id.return_value = "asset-1"
+        asset_dict.get_assets.return_value = []
+
+        ca_obj = MagicMock()
+        ca_obj.get_id.return_value = "ca-1"
+        ca_obj.get_perimeter_id.return_value = "perim-1"
+        ca_obj.get_framework_id.return_value = "fw-1"
+        ca_obj.get_selected_implementation_groups.return_value = ["info", "new_app"]
+        comp_dict = MagicMock()
+        comp_dict.get_compliance_assessments.return_value = {"ca-1": ca_obj}
+        comp_dict.requirement_assessments.get_requirement_assessments.return_value = {}
+
+        user_dict = MagicMock()
+        user_dict.get_user_id_from_email.return_value = None
+        user_dict.get_id_from_email.return_value = None
+        user_dict.create_user_if_missing.return_value = {"id": "user-owner-new"}
+
+        ac_dict = MagicMock()
+        ac_dict.get_controls.return_value = {}
+
+        rc_mock = MagicMock()
+        rc_mock.get_id.return_value = "rc-1"
+        rc_mock.get_name.return_value = "Encrypt data in transit"
+        rc_dict = MagicMock()
+        rc_dict.get_control_from_id.return_value = rc_mock
+
+        fw_dict = MagicMock()
+        fw_dict.get_framework_by_identifier.return_value = None
+
+        manager._init_data = MagicMock(
+            return_value={
+                "perimeter_dict": perim_dict,
+                "asset_dict": asset_dict,
+                "compliance_dict": comp_dict,
+                "applied_control_dict": ac_dict,
+                "reference_control_dict": rc_dict,
+                "framework_dict": fw_dict,
+                "user_dict": user_dict,
+            }
+        )
+        manager.resolve_actor_id = MagicMock(return_value="actor-owner-new")
+
+        seen_payloads = []
+
+        def fake_post(url, method="GET", payload=None, **kwargs):
+            if method == "POST" and url == "/api/applied-controls/":
+                seen_payloads.append(dict(payload))
+                return {"id": f"ac-{len(seen_payloads)}", **payload}
+            return {}
+
+        with patch("classes.examples_manager.utils.get_return", side_effect=fake_post):
+            res = manager.provision_design_phase_controls(
+                app_name="App-Owner-New",
+                framework_ref_or_name="appsec",
+                implementation_groups=["baseline"],
+                owner_email="lead.eng@example.com",
+            )
+
+        user_dict.create_user_if_missing.assert_called_once_with(
+            email="lead.eng@example.com", first_name="", last_name="", is_third_party=False
+        )
+        user_dict.ensure_user_is_assignable_actor.assert_called_once_with(
+            "user-owner-new", folder_id="folder-1", prefer_third_party_group=False
+        )
+        manager.resolve_actor_id.assert_called_once_with(
+            user_id="user-owner-new", user_email="lead.eng@example.com", folder_id="folder-1"
+        )
+        self.assertGreater(res["created_count"], 0)
+        self.assertGreater(len(seen_payloads), 0)
+        for p in seen_payloads:
+            self.assertEqual(p.get("owner"), ["actor-owner-new"])
+
+
+class TestThreeSbdGovernanceModes(unittest.TestCase):
+    """Verify all 3 SbD governance models: two_user, solo_hybrid, and solo_status."""
+
+    def test_governance_mode_normalization_and_switching(self):
+        from classes.examples_manager import (
+            SBD_GOVERNANCE_MODE_TWO_USER,
+            SBD_GOVERNANCE_MODE_SOLO_HYBRID,
+            SBD_GOVERNANCE_MODE_SOLO_STATUS,
+            normalize_sbd_governance_mode,
+        )
+
+        self.assertEqual(normalize_sbd_governance_mode(None), SBD_GOVERNANCE_MODE_TWO_USER)
+        self.assertEqual(normalize_sbd_governance_mode("sod"), SBD_GOVERNANCE_MODE_TWO_USER)
+        self.assertEqual(normalize_sbd_governance_mode("hybrid"), SBD_GOVERNANCE_MODE_SOLO_HYBRID)
+        self.assertEqual(normalize_sbd_governance_mode("status-only"), SBD_GOVERNANCE_MODE_SOLO_STATUS)
+        with self.assertRaises(ValueError):
+            normalize_sbd_governance_mode("invalid_mode")
+
+        mgr = ExamplesManager.__new__(ExamplesManager)
+        self.assertEqual(mgr.get_governance_mode()["governance_mode"], SBD_GOVERNANCE_MODE_TWO_USER)
+        updated = mgr.set_governance_mode("solo_hybrid")
+        self.assertEqual(updated["governance_mode"], SBD_GOVERNANCE_MODE_SOLO_HYBRID)
+        self.assertEqual(len(updated["available_modes"]), 3)
+
+    def test_solo_status_provisioning_omits_commitment_state_and_uses_eta_for_lifecycle(self):
+        """In solo_status mode, provisioned controls omit commitment_state and stay planned until ETA is set."""
+        manager = ExamplesManager.__new__(ExamplesManager)
+        perim = MagicMock(get_default_assignee=MagicMock(return_value="actor-pm"))
+        perim_dict = MagicMock(
+            get_id_from_name=MagicMock(return_value="p-ss"),
+            get_folder_uuid_from_perimeter_id=MagicMock(return_value="f-1"),
+            get_owner_id_from_perimeter_id=MagicMock(return_value="actor-pm"),
+            perimeters={"p-ss": perim},
+        )
+        asset_dict = MagicMock(
+            get_asset_id_from_perimeter_id=MagicMock(return_value="a-1"),
+            set_asset_lifecycle_stage=MagicMock(return_value=True),
+        )
+        ca_obj = MagicMock(
+            get_id=MagicMock(return_value="ca-1"),
+            get_perimeter_id=MagicMock(return_value="p-ss"),
+            get_framework_id=MagicMock(return_value="fw-1"),
+            json_object={"selected_implementation_groups": ["info", "new_app"]},
+        )
+        comp_dict = MagicMock()
+        comp_dict.get_compliance_assessments.return_value = {"ca-1": ca_obj}
+        comp_dict.requirement_assessments.get_requirement_assessments.return_value = {}
+
+        rc_mock = MagicMock(get_id=MagicMock(return_value="rc-1"), get_name=MagicMock(return_value="Enable TLS"))
+        rc_dict = MagicMock(get_control_from_id=MagicMock(return_value=rc_mock))
+        fw_dict = MagicMock(get_framework_by_identifier=MagicMock(return_value=None))
+
+        manager._init_data = MagicMock(return_value={
+            "perimeter_dict": perim_dict,
+            "asset_dict": asset_dict,
+            "compliance_dict": comp_dict,
+            "applied_control_dict": MagicMock(get_controls=MagicMock(return_value={})),
+            "reference_control_dict": rc_dict,
+            "framework_dict": fw_dict,
+            "user_dict": MagicMock(),
+        })
+
+        seen_payloads = []
+
+        def fake_post(url, method="GET", payload=None, **kwargs):
+            if method == "POST" and url == "/api/applied-controls/":
+                seen_payloads.append(dict(payload))
+                return {"id": f"ac-{len(seen_payloads)}", **payload}
+            return {}
+
+        with patch("classes.examples_manager.utils.get_return", side_effect=fake_post):
+            res_no_eta = manager.provision_design_phase_controls(
+                "App-Solo-Status",
+                framework_ref_or_name="appsec",
+                implementation_groups=["baseline"],
+                governance_mode="solo_status",
+            )
+            self.assertEqual(res_no_eta["governance_mode"], "solo_status")
+            self.assertEqual(res_no_eta["asset_lifecycle_stage"], "planned")
+            for p in seen_payloads:
+                self.assertNotIn("commitment_state", p)
+
+            seen_payloads.clear()
+            res_with_eta = manager.provision_design_phase_controls(
+                "App-Solo-Status",
+                framework_ref_or_name="appsec",
+                implementation_groups=["baseline"],
+                eta="2027-06-01",
+                governance_mode="solo_status",
+            )
+            self.assertEqual(res_with_eta["asset_lifecycle_stage"], "implementing")
+
+    def test_solo_hybrid_avoids_sod_closure_and_promote_skips_auto_fulfill(self):
+        """In solo_hybrid, Fulfill->status='active', Decline->status='deprecated', no mismatch warning, promote skips auto-fulfill."""
+        from classes.audits.compliance import ComplianceAssessmentDict
+
+        manager = ExamplesManager.__new__(ExamplesManager)
+        manager.governance_mode = "solo_hybrid"
+        perim_dict = MagicMock(get_id_from_name=MagicMock(return_value="p-hyb"))
+        asset_dict = MagicMock(
+            get_asset_id_from_perimeter_id=MagicMock(return_value="a-1"),
+            get_asset_by_id=MagicMock(return_value=MagicMock(get_lifecycle_stage=MagicMock(return_value="implementing"))),
+            set_asset_lifecycle_stage=MagicMock(return_value=True),
+        )
+        ra_lc = MagicMock(
+            get_compliance_assessment_id=MagicMock(return_value="ca-1"),
+            get_requirement_ref_id=MagicMock(return_value="application_lifecycle"),
+            get_urn=MagicMock(return_value="urn:intuitem:risk:req_node:appsec:application_lifecycle"),
+            get_requirement_json=MagicMock(return_value={"observation": ""}),
+            get_answers=MagicMock(return_value={
+                "urn:intuitem:risk:req_node:appsec:application_lifecycle:q1": "urn:intuitem:risk:req_node:appsec:application_lifecycle:q1:c1"
+            }),
+        )
+        ca_obj = MagicMock(
+            get_id=MagicMock(return_value="ca-1"),
+            get_perimeter_id=MagicMock(return_value="p-hyb"),
+            get_selected_implementation_groups=MagicMock(return_value=["info", "new_app"]),
+        )
+        comp_dict = MagicMock()
+        comp_dict.get_compliance_assessments.return_value = {"ca-1": ca_obj}
+        comp_dict.requirement_assessments.get_requirement_assessments.return_value = {"ra-lc": ra_lc}
+        comp_dict._is_pre_production_lifecycle = ComplianceAssessmentDict._is_pre_production_lifecycle
+
+        ac_dict = AppliedControlDict.__new__(AppliedControlDict)
+        ac_dict.controls = {
+            "c1": AppliedControl({"id": "c1", "name": "Ctrl 1 on App-Hyb", "status": "to_do", "priority": 1, "commitment_state": "committed", "eta": "2027-01-15", "committed_eta": "2027-01-15", "assets": ["a-1"]}),
+            "c2": AppliedControl({"id": "c2", "name": "Ctrl 2 on App-Hyb", "status": "to_do", "priority": 2, "commitment_state": "committed", "eta": "2027-01-15", "committed_eta": "2027-01-15", "assets": ["a-1"]}),
+        }
+        ra_risk = MagicMock(get_id=MagicMock(return_value="ra-r1"), get_perimeter_id=MagicMock(return_value="p-hyb"))
+        sc_acc = MagicMock(get_json=MagicMock(return_value={"id": "sc-1", "name": "Risk 1", "risk_assessment": {"id": "ra-r1"}, "treatment": "accept"}))
+
+        manager._init_data = MagicMock(return_value={
+            "perimeter_dict": perim_dict,
+            "asset_dict": asset_dict,
+            "compliance_dict": comp_dict,
+            "applied_control_dict": ac_dict,
+            "risk_assessment_dict": MagicMock(get_risk_assessments=MagicMock(return_value={"ra-r1": ra_risk})),
+            "risk_scenario_dict": MagicMock(get_risk_scenarios=MagicMock(return_value={"sc-1": sc_acc})),
+            "user_dict": MagicMock(),
+        })
+
+        patches_seen = []
+
+        def fake_patch(endpoint, method="GET", payload=None, **kwargs):
+            cid = endpoint.strip("/").split("/")[-1]
+            patches_seen.append((cid, dict(payload)))
+            cur = dict(ac_dict.controls[cid].get_json())
+            cur.update(payload)
+            return cur
+
+        with patch("classes.controls.applied.utils.get_return", side_effect=fake_patch), \
+             patch.object(manager, "evaluate_design_phase_controls", return_value={"declined_count": 1, "risk_scenarios_created": ["Risk 1"], "risk_scenarios_removed": []}):
+            # Fulfill & Decline in solo_hybrid translate to status='active' & status='deprecated' without commitment_state
+            res_upd = manager.update_design_control_commitments(
+                "App-Hyb",
+                updates=[
+                    {"control_id": "c1", "commitment_state": "fulfilled"},
+                    {"control_id": "c2", "commitment_state": "declined", "commitment_notes": "Accepted risk with compensating WAF"},
+                ],
+                governance_mode="solo_hybrid",
+            )
+        self.assertEqual(res_upd["updated_count"], 2)
+        self.assertEqual(res_upd["failed_count"], 0)
+        self.assertNotIn("commitment_state", patches_seen[0][1])
+        self.assertEqual(patches_seen[0][1]["status"], "active")
+        self.assertNotIn("commitment_state", patches_seen[1][1])
+        self.assertEqual(patches_seen[1][1]["status"], "deprecated")
+        self.assertEqual(patches_seen[1][1]["observation"], "Accepted risk with compensating WAF")
+
+        # Readiness passes with zero unfulfilled-active mismatch warnings
+        readiness = manager.check_go_live_readiness("App-Hyb", as_of_date="2026-12-14", governance_mode="solo_hybrid")
+        self.assertTrue(readiness["ready"])
+        self.assertEqual(readiness["governance_mode"], "solo_hybrid")
+        self.assertEqual(readiness["unfulfilled_active_controls"], [])
+
+        # Promote skips auto-fulfill completely
+        with patch.object(ac_dict, "update_commitment") as mock_upd:
+            promo = manager.promote_to_production("App-Hyb", as_of_date="2026-12-14", governance_mode="solo_hybrid")
+        self.assertTrue(promo["promoted"])
+        self.assertEqual(promo["fulfilled_synced_count"], 0)
+        mock_upd.assert_not_called()
+
+    def test_solo_status_gate1_conditional_go_live_and_promote_without_commitments(self):
+        """In solo_status, Gate 1 & Conditional Go-Live depend on status + ETA only, never native commitment_state."""
+        from classes.audits.compliance import ComplianceAssessmentDict
+
+        manager = ExamplesManager.__new__(ExamplesManager)
+        perim_dict = MagicMock(get_id_from_name=MagicMock(return_value="p-st"))
+        asset_dict = MagicMock(
+            get_asset_id_from_perimeter_id=MagicMock(return_value="a-1"),
+            get_asset_by_id=MagicMock(return_value=MagicMock(get_lifecycle_stage=MagicMock(return_value="planned"))),
+            set_asset_lifecycle_stage=MagicMock(return_value=True),
+        )
+        ra_lc = MagicMock(
+            get_compliance_assessment_id=MagicMock(return_value="ca-1"),
+            get_requirement_ref_id=MagicMock(return_value="application_lifecycle"),
+            get_urn=MagicMock(return_value="urn:intuitem:risk:req_node:appsec:application_lifecycle"),
+            get_requirement_json=MagicMock(return_value={"observation": ""}),
+            get_answers=MagicMock(return_value={
+                "urn:intuitem:risk:req_node:appsec:application_lifecycle:q1": "urn:intuitem:risk:req_node:appsec:application_lifecycle:q1:c1"
+            }),
+        )
+        ca_obj = MagicMock(
+            get_id=MagicMock(return_value="ca-1"),
+            get_perimeter_id=MagicMock(return_value="p-st"),
+            get_selected_implementation_groups=MagicMock(return_value=["info", "new_app"]),
+        )
+        comp_dict = MagicMock()
+        comp_dict.get_compliance_assessments.return_value = {"ca-1": ca_obj}
+        comp_dict.requirement_assessments.get_requirement_assessments.return_value = {"ra-lc": ra_lc}
+        comp_dict._is_pre_production_lifecycle = ComplianceAssessmentDict._is_pre_production_lifecycle
+
+        ac_dict = AppliedControlDict.__new__(AppliedControlDict)
+        ac_dict.controls = {
+            "c1": AppliedControl({"id": "c1", "name": "P1 Ctrl on App-Status", "status": "active", "priority": 1, "commitment_state": "--", "eta": "2026-12-01", "assets": ["a-1"]}),
+            "c2": AppliedControl({"id": "c2", "name": "P3 Ctrl on App-Status", "status": "to_do", "priority": 3, "commitment_state": "--", "eta": None, "assets": ["a-1"]}),
+        }
+        manager._init_data = MagicMock(return_value={
+            "perimeter_dict": perim_dict,
+            "asset_dict": asset_dict,
+            "compliance_dict": comp_dict,
+            "applied_control_dict": ac_dict,
+            "risk_assessment_dict": MagicMock(get_risk_assessments=MagicMock(return_value={})),
+            "risk_scenario_dict": MagicMock(get_risk_scenarios=MagicMock(return_value={})),
+            "user_dict": MagicMock(),
+        })
+
+        # 1. Without ETA on P3 control -> Gate 1 & Gate 2 blocked
+        g1_before = manager.get_design_commitments("App-Status", as_of_date="2026-12-14", include_details=False, governance_mode="solo_status")
+        self.assertFalse(g1_before["commitment_ready"])
+        self.assertEqual(g1_before["uncommitted_count"], 1)
+
+        g2_before = manager.check_go_live_readiness("App-Status", as_of_date="2026-12-14", governance_mode="solo_status")
+        self.assertFalse(g2_before["ready"])
+
+        # 2. Set ETA on P3 control in solo_status (never writes commitment_state)
+        patches = []
+
+        def fake_patch(endpoint, method="GET", payload=None, **kwargs):
+            cid = endpoint.strip("/").split("/")[-1]
+            patches.append((cid, dict(payload)))
+            cur = dict(ac_dict.controls[cid].get_json())
+            cur.update(payload)
+            return cur
+
+        with patch("classes.controls.applied.utils.get_return", side_effect=fake_patch):
+            upd = manager.update_design_control_commitments(
+                "App-Status",
+                eta="2027-01-20",
+                governance_mode="solo_status",
+            )
+        self.assertEqual(upd["updated_count"], 1)
+        self.assertEqual(patches[0][0], "c2")
+        self.assertNotIn("commitment_state", patches[0][1])
+        self.assertEqual(patches[0][1]["eta"], "2027-01-20")
+
+        # 3. Now Gate 1 passes and Gate 2 qualifies for Conditional Go-Live (even with commitment_state='--')
+        g2_after = manager.check_go_live_readiness("App-Status", as_of_date="2026-12-14", governance_mode="solo_status")
+        self.assertTrue(g2_after["commitment_ready"])
+        self.assertTrue(g2_after["ready"])
+        self.assertTrue(g2_after["conditional_go_live"])
+        self.assertEqual(g2_after["gate_status"], "conditional")
+        self.assertEqual(g2_after["unfulfilled_active_controls"], [])
+
+        # 4. Promote succeeds without calling update_commitment
+        with patch.object(ac_dict, "update_commitment") as mock_upd:
+            promo = manager.promote_to_production("App-Status", as_of_date="2026-12-14", governance_mode="solo_status")
+        self.assertTrue(promo["promoted"])
+        self.assertTrue(promo["conditional_go_live"])
+        self.assertEqual(promo["governance_mode"], "solo_status")
+        mock_upd.assert_not_called()
+
+    def test_data_classification_control_auto_completed_when_answered_in_sbd_profiling(self):
+        """identify_data_classification is marked active automatically when data_classification is answered (new & existing)."""
+        manager = ExamplesManager.__new__(ExamplesManager)
+        perim_dict = MagicMock(
+            get_id_from_name=MagicMock(return_value="p-dc"),
+            get_folder_uuid_from_perimeter_id=MagicMock(return_value="f-1"),
+            get_owner_id_from_perimeter_id=MagicMock(return_value="actor-pm"),
+        )
+        asset_dict = MagicMock(
+            get_asset_id_from_perimeter_id=MagicMock(return_value="a-1"),
+            set_asset_lifecycle_stage=MagicMock(return_value=True),
+        )
+        ca_obj = MagicMock(
+            get_id=MagicMock(return_value="ca-1"),
+            get_perimeter_id=MagicMock(return_value="p-dc"),
+            get_framework_id=MagicMock(return_value="fw-1"),
+            json_object={"selected_implementation_groups": ["info", "new_app"]},
+        )
+
+        # 1. Answered data_classification -> new control created directly as active (no commitment_state)
+        ra_dc_answered = MagicMock(
+            get_id=MagicMock(return_value="ra-dc"),
+            get_compliance_assessment_id=MagicMock(return_value="ca-1"),
+            get_urn=MagicMock(return_value="urn:intuitem:risk:req_node:appsec:data_classification"),
+            get_requirement_ref_id=MagicMock(return_value="data_classification"),
+            get_answers=MagicMock(return_value={
+                "urn:intuitem:risk:req_node:appsec:data_classification:q1": "urn:intuitem:risk:req_node:appsec:data_classification:q1:c3"
+            }),
+            get_requirement_json=MagicMock(return_value={"requirement": {"urn": "urn:intuitem:risk:req_node:appsec:data_classification"}}),
+        )
+        comp_dict = MagicMock()
+        comp_dict.get_compliance_assessments.return_value = {"ca-1": ca_obj}
+        comp_dict.requirement_assessments.get_requirement_assessments.return_value = {"ra-dc": ra_dc_answered}
+
+        def fake_rc(ident):
+            rc = MagicMock()
+            rc.get_id.return_value = f"rc-{ident}"
+            rc.get_name.return_value = (
+                "Identify the data classification level"
+                if "identify_data_classification" in str(ident)
+                else str(ident)
+            )
+            return rc
+
+        rc_dict = MagicMock(get_control_from_id=MagicMock(side_effect=fake_rc))
+        fw_dict = MagicMock(get_framework_by_identifier=MagicMock(return_value=None))
+
+        manager._init_data = MagicMock(return_value={
+            "perimeter_dict": perim_dict,
+            "asset_dict": asset_dict,
+            "compliance_dict": comp_dict,
+            "applied_control_dict": MagicMock(get_controls=MagicMock(return_value={})),
+            "reference_control_dict": rc_dict,
+            "framework_dict": fw_dict,
+            "user_dict": MagicMock(),
+        })
+
+        payloads_answered = []
+
+        def fake_post(url, method="GET", payload=None, **kwargs):
+            if method == "POST" and url == "/api/applied-controls/":
+                payloads_answered.append(dict(payload))
+                return {"id": f"ac-{len(payloads_answered)}", **payload}
+            return {}
+
+        with patch("classes.examples_manager.utils.get_return", side_effect=fake_post):
+            res_ans = manager.provision_design_phase_controls(
+                "App-DC-Done", framework_ref_or_name="appsec", implementation_groups=["baseline"]
+            )
+
+        dc_payload = next(p for p in payloads_answered if p["name"] == "Identify the data classification level on App-DC-Done")
+        self.assertEqual(dc_payload["status"], "active")
+        self.assertNotIn("commitment_state", dc_payload)
+        self.assertIn("Data Classification", dc_payload.get("observation", ""))
+        self.assertEqual(res_ans["status_counts"].get("active"), 1)
+
+        # 2. Existing untouched to_do/in_negotiation control gets auto-upgraded to active when data_classification is answered
+        existing_dc = AppliedControl({
+            "id": "ac-existing-dc",
+            "name": "Identify the data classification level on App-DC-Done",
+            "status": "to_do",
+            "commitment_state": "in_negotiation",
+            "assets": ["a-1"],
+        })
+        ac_dict_existing = MagicMock()
+        ac_dict_existing.get_controls.return_value = {"ac-existing-dc": existing_dc}
+        ac_dict_existing.update_commitment.return_value = {
+            "id": "ac-existing-dc",
+            "status": "active",
+            "commitment_state": "--",
+        }
+        manager._init_data.return_value["applied_control_dict"] = ac_dict_existing
+
+        with patch("classes.examples_manager.utils.get_return", side_effect=fake_post):
+            res_upg = manager.provision_design_phase_controls(
+                "App-DC-Done", framework_ref_or_name="appsec", implementation_groups=["baseline"]
+            )
+
+        ac_dict_existing.update_commitment.assert_called_once()
+        upd_kw = ac_dict_existing.update_commitment.call_args.kwargs
+        self.assertEqual(upd_kw["control_id"], "ac-existing-dc")
+        self.assertEqual(upd_kw["status"], "active")
+        self.assertEqual(upd_kw["commitment_state"], "--")
+        dc_item = next(c for c in res_upg["controls"] if c["id"] == "ac-existing-dc")
+        self.assertEqual(dc_item["status"], "active")
+        self.assertEqual(dc_item["action"], "auto_completed")
+
+        # 3. Unanswered data_classification -> stays to_do / in_negotiation
+        ra_dc_unanswered = MagicMock(
+            get_id=MagicMock(return_value="ra-dc"),
+            get_compliance_assessment_id=MagicMock(return_value="ca-1"),
+            get_urn=MagicMock(return_value="urn:intuitem:risk:req_node:appsec:data_classification"),
+            get_requirement_ref_id=MagicMock(return_value="data_classification"),
+            get_answers=MagicMock(return_value={"urn:intuitem:risk:req_node:appsec:data_classification:q1": None}),
+            get_requirement_json=MagicMock(return_value={"requirement": {"urn": "urn:intuitem:risk:req_node:appsec:data_classification"}}),
+        )
+        comp_dict.requirement_assessments.get_requirement_assessments.return_value = {"ra-dc": ra_dc_unanswered}
+        manager._init_data.return_value["applied_control_dict"] = MagicMock(get_controls=MagicMock(return_value={}))
+        payloads_unans = []
+
+        def fake_post_unans(url, method="GET", payload=None, **kwargs):
+            if method == "POST" and url == "/api/applied-controls/":
+                payloads_unans.append(dict(payload))
+                return {"id": f"ac-u-{len(payloads_unans)}", **payload}
+            return {}
+
+        with patch("classes.examples_manager.utils.get_return", side_effect=fake_post_unans):
+            manager.provision_design_phase_controls(
+                "App-DC-Todo", framework_ref_or_name="appsec", implementation_groups=["baseline"]
+            )
+
+        dc_unans_payload = next(p for p in payloads_unans if p["name"] == "Identify the data classification level on App-DC-Todo")
+        self.assertEqual(dc_unans_payload["status"], "to_do")
+        self.assertEqual(dc_unans_payload["commitment_state"], "in_negotiation")
+
+    def test_availability_classification_control_auto_completed_when_answered(self):
+        """identify_availability_classification is marked active automatically when availability_classification is answered."""
+        manager = ExamplesManager.__new__(ExamplesManager)
+        perim_dict = MagicMock(
+            get_id_from_name=MagicMock(return_value="p-av"),
+            get_folder_uuid_from_perimeter_id=MagicMock(return_value="f-1"),
+            get_owner_id_from_perimeter_id=MagicMock(return_value="actor-pm"),
+        )
+        asset_dict = MagicMock(
+            get_asset_id_from_perimeter_id=MagicMock(return_value="a-1"),
+            set_asset_lifecycle_stage=MagicMock(return_value=True),
+        )
+        ca_obj = MagicMock(
+            get_id=MagicMock(return_value="ca-1"),
+            get_perimeter_id=MagicMock(return_value="p-av"),
+            get_framework_id=MagicMock(return_value="fw-1"),
+            json_object={"selected_implementation_groups": ["info", "new_app"]},
+        )
+
+        # 1. Answered availability_classification (Critical c4 -> Impact 4 -> P1) -> auto-completed active
+        ra_av_answered = MagicMock(
+            get_id=MagicMock(return_value="ra-av"),
+            get_compliance_assessment_id=MagicMock(return_value="ca-1"),
+            get_urn=MagicMock(return_value="urn:intuitem:risk:req_node:appsec:availability_classification"),
+            get_requirement_ref_id=MagicMock(return_value="availability_classification"),
+            get_answers=MagicMock(return_value={
+                "urn:intuitem:risk:req_node:appsec:availability_classification:q1": "urn:intuitem:risk:req_node:appsec:availability_classification:q1:c4"
+            }),
+            get_requirement_json=MagicMock(return_value={"requirement": {"urn": "urn:intuitem:risk:req_node:appsec:availability_classification"}}),
+        )
+        comp_dict = MagicMock()
+        comp_dict.get_compliance_assessments.return_value = {"ca-1": ca_obj}
+        comp_dict.requirement_assessments.get_requirement_assessments.return_value = {"ra-av": ra_av_answered}
+
+        def fake_rc(ident):
+            rc = MagicMock()
+            rc.get_id.return_value = f"rc-{ident}"
+            rc.get_name.return_value = (
+                "Identify the availability and business criticality tier"
+                if "identify_availability_classification" in str(ident)
+                else str(ident)
+            )
+            return rc
+
+        rc_dict = MagicMock(get_control_from_id=MagicMock(side_effect=fake_rc))
+        fw_dict = MagicMock(get_framework_by_identifier=MagicMock(return_value=None))
+
+        manager._init_data = MagicMock(return_value={
+            "perimeter_dict": perim_dict,
+            "asset_dict": asset_dict,
+            "compliance_dict": comp_dict,
+            "applied_control_dict": MagicMock(get_controls=MagicMock(return_value={})),
+            "reference_control_dict": rc_dict,
+            "framework_dict": fw_dict,
+            "user_dict": MagicMock(),
+        })
+
+        payloads_ans = []
+
+        def fake_post(url, method="GET", payload=None, **kwargs):
+            if method == "POST" and url == "/api/applied-controls/":
+                payloads_ans.append(dict(payload))
+                return {"id": f"ac-{len(payloads_ans)}", **payload}
+            return {}
+
+        with patch("classes.examples_manager.utils.get_return", side_effect=fake_post):
+            manager.provision_design_phase_controls(
+                "App-AV-Done", framework_ref_or_name="appsec", implementation_groups=["baseline"]
+            )
+
+        av_payload = next(
+            p for p in payloads_ans if p["name"] == "Identify the availability and business criticality tier on App-AV-Done"
+        )
+        self.assertEqual(av_payload["status"], "active")
+        self.assertEqual(av_payload["priority"], 1)
+        self.assertNotIn("commitment_state", av_payload)
+        self.assertIn("Availability", av_payload.get("observation", ""))
+
+        # 2. Unanswered availability_classification -> stays to_do / in_negotiation
+        ra_av_unanswered = MagicMock(
+            get_id=MagicMock(return_value="ra-av"),
+            get_compliance_assessment_id=MagicMock(return_value="ca-1"),
+            get_urn=MagicMock(return_value="urn:intuitem:risk:req_node:appsec:availability_classification"),
+            get_requirement_ref_id=MagicMock(return_value="availability_classification"),
+            get_answers=MagicMock(return_value={"urn:intuitem:risk:req_node:appsec:availability_classification:q1": None}),
+            get_requirement_json=MagicMock(return_value={"requirement": {"urn": "urn:intuitem:risk:req_node:appsec:availability_classification"}}),
+        )
+        comp_dict.requirement_assessments.get_requirement_assessments.return_value = {"ra-av": ra_av_unanswered}
+        payloads_unans = []
+
+        def fake_post_u(url, method="GET", payload=None, **kwargs):
+            if method == "POST" and url == "/api/applied-controls/":
+                payloads_unans.append(dict(payload))
+                return {"id": f"ac-u-{len(payloads_unans)}", **payload}
+            return {}
+
+        with patch("classes.examples_manager.utils.get_return", side_effect=fake_post_u):
+            manager.provision_design_phase_controls(
+                "App-AV-Todo", framework_ref_or_name="appsec", implementation_groups=["baseline"]
+            )
+
+        av_u_payload = next(
+            p for p in payloads_unans if p["name"] == "Identify the availability and business criticality tier on App-AV-Todo"
+        )
+        self.assertEqual(av_u_payload["status"], "to_do")
+        self.assertEqual(av_u_payload["commitment_state"], "in_negotiation")
+
+    def test_evaluate_design_scopes_scenarios_to_selected_hosting_model(self):
+        """Declining a shared control (automated_devsecops_testing) on a custom_app must NOT raise COTS or SaaS scenarios."""
+        manager = ExamplesManager.__new__(ExamplesManager)
+        perim_dict = MagicMock(
+            get_id_from_name=MagicMock(return_value="p-scope"),
+            get_folder_uuid_from_perimeter_id=MagicMock(return_value="f-1"),
+            get_owner_id_from_perimeter_id=MagicMock(return_value="actor-pm"),
+        )
+        asset_dict = MagicMock(get_asset_id_from_perimeter_id=MagicMock(return_value="a-1"))
+
+        ra_dh = MagicMock(
+            get_id=MagicMock(return_value="ra-dh"),
+            get_compliance_assessment_id=MagicMock(return_value="ca-1"),
+            get_urn=MagicMock(return_value="urn:intuitem:risk:req_node:appsec:design_hosting"),
+            get_requirement_ref_id=MagicMock(return_value="design_hosting"),
+            get_answers=MagicMock(return_value={
+                "urn:intuitem:risk:req_node:appsec:design_hosting:q1": "urn:intuitem:risk:req_node:appsec:design_hosting:q1:c1",
+                "urn:intuitem:risk:req_node:appsec:design_hosting:q2": "urn:intuitem:risk:req_node:appsec:design_hosting:q2:c3",
+            }),
+            get_requirement_json=MagicMock(return_value={"requirement": {"urn": "urn:intuitem:risk:req_node:appsec:design_hosting"}}),
+        )
+        ca_obj = MagicMock(
+            get_id=MagicMock(return_value="ca-1"),
+            get_perimeter_id=MagicMock(return_value="p-scope"),
+            get_framework_id=MagicMock(return_value="fw-1"),
+            json_object={"selected_implementation_groups": ["info", "new_app"]},
+        )
+        comp_dict = MagicMock()
+        comp_dict.get_compliance_assessments.return_value = {"ca-1": ca_obj}
+        comp_dict.requirement_assessments.get_requirement_assessments.return_value = {"ra-dh": ra_dh}
+
+        # Declined shared control: automated_devsecops_testing
+        declined_ctrl = AppliedControl({
+            "id": "ac-devsecops",
+            "name": "Automate SAST and DAST security testing in CI/CD on App-Custom-Only",
+            "status": "deprecated",
+            "commitment_state": "in_negotiation",
+            "reference_control": {"id": "rc-devsecops"},
+            "assets": ["a-1"],
+        })
+        ac_dict = MagicMock(get_controls=MagicMock(return_value={"ac-devsecops": declined_ctrl}))
+
+        def fake_rc(ident):
+            if "automated_devsecops_testing" in str(ident):
+                rc = MagicMock()
+                rc.get_id.return_value = "rc-devsecops"
+                return rc
+            return None
+
+        rc_dict = MagicMock(get_control_from_id=MagicMock(side_effect=fake_rc))
+        risk_assess = MagicMock(get_id=MagicMock(return_value="ra-risk-1"), get_perimeter_id=MagicMock(return_value="p-scope"))
+        risk_assessment_dict = MagicMock(get_risk_assessments=MagicMock(return_value={"ra-risk-1": risk_assess}))
+        risk_scenario_dict = MagicMock()
+        risk_scenario_dict.delete_risk_scenario.return_value = True
+
+        manager._init_data = MagicMock(return_value={
+            "perimeter_dict": perim_dict,
+            "asset_dict": asset_dict,
+            "compliance_dict": comp_dict,
+            "applied_control_dict": ac_dict,
+            "reference_control_dict": rc_dict,
+            "framework_dict": MagicMock(get_framework_by_identifier=MagicMock(return_value=None)),
+            "risk_assessment_dict": risk_assessment_dict,
+            "risk_scenario_dict": risk_scenario_dict,
+            "risk_matrix_dict": MagicMock(),
+            "vulnerability_dict": None,
+            "threat_dict": None,
+        })
+
+        res = manager.evaluate_design_phase_controls("App-Custom-Only", framework_ref_or_name="appsec")
+        created = res["risk_scenarios_created"]
+
+        # Only custom_app scenarios should be created
+        self.assertIn("Deployment of undetected code vulnerabilities due to missing security testing", created)
+        self.assertIn("Compromise of CI/CD pipeline integrity and unreviewed code deployment", created)
+        # Out-of-scope COTS and SaaS scenarios must NOT be created
+        self.assertNotIn("Deployment of vulnerable commercial software due to unverified vendor SDLC", created)
+        self.assertNotIn("SaaS application exploitation via unverified vendor SDLC", created)
+        # Out-of-scope stale scenarios are pruned
+        self.assertIn("Deployment of vulnerable commercial software due to unverified vendor SDLC", res["risk_scenarios_removed"])
+        self.assertIn("SaaS application exploitation via unverified vendor SDLC", res["risk_scenarios_removed"])
 
 
 if __name__ == "__main__":

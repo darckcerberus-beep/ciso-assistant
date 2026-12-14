@@ -31,8 +31,8 @@ description: >
   applications and SaaS solutions whose security controls are defined with a contract
   and certified via third-party audit reports (SOC 2, ISO 27001).
 copyright: DCME Corp
-version: 75
-publication_date: 2026-12-13
+version: 77
+publication_date: 2026-12-14
 provider: DCME Corp
 packager: DCME Corp
 
@@ -519,6 +519,7 @@ objects:
           - **Business Impact Analysis (BIA)**: Formal RTO / RPO and Maximum Tolerable Downtime (MTD) sign-off by the Business Owner
           - **Service Level Agreement (SLA)**: Documented uptime target (e.g. 99.9% / 99.99%) and DR tier classification
           - **CMDB / LeanIX Fact Sheet**: Recorded business criticality and availability tier
+        reference_controls: ["urn:intuitem:risk:control:appsec:identify_availability_classification"]
         implementation_groups: ["info"]
         questions:
           urn:intuitem:risk:req_node:appsec:availability_classification:q1:
@@ -3875,6 +3876,7 @@ objects:
       reference_controls:
         - urn:intuitem:risk:control:appsec:stakeholder_designation
         - urn:intuitem:risk:control:appsec:identify_data_classification
+        - urn:intuitem:risk:control:appsec:identify_availability_classification
 
     # 7. Improper data retention (from newDPP)
     - urn: urn:intuitem:risk:scenario:appsec:improper_data_retention
@@ -4050,6 +4052,7 @@ objects:
         - urn:intuitem:risk:vulnerability:appsec:inadequate_resilience_backup
       reference_controls:
         - urn:intuitem:risk:control:appsec:backup_and_disaster_recovery
+        - urn:intuitem:risk:control:appsec:identify_availability_classification
 
     # 16. Exploitation of unpatched vulnerability (Hosted applications)
     - urn: urn:intuitem:risk:scenario:appsec:unpatched_vulnerability_exploitation
@@ -4404,6 +4407,7 @@ objects:
         - urn:intuitem:risk:vulnerability:appsec:inadequate_resilience_backup
       reference_controls:
         - urn:intuitem:risk:control:appsec:backup_and_disaster_recovery
+        - urn:intuitem:risk:control:appsec:identify_availability_classification
         - urn:intuitem:risk:control:appsec:saas_resilience_and_data_portability
 
     # 36. Fourth-party vendor and sub-processor supply chain breach (Uncertified SaaS)
@@ -4872,6 +4876,7 @@ objects:
         - urn:intuitem:risk:control:appsec:backup_and_disaster_recovery
       reference_controls:
         - urn:intuitem:risk:control:appsec:backup_and_disaster_recovery
+        - urn:intuitem:risk:control:appsec:identify_availability_classification
       threats:
         - urn:intuitem:risk:threat:appsec:data_loss
         - urn:intuitem:risk:threat:appsec:service_disruption
@@ -5060,6 +5065,27 @@ objects:
       task:
         name: "Annual Data Asset Classification Review"
         description: "Re-evaluate information assets processed by the application to confirm and update their security classification levels in the asset register."
+        frequency: "YEARLY"
+        interval: 1
+
+    - urn: urn:intuitem:risk:control:appsec:identify_availability_classification
+      ref_id: identify_availability_classification
+      name: "Identify the availability and business criticality tier"
+      description: "Identify and record the required operational availability tier, Maximum Tolerable Downtime (MTD), and Recovery Time Objective (RTO) of the application."
+      annotation: >
+        Availability classification quantifies business criticality (Low, Medium, High, Critical) and drives proportional resilience, backup/DR, DDoS protection, and patching SLA priorities.
+      typical_evidence: >
+        - Business Impact Analysis (BIA) signed off by the Business Owner defining RTO / RPO and Maximum Tolerable Downtime (MTD)
+        - Service Level Agreement (SLA) documenting target uptime and disaster recovery tier
+        - CMDB / LeanIX application fact sheet recording confirmed availability & business criticality tier
+        - For SaaS applications where controls are defined with a contract: Executed SaaS SLA / service continuity exhibit
+      threats:
+        - urn:intuitem:risk:threat:appsec:service_disruption
+      is_recurrent: true
+      cadence: annually
+      task:
+        name: "Annual Availability & Business Criticality Review"
+        description: "Re-evaluate the application's operational availability tier, RTO/RPO, and Maximum Tolerable Downtime (MTD) with the Business Owner and update the CMDB/LeanIX inventory."
         frequency: "YEARLY"
         interval: 1
 
@@ -5649,7 +5675,7 @@ test_metadata:
   expected_risk_scenarios_count: 46
   expected_threats_count: 9
   expected_vulnerabilities_count: 20
-  expected_reference_controls_count: 28
+  expected_reference_controls_count: 29
   expected_requirement_nodes_count: 64
   matrix_dimensions:
     likelihood_levels: 4

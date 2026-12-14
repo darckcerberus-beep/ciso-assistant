@@ -811,7 +811,8 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         """Create an unanswered application audit demo assigned to a user."""
         payload = request.get_json() or {}
         app_name = payload.get("app_name", "App-Audit-Demo").strip()
-        user_email = payload.get("user_email", "").strip()
+        user_email = (payload.get("respondent_email") or payload.get("user_email") or "").strip()
+        control_owner_email = (payload.get("control_owner_email") or payload.get("owner_email") or "").strip() or None
         first_name = payload.get("first_name", "").strip()
         last_name = payload.get("last_name", "").strip()
         is_third_party = bool(payload.get("is_third_party", False))
@@ -819,7 +820,9 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         target_domain = payload.get("domain")
 
         if not user_email or "@" not in user_email:
-            return jsonify({"error": "A valid 'user_email' is required."}), 400
+            return jsonify({"error": "A valid respondent 'user_email' is required."}), 400
+        if control_owner_email and "@" not in control_owner_email:
+            return jsonify({"error": "If provided, 'control_owner_email' must be a valid email address."}), 400
 
         # Check installed frameworks before initiating audit task
         installed_fws = manager.get_installed_frameworks()
@@ -852,20 +855,26 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             implementation_groups = [str(implementation_groups)]
 
         def _job():
-            print(f"---> Provisioning application '{app_name}' and assigning audit to '{user_email}' (Framework: {target_fw_ref})...")
-            res = manager.create_application_for_audit(
-                app_name=app_name,
-                user_email=user_email,
-                first_name=first_name,
-                last_name=last_name,
-                is_third_party=is_third_party,
-                framework_ref_or_name=target_fw_ref,
-                domain_name=target_domain,
-                implementation_groups=implementation_groups,
-            )
+            owner_note = f", control owner='{control_owner_email}'" if control_owner_email else ""
+            print(f"---> Provisioning application '{app_name}' (respondent='{user_email}'{owner_note}, Framework: {target_fw_ref})...")
+            call_kwargs = {
+                "app_name": app_name,
+                "user_email": user_email,
+                "first_name": first_name,
+                "last_name": last_name,
+                "is_third_party": is_third_party,
+                "framework_ref_or_name": target_fw_ref,
+                "domain_name": target_domain,
+                "implementation_groups": implementation_groups,
+            }
+            if control_owner_email:
+                call_kwargs["control_owner_email"] = control_owner_email
+            res = manager.create_application_for_audit(**call_kwargs)
             print(f"     [OK] Application: {res.get('app_name')}")
             print(f"     [OK] Domain: {res.get('domain_name')}")
-            print(f"     [OK] Assigned User: {res.get('user_email')} (User Created: {res.get('user_created')})")
+            print(f"     [OK] Respondent: {res.get('user_email')} (User Created: {res.get('user_created')})")
+            if res.get("control_owner_email"):
+                print(f"     [OK] Control Owner: {res.get('control_owner_email')} (User Created: {res.get('control_owner_created', False)})")
             print(f"     [OK] Perimeter: {res.get('perimeter_id')}")
             print(f"     [OK] Assessment: {res.get('compliance_assessment_name')}")
             print(f"     [OK] Assignment: {res.get('assignment_id')}")
@@ -1064,6 +1073,25 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     # Design-Phase Controls Checklist & Evaluation Endpoints
     # -----------------------------------------------------------------------
 
+    @app.route("/api/sbd-governance-mode", methods=["GET", "POST"])
+    def api_sbd_governance_mode():
+        """Read or update the active Security by Design governance operating model."""
+        if request.method == "GET":
+            try:
+                return jsonify(manager.get_governance_mode())
+            except Exception as exc:
+                return jsonify({"error": str(exc)}), 500
+        payload = request.get_json() or {}
+        mode = str(payload.get("governance_mode") or payload.get("mode") or "").strip()
+        if not mode:
+            return jsonify({"error": "Missing 'governance_mode' parameter."}), 400
+        try:
+            return jsonify(manager.set_governance_mode(mode))
+        except ValueError as ve:
+            return jsonify({"error": str(ve)}), 400
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
+
     @app.route("/api/design-controls", methods=["POST"])
     def api_design_controls():
         """Extract applicable controls for a design-phase app and provision them in 'to_do' status."""
@@ -1078,21 +1106,27 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         else:
             groups = None
         eta = str(payload.get("eta") or "").strip() or None
-        owner_email = str(payload.get("owner_email") or "").strip() or None
+        owner_email = str(payload.get("control_owner_email") or payload.get("owner_email") or "").strip() or None
+        governance_mode = str(payload.get("governance_mode") or "").strip() or None
 
         if not app_name:
             return jsonify({"error": "Missing 'app_name' parameter."}), 400
 
         def _job():
             print(f"---> Provisioning design-phase controls ('to_do') for '{app_name}'...")
-            res = manager.provision_design_phase_controls(
-                app_name=app_name,
-                framework_ref_or_name=framework,
-                implementation_groups=groups,
-                eta=eta,
-                owner_email=owner_email,
-            )
+            call_kwargs: dict[str, Any] = {
+                "app_name": app_name,
+                "framework_ref_or_name": framework,
+                "implementation_groups": groups,
+                "eta": eta,
+                "owner_email": owner_email,
+            }
+            if governance_mode:
+                call_kwargs["governance_mode"] = governance_mode
+            res = manager.provision_design_phase_controls(**call_kwargs)
             print(f"     [OK] Framework:              {res.get('framework')}")
+            if res.get("governance_mode"):
+                print(f"     [OK] Governance Mode:        {res.get('governance_mode')}")
             print(f"     [OK] Implementation Groups:  {', '.join(res.get('implementation_groups', [])) or 'None'}")
             print(f"     [OK] Applicable Controls:    {res.get('total_applicable', 0)}")
             print(f"     [OK] Newly Created (to_do):  {res.get('created_count', 0)}")
@@ -1115,17 +1149,21 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         app_name_clean = str(app_name or "").strip()
         framework = str(request.args.get("framework") or "").strip() or None
         as_of_date = str(request.args.get("as_of_date") or "").strip() or None
+        governance_mode = str(request.args.get("governance_mode") or "").strip() or None
         include_details_arg = request.args.get("include_details", "true")
         include_details = str(include_details_arg).strip().lower() not in ("0", "false", "no")
         if not app_name_clean:
             return jsonify({"error": "Missing 'app_name' parameter."}), 400
         try:
-            res = manager.get_design_commitments(
-                app_name=app_name_clean,
-                framework_ref_or_name=framework,
-                as_of_date=as_of_date,
-                include_details=include_details,
-            )
+            call_kwargs: dict[str, Any] = {
+                "app_name": app_name_clean,
+                "framework_ref_or_name": framework,
+                "as_of_date": as_of_date,
+                "include_details": include_details,
+            }
+            if governance_mode:
+                call_kwargs["governance_mode"] = governance_mode
+            res = manager.get_design_commitments(**call_kwargs)
             return jsonify(res)
         except ValueError as ve:
             return jsonify({"error": str(ve)}), 404
@@ -1134,7 +1172,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
 
     @app.route("/api/design-commitments", methods=["POST"])
     def api_design_commitments_update():
-        """Update native CISO Assistant commitment state for one, several, or all design controls."""
+        """Update commitment state and/or status/ETA for one, several, or all design controls."""
         payload = request.get_json() or {}
         app_name = str(payload.get("app_name", "")).strip()
         if not app_name:
@@ -1150,37 +1188,49 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             control_ids = None
 
         commitment_state = str(payload.get("commitment_state") or "").strip().lower() or None
+        status_val = str(payload.get("status") or "").strip().lower() or None
         eta = payload.get("eta")
         if isinstance(eta, str):
             eta = eta.strip() or None
         commitment_notes = payload.get("commitment_notes")
         if isinstance(commitment_notes, str):
             commitment_notes = commitment_notes.strip()
+        observation = payload.get("observation")
+        if isinstance(observation, str):
+            observation = observation.strip()
         commitment_date = payload.get("commitment_date")
         if isinstance(commitment_date, str):
             commitment_date = commitment_date.strip() or None
-        owner_email = str(payload.get("owner_email") or "").strip() or None
+        owner_email = str(payload.get("control_owner_email") or payload.get("owner_email") or "").strip() or None
         framework = str(payload.get("framework") or "").strip() or None
+        governance_mode = str(payload.get("governance_mode") or "").strip() or None
         evaluate_after = bool(payload.get("evaluate_after", True))
         sync_status = bool(payload.get("sync_status", True))
 
-        if not updates and not commitment_state and not owner_email and not eta:
-            return jsonify({"error": "Provide 'updates', 'commitment_state', 'owner_email', or 'eta'."}), 400
+        if not updates and not commitment_state and not status_val and not owner_email and not eta and observation is None:
+            return jsonify({"error": "Provide 'updates', 'commitment_state', 'status', 'owner_email', or 'eta'."}), 400
 
         try:
-            res = manager.update_design_control_commitments(
-                app_name=app_name,
-                updates=updates,
-                control_ids=control_ids,
-                commitment_state=commitment_state,
-                eta=eta,
-                commitment_notes=commitment_notes,
-                commitment_date=commitment_date,
-                owner_email=owner_email,
-                evaluate_after=evaluate_after,
-                sync_status=sync_status,
-                framework_ref_or_name=framework,
-            )
+            call_kwargs: dict[str, Any] = {
+                "app_name": app_name,
+                "updates": updates,
+                "control_ids": control_ids,
+                "commitment_state": commitment_state,
+                "eta": eta,
+                "commitment_notes": commitment_notes,
+                "commitment_date": commitment_date,
+                "owner_email": owner_email,
+                "evaluate_after": evaluate_after,
+                "sync_status": sync_status,
+                "framework_ref_or_name": framework,
+            }
+            if status_val:
+                call_kwargs["status"] = status_val
+            if observation is not None:
+                call_kwargs["observation"] = observation
+            if governance_mode:
+                call_kwargs["governance_mode"] = governance_mode
+            res = manager.update_design_control_commitments(**call_kwargs)
             return jsonify(res)
         except ValueError as ve:
             return jsonify({"error": str(ve)}), 400
@@ -1225,6 +1275,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         as_of_date = str(request.args.get("as_of_date") or "").strip() or None
         strict_arg = request.args.get("strict")
         max_days_arg = request.args.get("conditional_max_eta_days")
+        governance_mode = str(request.args.get("governance_mode") or "").strip() or None
         if not app_name_clean:
             return jsonify({"error": "Missing 'app_name' parameter."}), 400
         try:
@@ -1237,6 +1288,8 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                 call_kwargs["strict"] = str(strict_arg).strip().lower() in ("1", "true", "yes")
             if max_days_arg is not None and str(max_days_arg).strip():
                 call_kwargs["conditional_max_eta_days"] = int(max_days_arg)
+            if governance_mode:
+                call_kwargs["governance_mode"] = governance_mode
             res = manager.check_go_live_readiness(**call_kwargs)
             return jsonify(res)
         except ValueError as ve:
@@ -1255,6 +1308,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         strict_val = bool(payload.get("strict", False))
         has_max_days = payload.get("conditional_max_eta_days") is not None
         max_days_val = int(payload["conditional_max_eta_days"]) if has_max_days else None
+        governance_mode = str(payload.get("governance_mode") or "").strip() or None
 
         if not app_name:
             return jsonify({"error": "Missing 'app_name' parameter."}), 400
@@ -1270,6 +1324,8 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                 call_kwargs["strict"] = strict_val
             if has_max_days and max_days_val is not None:
                 call_kwargs["conditional_max_eta_days"] = max_days_val
+            if governance_mode:
+                call_kwargs["governance_mode"] = governance_mode
             res = manager.check_go_live_readiness(**call_kwargs)
             if not res.get("ready"):
                 gate_label = "BLOCKED"
@@ -1325,6 +1381,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         strict_val = bool(payload.get("strict", False))
         has_max_days = payload.get("conditional_max_eta_days") is not None
         max_days_val = int(payload["conditional_max_eta_days"]) if has_max_days else None
+        governance_mode = str(payload.get("governance_mode") or "").strip() or None
 
         if not app_name:
             return jsonify({"error": "Missing 'app_name' parameter."}), 400
@@ -1344,6 +1401,8 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                 call_kwargs["strict"] = strict_val
             if has_max_days and max_days_val is not None:
                 call_kwargs["conditional_max_eta_days"] = max_days_val
+            if governance_mode:
+                call_kwargs["governance_mode"] = governance_mode
             res = manager.promote_to_production(**call_kwargs)
             if res.get("blocked"):
                 print(f"     [BLOCKED] {res.get('message')}")

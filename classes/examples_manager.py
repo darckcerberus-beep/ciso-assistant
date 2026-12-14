@@ -101,16 +101,122 @@ DEFAULT_FRAMEWORK_NAME = FRAMEWORK_CATALOG[0]["name"] if FRAMEWORK_CATALOG else 
 DEFAULT_FRAMEWORK_REF = FRAMEWORK_CATALOG[0]["ref_id"] if FRAMEWORK_CATALOG else ""
 FRAMEWORK_YAML_PATH = FRAMEWORK_CATALOG[0]["yaml_path"] if FRAMEWORK_CATALOG else ""
 
+# ---------------------------------------------------------------------------
+# Security by Design (SbD) Governance Operating Models
+# ---------------------------------------------------------------------------
+SBD_GOVERNANCE_MODE_TWO_USER = "two_user"
+SBD_GOVERNANCE_MODE_SOLO_HYBRID = "solo_hybrid"
+SBD_GOVERNANCE_MODE_SOLO_STATUS = "solo_status"
+DEFAULT_SBD_GOVERNANCE_MODE = SBD_GOVERNANCE_MODE_TWO_USER
+
+SBD_GOVERNANCE_MODES: dict[str, dict[str, Any]] = {
+    SBD_GOVERNANCE_MODE_TWO_USER: {
+        "id": SBD_GOVERNANCE_MODE_TWO_USER,
+        "label": "Two-User Governance (Native Commitments & Four-Eyes SoD)",
+        "short_label": "Two-User (SoD)",
+        "who_logs_in": "PM logs in once at Gate 1 (Commit/Decline); CISO verifies & Fulfills at Gate 2.",
+        "uses_native_commitments": True,
+        "auto_fulfill_on_promote": True,
+        "initial_commitment_state": "in_negotiation",
+        "supports_fulfill": True,
+        "declines_via_commitment_state": True,
+        "control_owner_hint": "Assign the PM / App Owner (distinct from CISO so Four-Eyes SoD works cleanly).",
+        "description": (
+            "PM/App Owner is Control Owner and commits at Gate 1; an independent Security/CISO reviewer "
+            "verifies evidence and closes controls as active + fulfilled at Gate 2. Full native SoD & audit trail."
+        ),
+    },
+    SBD_GOVERNANCE_MODE_SOLO_HYBRID: {
+        "id": SBD_GOVERNANCE_MODE_SOLO_HYBRID,
+        "label": "Solo-CISO Hybrid (Committed Baseline + Status Active Closure)",
+        "short_label": "Solo Hybrid",
+        "who_logs_in": "Only CISO logs in (CISO acts as Control Owner; PM approval recorded in notes).",
+        "uses_native_commitments": True,
+        "auto_fulfill_on_promote": False,
+        "initial_commitment_state": "in_negotiation",
+        "supports_fulfill": False,
+        "declines_via_commitment_state": False,
+        "control_owner_hint": "Assign your CISO account as Control Owner so you can commit and lock baseline ETAs (note the PM approval in commitment notes).",
+        "description": (
+            "CISO commits controls to lock baseline committed_eta for automatic drift tracking, then closes "
+            "controls via status='active' (or status='deprecated' for declines) without triggering Four-Eyes SoD closure errors."
+        ),
+    },
+    SBD_GOVERNANCE_MODE_SOLO_STATUS: {
+        "id": SBD_GOVERNANCE_MODE_SOLO_STATUS,
+        "label": "Solo-CISO Status-Only (PM Owner, No Native Commitments)",
+        "short_label": "Solo Status-Only",
+        "who_logs_in": "Only CISO logs in; PM remains Control Owner for accountability reporting.",
+        "uses_native_commitments": False,
+        "auto_fulfill_on_promote": False,
+        "initial_commitment_state": "--",
+        "supports_fulfill": False,
+        "declines_via_commitment_state": False,
+        "control_owner_hint": "Assign the PM / App Owner for accurate accountability reporting — they never need to log in.",
+        "description": (
+            "Keeps the PM as Control Owner while leaving commitment_state undefined ('--'). Gate 1 and Gate 2 "
+            "run purely on status (to_do / in_progress / active / deprecated), target ETA, and written justification with zero SoD friction."
+        ),
+    },
+}
+
+
+def normalize_sbd_governance_mode(mode: str | None, default: str = DEFAULT_SBD_GOVERNANCE_MODE) -> str:
+    """Validate and normalize an SbD governance operating mode identifier."""
+    if mode is None or not str(mode).strip():
+        return default if default in SBD_GOVERNANCE_MODES else DEFAULT_SBD_GOVERNANCE_MODE
+    clean = str(mode).strip().lower().replace("-", "_")
+    aliases = {
+        "two_user": SBD_GOVERNANCE_MODE_TWO_USER,
+        "twouser": SBD_GOVERNANCE_MODE_TWO_USER,
+        "native": SBD_GOVERNANCE_MODE_TWO_USER,
+        "sod": SBD_GOVERNANCE_MODE_TWO_USER,
+        "solo_hybrid": SBD_GOVERNANCE_MODE_SOLO_HYBRID,
+        "hybrid": SBD_GOVERNANCE_MODE_SOLO_HYBRID,
+        "solo_status": SBD_GOVERNANCE_MODE_SOLO_STATUS,
+        "status_only": SBD_GOVERNANCE_MODE_SOLO_STATUS,
+        "status": SBD_GOVERNANCE_MODE_SOLO_STATUS,
+    }
+    resolved = aliases.get(clean, clean)
+    if resolved not in SBD_GOVERNANCE_MODES:
+        raise ValueError(
+            f"Invalid governance_mode {mode!r}. Expected one of: {', '.join(SBD_GOVERNANCE_MODES.keys())}"
+        )
+    return resolved
+
 
 class ExamplesManager:
     """Manages the creation, status discovery, and deletion of example applications in CISO Assistant."""
 
-    def __init__(self, folder_name: str = EXAMPLE_FOLDER_NAME):
+    def __init__(self, folder_name: str = EXAMPLE_FOLDER_NAME, governance_mode: str | None = None):
+        import os
+
         self.folder_name = folder_name
         self.framework_yaml = Path(FRAMEWORK_YAML_PATH)
         self.data: dict[str, Any] | None = None
         self.backup_manager = BackupManager()
         self.framework_loader = FrameworkLoader(backup_manager=self.backup_manager, manager=self)
+        env_mode = os.environ.get("SBD_GOVERNANCE_MODE")
+        self.governance_mode = normalize_sbd_governance_mode(governance_mode or env_mode)
+
+    def resolve_governance_mode(self, governance_mode: str | None = None) -> str:
+        """Resolve an optional override against this manager's active SbD governance mode."""
+        current = getattr(self, "governance_mode", DEFAULT_SBD_GOVERNANCE_MODE)
+        return normalize_sbd_governance_mode(governance_mode, default=current)
+
+    def get_governance_mode(self) -> dict[str, Any]:
+        """Return the active SbD governance mode and metadata for all 3 supported modes."""
+        active = self.resolve_governance_mode(None)
+        return {
+            "governance_mode": active,
+            "active_mode_info": dict(SBD_GOVERNANCE_MODES[active]),
+            "available_modes": [dict(v) for v in SBD_GOVERNANCE_MODES.values()],
+        }
+
+    def set_governance_mode(self, governance_mode: str) -> dict[str, Any]:
+        """Switch this manager's active SbD governance operating mode."""
+        self.governance_mode = normalize_sbd_governance_mode(governance_mode)
+        return self.get_governance_mode()
 
     @staticmethod
     def load_example_applications(test_data_dir: str | Path | None = None) -> list[dict[str, Any]]:
@@ -2048,16 +2154,18 @@ class ExamplesManager:
         framework_ref_or_name: str | None = None,
         domain_name: str | None = None,
         implementation_groups: list[str] | None = None,
+        control_owner_email: str | None = None,
     ) -> dict[str, Any]:
         """Create an application in CISO Assistant for an audit demonstration.
 
         Sets up:
-        1. Third-party or internal user account (created if missing).
-        2. External Entity in TPRM and Entity Representative link.
-        3. Perimeter and Asset (in target domain/folder; creates domain if missing).
-        4. Compliance Assessment bound to target framework (with selected implementation groups).
-        5. TPRM Entity Assessment linking entity, compliance assessment, and representative user.
-        6. Requirement assignment in progress for the user.
+        1. Respondent user account (created if missing) assigned to answer the questionnaire.
+        2. Optional distinct Control Owner account (defaults to respondent if omitted), set as
+           Perimeter default_assignee and Asset owner so all provisioned controls inherit it.
+        3. External Entity in TPRM and Entity Representative link for the respondent.
+        4. Perimeter and Asset (in target domain/folder; creates domain if missing).
+        5. Compliance Assessment bound to target framework (with selected implementation groups).
+        6. TPRM Entity Assessment & Requirement Assignment in progress for the respondent.
 
         NOTE:
         Questions are left completely UNANSWERED (0% completion), with no risk scenarios
@@ -2066,26 +2174,32 @@ class ExamplesManager:
 
         Args:
             app_name: Application name (e.g. 'App-Audit-Demo').
-            user_email: Email of the user to assign the assessment to.
-            first_name: Optional first name if creating a new user.
-            last_name: Optional last name if creating a new user.
+            user_email: Email of the respondent assigned to answer the assessment.
+            first_name: Optional first name if creating a new respondent user.
+            last_name: Optional last name if creating a new respondent user.
             is_third_party: Whether newly created user should be third-party (default False).
             framework_ref_or_name: Optional framework ref_id, name, or identifier to use.
             domain_name: Optional target domain/folder name or UUID (default: self.folder_name).
             implementation_groups: Optional list of implementation group names or ref_ids to select
                                   (defaults to framework's default_selected groups).
+            control_owner_email: Optional email of the accountable Control Owner (Perimeter/Asset/
+                                 AppliedControl owner). Defaults to ``user_email`` when omitted.
 
         Returns:
             Dict summary of created resources and assignment details.
         """
         app_name = (app_name or "").strip()
         user_email = (user_email or "").strip().lower()
+        control_owner_clean = (control_owner_email or "").strip().lower() or user_email
         if not app_name:
             raise ValueError("Application name cannot be empty.")
         if not user_email:
-            raise ValueError("User email cannot be empty.")
+            raise ValueError("Respondent email cannot be empty.")
 
-        utils.log(f"Starting audit demonstration creation for {app_name} assigned to {user_email}...", level=logging.INFO)
+        utils.log(
+            f"Starting intake creation for {app_name} (respondent={user_email}, control_owner={control_owner_clean})...",
+            level=logging.INFO,
+        )
 
         data = self._init_data(force_reload=True)
         folder_id = self.get_or_create_folder(domain_name)
@@ -2133,14 +2247,51 @@ class ExamplesManager:
                 prefer_third_party_group=is_third_party,
             )
 
-        # Resolve assignee actor ID for this user (do not silently fall back to another user)
+        # Resolve assignee actor ID for the respondent (do not silently fall back to another user)
         assignee_id = self.resolve_actor_id(user_id=user_id, user_email=user_email, folder_id=folder_id)
         if not assignee_id:
             raise RuntimeError(
-                f"Could not resolve an Actor in CISO Assistant for user '{user_email}' (ID: {user_id}). "
+                f"Could not resolve an Actor in CISO Assistant for respondent '{user_email}' (ID: {user_id}). "
                 f"Refusing to assign audit '{app_name}' to a fallback user."
             )
-        utils.log(f"Resolved assignee actor ID: {assignee_id} for user {user_email}", level=logging.INFO)
+        utils.log(f"Resolved respondent actor ID: {assignee_id} for user {user_email}", level=logging.INFO)
+
+        # Step 1b: Resolve distinct Control Owner (defaults to respondent when same email)
+        control_owner_user_id = user_id
+        control_owner_actor_id = assignee_id
+        control_owner_created = False
+        if control_owner_clean != user_email:
+            control_owner_user_id = user_dict.get_id_from_email(control_owner_clean)
+            if not control_owner_user_id:
+                co_res = user_dict.create_user_if_missing(
+                    email=control_owner_clean,
+                    first_name="",
+                    last_name="",
+                    is_third_party=False,
+                )
+                if isinstance(co_res, dict):
+                    control_owner_user_id = co_res.get("id")
+                if not control_owner_user_id:
+                    control_owner_user_id = user_dict.get_id_from_email(control_owner_clean)
+                control_owner_created = True
+                utils.log(f"Created new control owner user '{control_owner_clean}' with ID: {control_owner_user_id}", level=logging.INFO)
+            if control_owner_user_id and hasattr(user_dict, "ensure_user_is_assignable_actor"):
+                user_dict.ensure_user_is_assignable_actor(
+                    control_owner_user_id,
+                    folder_id=folder_id,
+                    prefer_third_party_group=False,
+                )
+            control_owner_actor_id = self.resolve_actor_id(
+                user_id=control_owner_user_id,
+                user_email=control_owner_clean,
+                folder_id=folder_id,
+            )
+            if not control_owner_actor_id:
+                raise RuntimeError(
+                    f"Could not resolve an Actor in CISO Assistant for control owner '{control_owner_clean}' "
+                    f"(ID: {control_owner_user_id}). Refusing to fall back to another owner."
+                )
+            utils.log(f"Resolved control owner actor ID: {control_owner_actor_id} for {control_owner_clean}", level=logging.INFO)
 
         # Step 2: Create External Entity for TPRM
         entity_dict: EntityDict = data["entity_dict"]
@@ -2157,7 +2308,7 @@ class ExamplesManager:
             raise RuntimeError(f"Failed to create or find external entity '{app_name}'")
         utils.log(f"External Entity '{app_name}' ready with ID: {entity_id}", level=logging.INFO)
 
-        # Step 3: Link Representative User to External Entity
+        # Step 3: Link Respondent User to External Entity
         if user_id and entity_id:
             entity_rep_dict.upsert_entity_representative(
                 entity_id=entity_id,
@@ -2165,15 +2316,15 @@ class ExamplesManager:
                 role="representative",
             )
 
-        # Step 4: Create Perimeter
+        # Step 4: Create Perimeter (default_assignee = Control Owner so provisioned controls inherit it)
         perimeter_dict: PerimeterDict = data["perimeter_dict"]
-        perimeter = perimeter_dict.create_perimeter(app_name, assignee_id, folder_id)
+        perimeter = perimeter_dict.create_perimeter(app_name, control_owner_actor_id, folder_id)
         perimeter_dict.reload()
         perimeter_id = perimeter_dict.get_id_from_name(app_name)
         if not perimeter_id:
             raise RuntimeError(f"Failed to create or find perimeter '{app_name}'")
 
-        # Step 5: Create Asset
+        # Step 5: Create Asset (owner = Control Owner)
         asset_dict: AssetDict = data["asset_dict"]
         initial_asset_stage = None
         if implementation_groups:
@@ -2184,18 +2335,18 @@ class ExamplesManager:
                 initial_asset_stage = "active"
         try:
             asset = asset_dict.create_asset(
-                app_name, "PR", folder_id, owner_id=assignee_id, lifecycle_stage=initial_asset_stage
+                app_name, "PR", folder_id, owner_id=control_owner_actor_id, lifecycle_stage=initial_asset_stage
             )
         except TypeError:
-            asset = asset_dict.create_asset(app_name, "PR", folder_id, owner_id=assignee_id)
+            asset = asset_dict.create_asset(app_name, "PR", folder_id, owner_id=control_owner_actor_id)
         asset_dict.reload()
         asset_id = asset_dict.get_asset_id_from_perimeter_name(app_name)
         if not asset_id and asset is not None:
             asset_id = asset.get_id() if hasattr(asset, "get_id") else (asset.get("id") if isinstance(asset, dict) else None)
-        if asset_id and assignee_id:
+        if asset_id and control_owner_actor_id:
             for a in asset_dict.get_assets():
                 if a.get_id() == asset_id:
-                    a.set_owner_if_missing(assignee_id)
+                    a.set_owner_if_missing(control_owner_actor_id)
                     break
         if asset_id and initial_asset_stage:
             self._sync_asset_lifecycle_stage(asset_dict, asset_id, initial_asset_stage)
@@ -2407,6 +2558,12 @@ class ExamplesManager:
             "user_email": user_email,
             "user_id": user_id,
             "user_created": user_created,
+            "respondent_email": user_email,
+            "respondent_actor_id": assignee_id,
+            "control_owner_email": control_owner_clean,
+            "control_owner_user_id": control_owner_user_id,
+            "control_owner_actor_id": control_owner_actor_id,
+            "control_owner_created": control_owner_created,
             "entity_id": entity_id,
             "entity_assessment_id": ea_id,
             "entity_assessment_name": ea_name,
@@ -4342,6 +4499,7 @@ class ExamplesManager:
         implementation_groups: list[str] | None = None,
         eta: str | None = None,
         owner_email: str | None = None,
+        governance_mode: str | None = None,
     ) -> dict[str, Any]:
         """Extract applicable controls for a design-phase application and provision them in 'to_do' status.
 
@@ -4380,13 +4538,28 @@ class ExamplesManager:
 
         owner_ids: list[str] = []
         if owner_email:
-            u_id = user_dict.get_user_id_from_email(owner_email) if hasattr(user_dict, "get_user_id_from_email") else None
+            owner_clean = str(owner_email).strip().lower()
+            u_id = user_dict.get_user_id_from_email(owner_clean) if hasattr(user_dict, "get_user_id_from_email") else None
+            if not u_id and hasattr(user_dict, "get_id_from_email"):
+                u_id = user_dict.get_id_from_email(owner_clean)
+            if not u_id and hasattr(user_dict, "create_user_if_missing"):
+                try:
+                    u_res = user_dict.create_user_if_missing(email=owner_clean, first_name="", last_name="", is_third_party=False)
+                    if isinstance(u_res, dict):
+                        u_id = u_res.get("id")
+                except Exception:
+                    pass
+            if u_id and hasattr(user_dict, "ensure_user_is_assignable_actor"):
+                try:
+                    user_dict.ensure_user_is_assignable_actor(u_id, folder_id=folder_id, prefer_third_party_group=False)
+                except Exception:
+                    pass
             actor_id = None
             if hasattr(self, "resolve_actor_id"):
                 try:
                     actor_id = self.resolve_actor_id(
                         user_id=u_id,
-                        user_email=owner_email,
+                        user_email=owner_clean,
                         folder_id=folder_id,
                     )
                 except Exception:
@@ -4446,6 +4619,29 @@ class ExamplesManager:
 
         # Gather profiling answers & selected groups from live CA
         live_answers = self._extract_answers_from_ras(app_ras) if app_ras else None
+
+        def _is_profiling_node_answered(node_ref: str) -> bool:
+            target = node_ref.strip().lower()
+            for ra in app_ras:
+                ra_ref = str(getattr(ra, "get_requirement_ref_id", lambda: "")() or "").strip().lower()
+                ra_urn = str(ra.get_urn() or "").strip().lower()
+                if ra_ref == target or ra_urn.endswith(f":{target}"):
+                    ra_ans = ra.get_answers() if hasattr(ra, "get_answers") else {}
+                    if isinstance(ra_ans, dict) and any(
+                        v is not None and str(v).strip() != "" and v != []
+                        for v in ra_ans.values()
+                    ):
+                        return True
+            if isinstance(live_answers, dict):
+                marker = f":{target}:"
+                for ak, av in live_answers.items():
+                    if marker in str(ak).lower() and av is not None and str(av).strip() != "" and av != []:
+                        return True
+            return False
+
+        data_classification_answered = _is_profiling_node_answered("data_classification")
+        availability_classification_answered = _is_profiling_node_answered("availability_classification")
+
         merged_igs: list[str] = list(implementation_groups or [])
         if ca_obj and hasattr(ca_obj, "json_object"):
             for sel_g in ca_obj.json_object.get("selected_implementation_groups") or []:
@@ -4551,17 +4747,68 @@ class ExamplesManager:
                 if rid and rid not in linked_ra_ids:
                     linked_ra_ids.append(rid)
 
+            rc_ref_low = str(rc_ref or "").strip().lower()
+            rc_urn_low = str(rc_urn or "").strip().lower()
+            is_data_class_ctrl = (
+                rc_ref_low == "identify_data_classification"
+                or rc_urn_low.endswith(":identify_data_classification")
+            )
+            is_avail_class_ctrl = (
+                rc_ref_low == "identify_availability_classification"
+                or rc_urn_low.endswith(":identify_availability_classification")
+            )
+            if is_avail_class_ctrl:
+                ctrl_priority = max(1, min(4, 5 - int(avail_impact)))
+            if is_data_class_ctrl and data_classification_answered:
+                auto_completed_from_profiling = True
+                auto_completed_note = (
+                    "Completed automatically from initial SbD Data Classification profiling answers."
+                )
+            elif is_avail_class_ctrl and availability_classification_answered:
+                auto_completed_from_profiling = True
+                auto_completed_note = (
+                    "Completed automatically from initial SbD Availability & Business Criticality profiling answers."
+                )
+            else:
+                auto_completed_from_profiling = False
+                auto_completed_note = ""
+
             existing_ctrl = existing_by_name.get(applied_name)
             if existing_ctrl:
                 cur_status = str(existing_ctrl.get_status() or "to_do").strip().lower()
                 cur_commit_info = self._extract_control_commitment_info(existing_ctrl, fetch_detail=False)
                 cur_commit = cur_commit_info["commitment_state"]
+                item_action = "existing"
                 if asset_ids:
                     applied_control_dict.ensure_assets_for_control(applied_name, asset_ids)
                 for rid in linked_ra_ids:
                     applied_control_dict.ensure_requirement_assessment_for_control(
                         applied_name, rid, compliance_assessment_id=ca_id
                     )
+                if (
+                    auto_completed_from_profiling
+                    and cur_status in ("to_do", "--", "")
+                    and cur_commit in ("--", "in_negotiation")
+                    and hasattr(applied_control_dict, "update_commitment")
+                ):
+                    upd_res = applied_control_dict.update_commitment(
+                        control_id=existing_ctrl.get_id(),
+                        commitment_state="--" if cur_commit == "in_negotiation" else None,
+                        status="active",
+                        observation=auto_completed_note if not cur_commit_info.get("observation") else None,
+                        sync_status=False,
+                    )
+                    if isinstance(upd_res, dict) and upd_res.get("error") and cur_commit == "in_negotiation":
+                        upd_res = applied_control_dict.update_commitment(
+                            control_id=existing_ctrl.get_id(),
+                            status="active",
+                            observation=auto_completed_note if not cur_commit_info.get("observation") else None,
+                            sync_status=False,
+                        )
+                    if isinstance(upd_res, dict) and not upd_res.get("error"):
+                        cur_status = str(upd_res.get("status") or "active").strip().lower()
+                        cur_commit = str(upd_res.get("commitment_state") or "--").strip().lower()
+                        item_action = "auto_completed"
                 item = {
                     "id": existing_ctrl.get_id(),
                     "name": applied_name,
@@ -4571,7 +4818,8 @@ class ExamplesManager:
                     "eta": cur_commit_info["eta"],
                     "committed_eta": cur_commit_info["committed_eta"],
                     "implementation_groups": ctrl_spec.get("implementation_groups", []),
-                    "action": "existing",
+                    "action": item_action,
+                    "auto_completed": auto_completed_from_profiling and cur_status == "active",
                 }
                 existing_controls.append(item)
                 all_controls_summary.append(item)
@@ -4591,21 +4839,29 @@ class ExamplesManager:
                 })
                 continue
 
+            mode = self.resolve_governance_mode(governance_mode)
+            mode_info = SBD_GOVERNANCE_MODES[mode]
+            initial_commit_state = mode_info["initial_commitment_state"]
+            target_create_status = "active" if auto_completed_from_profiling else "to_do"
+
             payload: dict[str, Any] = {
                 "name": applied_name,
                 "reference_control": rc_uuid,
                 "folder": folder_id,
-                "status": "to_do",
-                "commitment_state": "in_negotiation",
+                "status": target_create_status,
                 "priority": ctrl_priority,
                 "owner": owner_ids,
                 "assets": asset_ids,
             }
+            if auto_completed_from_profiling:
+                payload["observation"] = auto_completed_note
+            elif mode_info["uses_native_commitments"] and initial_commit_state != "--":
+                payload["commitment_state"] = initial_commit_state
             if ca_id:
                 payload["compliance_assessments"] = [ca_id]
             if linked_ra_ids:
                 payload["requirement_assessments"] = linked_ra_ids
-            if eta:
+            if eta and not auto_completed_from_profiling:
                 payload["eta"] = eta
 
             res = utils.get_return("/api/applied-controls/", method="POST", payload=payload)
@@ -4615,21 +4871,28 @@ class ExamplesManager:
                 res = utils.get_return("/api/applied-controls/", method="POST", payload=fallback_payload)
 
             if isinstance(res, dict) and not res.get("error") and res.get("id"):
-                created_commit_state = str(res.get("commitment_state") or "in_negotiation").strip().lower()
+                default_created_state = (
+                    "--"
+                    if auto_completed_from_profiling or not mode_info["uses_native_commitments"]
+                    else initial_commit_state
+                )
+                created_status = str(res.get("status") or target_create_status).strip().lower()
+                created_commit_state = str(res.get("commitment_state") or default_created_state).strip().lower()
                 item = {
                     "id": res["id"],
                     "name": applied_name,
                     "reference_control_urn": rc_urn,
-                    "status": "to_do",
+                    "status": created_status,
                     "commitment_state": created_commit_state,
                     "priority": ctrl_priority,
-                    "eta": res.get("eta") or eta,
+                    "eta": res.get("eta") or (None if auto_completed_from_profiling else eta),
                     "implementation_groups": ctrl_spec.get("implementation_groups", []),
                     "action": "created",
+                    "auto_completed": auto_completed_from_profiling,
                 }
                 created_controls.append(item)
                 all_controls_summary.append(item)
-                status_counts["to_do"] = status_counts.get("to_do", 0) + 1
+                status_counts[created_status] = status_counts.get(created_status, 0) + 1
                 commitment_counts[created_commit_state] = commitment_counts.get(created_commit_state, 0) + 1
             else:
                 skipped_controls.append({
@@ -4639,19 +4902,32 @@ class ExamplesManager:
                 })
 
         # Materialize Asset lifecycle_stage:
-        # Stay 'planned' while design controls are still uncommitted ('in_negotiation' / '--').
-        # Only transition to 'implementing' once controls exist AND Gate 1 triage is complete
-        # (zero uncommitted open controls, or controls already committed/in_progress/active).
-        has_uncommitted_open = any(
-            str(item.get("status") or "to_do").strip().lower() not in ("active", "deprecated")
-            and str(item.get("commitment_state") or "--").strip().lower() in ("--", "in_negotiation")
-            for item in all_controls_summary
-        )
-        has_active_or_committed = any(
-            str(item.get("status") or "").strip().lower() in ("in_progress", "active")
-            or str(item.get("commitment_state") or "").strip().lower() in ("committed", "fulfilled")
-            for item in all_controls_summary
-        )
+        # Stay 'planned' while design controls are still pending Gate 1 agreement.
+        # Transition to 'implementing' once controls exist AND Gate 1 triage is complete.
+        active_mode = self.resolve_governance_mode(governance_mode)
+        active_mode_info = SBD_GOVERNANCE_MODES[active_mode]
+        if active_mode_info["uses_native_commitments"]:
+            has_uncommitted_open = any(
+                str(item.get("status") or "to_do").strip().lower() not in ("active", "deprecated")
+                and str(item.get("commitment_state") or "--").strip().lower() in ("--", "in_negotiation")
+                for item in all_controls_summary
+            )
+            has_active_or_committed = any(
+                str(item.get("status") or "").strip().lower() in ("in_progress", "active")
+                or str(item.get("commitment_state") or "").strip().lower() in ("committed", "fulfilled")
+                for item in all_controls_summary
+            )
+        else:
+            has_uncommitted_open = any(
+                str(item.get("status") or "to_do").strip().lower() not in ("active", "deprecated")
+                and not item.get("eta")
+                for item in all_controls_summary
+            )
+            has_active_or_committed = any(
+                str(item.get("status") or "").strip().lower() in ("in_progress", "active")
+                or bool(item.get("eta"))
+                for item in all_controls_summary
+            )
         if all_controls_summary and not has_uncommitted_open and has_active_or_committed:
             target_asset_stage = "implementing"
         else:
@@ -4661,6 +4937,7 @@ class ExamplesManager:
         return {
             "app_name": app_name,
             "framework": extracted.get("framework", fw_ident),
+            "governance_mode": active_mode,
             "implementation_groups": extracted.get("implementation_groups", []),
             "impact_level": scaled_impact,
             "availability_impact": avail_impact,
@@ -4796,12 +5073,50 @@ class ExamplesManager:
             else:
                 accepted_controls.append(entry)
 
-        # Map requirement node URN -> reference_control URNs from framework YAML
+        # Map requirement node URN -> reference_control URNs & implementation_groups from framework YAML
         fw_obj_block = (framework_file.json_object.get("objects") or {}).get("framework") or {}
         req_to_rc_urns: dict[str, list[str]] = {}
+        req_to_igs: dict[str, set[str]] = {}
         for node in fw_obj_block.get("requirement_nodes") or []:
             if isinstance(node, dict) and node.get("urn"):
                 req_to_rc_urns[node["urn"]] = list(node.get("reference_controls") or [])
+                req_to_igs[node["urn"]] = {
+                    str(g).strip().lower()
+                    for g in (node.get("implementation_groups") or [])
+                    if g
+                }
+
+        # Resolve the application's applicable Implementation Groups (from design_hosting/hosting answers
+        # and/or selected_implementation_groups) so declined shared controls only raise Risk Scenarios
+        # belonging to this application's hosting/delivery model (e.g. custom_app, NOT cots_app or saas_app).
+        live_answers = self._extract_answers_from_ras(app_ras) if app_ras else None
+        merged_igs: list[str] = []
+        if ca_obj and hasattr(ca_obj, "json_object") and isinstance(ca_obj.json_object, dict):
+            for sel_g in ca_obj.json_object.get("selected_implementation_groups") or []:
+                if sel_g and sel_g not in merged_igs:
+                    merged_igs.append(sel_g)
+        elif ca_obj and hasattr(ca_obj, "get_selected_implementation_groups"):
+            for sel_g in ca_obj.get_selected_implementation_groups() or []:
+                if sel_g and sel_g not in merged_igs:
+                    merged_igs.append(sel_g)
+
+        applicable_igs: set[str] = set()
+        try:
+            extracted_scope = extract_design_controls_for_groups(
+                fw_ident,
+                implementation_groups=merged_igs or None,
+                answers=live_answers,
+                yaml_path=yaml_path,
+            )
+            applicable_igs = {
+                str(g).strip().lower()
+                for g in (extracted_scope.get("implementation_groups") or [])
+                if g
+            }
+        except Exception:
+            applicable_igs = {str(g).strip().lower() for g in merged_igs if g}
+        profiling_only_igs = {"info", "new_app", "existing_app", "lifecycle_selection"}
+        has_scoping_tracks = bool(applicable_igs - profiling_only_igs)
 
         # Resolve or create Risk Assessment for this perimeter
         ra_name = f"Risk Assessment for {app_name}"
@@ -4869,6 +5184,14 @@ class ExamplesManager:
             sc_name = sc_def.get("name", "")
             lh_urn = sc_def.get("likelihood", "")
             lh_ref = lh_urn.rsplit(":", 1)[-1] if lh_urn else ""
+
+            # Filter out risk scenarios whose requirement node belongs to another hosting/delivery track
+            # (e.g. skip cots_app / saas_uncertified scenarios for a custom_app) and prune any stale ones.
+            node_igs = req_to_igs.get(lh_urn, set())
+            if has_scoping_tracks and node_igs and not (node_igs & applicable_igs):
+                if risk_assessment_id and risk_scenario_dict.delete_risk_scenario(sc_name, risk_assessment_id):
+                    scenarios_removed.append(sc_name)
+                continue
 
             matching_ra = next(
                 (
@@ -5094,14 +5417,20 @@ class ExamplesManager:
         framework_ref_or_name: str | None = None,
         as_of_date: str | None = None,
         include_details: bool = True,
+        governance_mode: str | None = None,
     ) -> dict[str, Any]:
-        """Inspect native control commitments and evaluate Gate 1 (Design Commitment Gate).
+        """Inspect design control commitments/agreements and evaluate Gate 1.
 
-        Gate 1 verifies that 100% of applicable SbD controls have been formally triaged out of
-        ``in_negotiation`` / ``--`` into ``committed``, ``fulfilled``, or ``declined`` (with
-        written justification and evaluated Risk Scenarios for declines).
+        Adapts cleanly to the active SbD governance model:
+        - ``two_user``: requires native ``commitment_state`` out of ``in_negotiation``/``--`` and flags ``active`` controls not yet ``fulfilled``.
+        - ``solo_hybrid``: requires native ``commitment_state`` committed/declined at Gate 1, and treats ``status='active'`` + ``commitment_state='committed'`` as cleanly closed (no SoD mismatch warning).
+        - ``solo_status``: evaluates Gate 1 via ``status`` + target ``eta`` + written ``observation`` without requiring native ``commitment_state``.
         """
         from datetime import date, datetime, timezone
+
+        active_mode = self.resolve_governance_mode(governance_mode)
+        mode_info = SBD_GOVERNANCE_MODES[active_mode]
+        uses_native_commitments = bool(mode_info["uses_native_commitments"])
 
         ref_date = (
             date.fromisoformat(str(as_of_date).strip()[:10])
@@ -5260,15 +5589,22 @@ class ExamplesManager:
                 if not c_info["decline_justification"]:
                     declined_without_justification.append(entry)
             elif st == "active":
-                if c_state in ("in_negotiation", "committed"):
+                if active_mode == SBD_GOVERNANCE_MODE_TWO_USER and c_state in ("in_negotiation", "committed"):
+                    sync_mismatch_controls.append(entry)
+                elif active_mode == SBD_GOVERNANCE_MODE_SOLO_HYBRID and c_state == "in_negotiation":
                     sync_mismatch_controls.append(entry)
             else:
-                if c_state in ("--", "in_negotiation"):
-                    uncommitted_controls.append(entry)
-                elif c_state == "committed" and not eta_str:
-                    committed_without_eta.append(entry)
-                elif c_state == "fulfilled":
-                    sync_mismatch_controls.append(entry)
+                if uses_native_commitments:
+                    if c_state in ("--", "in_negotiation"):
+                        uncommitted_controls.append(entry)
+                    elif c_state == "committed" and not eta_str:
+                        committed_without_eta.append(entry)
+                    elif c_state == "fulfilled":
+                        sync_mismatch_controls.append(entry)
+                else:
+                    # solo_status: Gate 1 agreement is recorded via target ETA (or active/deprecated status)
+                    if not eta_str:
+                        uncommitted_controls.append(entry)
 
             if c_info["eta_slipped"]:
                 eta_slipped_controls.append(entry)
@@ -5285,10 +5621,16 @@ class ExamplesManager:
                 f"No applied controls found for '{app_name}'. Provision the Design Control Checklist first."
             )
         if uncommitted_controls:
-            blockers.append(
-                f"{len(uncommitted_controls)} control(s) are still uncommitted ('in_negotiation' / '--'). "
-                "Commit (with target ETA) or decline every control to pass the Design Commitment Gate."
-            )
+            if uses_native_commitments:
+                blockers.append(
+                    f"{len(uncommitted_controls)} control(s) are still uncommitted ('in_negotiation' / '--'). "
+                    "Commit (with target ETA) or decline every control to pass the Design Commitment Gate."
+                )
+            else:
+                blockers.append(
+                    f"{len(uncommitted_controls)} control(s) are pending design agreement (missing target ETA). "
+                    "Set a target ETA or decline ('deprecated' with justification) every control to pass Gate 1."
+                )
         if committed_without_eta:
             blockers.append(
                 f"{len(committed_without_eta)} committed control(s) are missing a target ETA."
@@ -5332,6 +5674,8 @@ class ExamplesManager:
             "perimeter_id": perimeter_id,
             "asset_id": asset_id,
             "is_pre_production": is_pre_production,
+            "governance_mode": active_mode,
+            "governance_mode_info": dict(mode_info),
             "as_of_date": ref_date.isoformat(),
             "commitment_ready": commitment_ready,
             "commitment_gate_status": commitment_gate_status,
@@ -5386,9 +5730,15 @@ class ExamplesManager:
             owner_txt = ", ".join(o for o in owners_list if o) or "the current control owner"
             return (
                 f"Segregation of Duties (Four-Eyes): The accountable actor ({owner_txt}) cannot close their own commitment. "
-                "Assign the engineering/application owner as the control's Accountable Owner (distinct from the CISO reviewer), "
-                "or have an independent reviewer mark it fulfilled/declined in CISO Assistant.",
+                "In Two-User mode, assign the PM/App Owner as Control Owner and have an independent CISO reviewer mark it fulfilled/declined; "
+                "or switch the SbD Governance Model to 'Solo Hybrid' (closes via status='active') or 'Solo Status-Only'.",
                 "theAccountableActorCannotCloseTheirOwnCommitment",
+            )
+        if "onlyTheAccountableActor" in joined or "accountable" in joined.lower() and "commit" in joined.lower():
+            return (
+                "Segregation of Duties (Four-Eyes): Only the control's accountable Owner can commit to a delivery date in CISO Assistant. "
+                "Have the Control Owner commit in CISO Assistant (Two-User mode), or switch to 'Solo Hybrid' (with CISO as owner) or 'Solo Status-Only' (status + ETA without native commitments).",
+                "onlyTheAccountableActorCanCommit",
             )
 
         if raw_messages:
@@ -5408,19 +5758,26 @@ class ExamplesManager:
         evaluate_after: bool = True,
         sync_status: bool = True,
         framework_ref_or_name: str | None = None,
+        status: str | None = None,
+        observation: str | None = None,
+        governance_mode: str | None = None,
     ) -> dict[str, Any]:
-        """Update native CISO Assistant commitment state on one, several, or all design controls.
+        """Update commitment state and/or status/ETA on one, several, or all design controls.
 
-        Supports either:
-        - Explicit per-control ``updates`` list: ``[{"control_id": "...", "commitment_state": "...", "eta": "...", "commitment_notes": "..."}]``
-        - Bulk parameters: ``commitment_state`` applied to ``control_ids`` (or all uncommitted controls if ``control_ids`` is omitted).
-
-        When declining a control, requires written justification (``commitment_notes`` or existing ``observation``),
-        synchronizes ``status='deprecated'`` when ``sync_status=True``, and automatically runs
-        ``evaluate_design_phase_controls`` when ``evaluate_after=True`` so Risk Scenarios stay in sync.
+        Adapts transitions cleanly to the active SbD governance model:
+        - ``two_user``: full native ``commitment_state`` transitions (``in_negotiation``, ``committed``, ``fulfilled``, ``declined``).
+        - ``solo_hybrid``: native ``commitment_state`` for ``committed`` / ``in_negotiation`` (locking ``committed_eta``),
+          while closure (``active`` / ``fulfilled``) and declines (``deprecated`` / ``declined``) update ``status`` and
+          ``observation`` directly so a solo CISO acting as owner does not trip Four-Eyes SoD closure errors.
+        - ``solo_status``: updates ``status``, ``eta``, and ``observation`` directly without touching ``commitment_state``.
         """
         from datetime import datetime, timezone
         from classes.controls.applied import COMMITMENT_STATES
+
+        active_mode = self.resolve_governance_mode(governance_mode)
+        mode_info = SBD_GOVERNANCE_MODES[active_mode]
+        uses_native_commitments = bool(mode_info["uses_native_commitments"])
+        valid_statuses = ("--", "to_do", "in_progress", "active", "deprecated", "on_hold")
 
         data = self._init_data(force_reload=True)
         perimeter_dict = data["perimeter_dict"]
@@ -5458,18 +5815,25 @@ class ExamplesManager:
                 if not isinstance(item, dict):
                     continue
                 normalized_updates.append(dict(item))
-        elif commitment_state is not None or owner_email is not None or eta is not None:
+        elif commitment_state is not None or status is not None or owner_email is not None or eta is not None or observation is not None:
             if control_ids:
                 target_ids = [str(cid).strip() for cid in control_ids if str(cid).strip()]
             else:
-                # Bulk default: target all currently uncommitted controls (or all non-declined if marking fulfilled / assigning owner)
+                # Bulk default: target all currently pending controls (or all non-declined if marking fulfilled/active or assigning owner)
                 target_ids = []
                 for cid, ctrl in app_controls.items():
                     c_info = self._extract_control_commitment_info(ctrl, fetch_detail=False)
-                    if commitment_state is None:
-                        target_ids.append(cid)
-                    elif str(commitment_state).strip().lower() == "fulfilled":
-                        if not c_info["is_declined"] and c_info["commitment_state"] != "fulfilled":
+                    if commitment_state is None and status is None:
+                        if eta is not None and not uses_native_commitments:
+                            if not c_info["eta"] and not c_info["is_declined"] and c_info["status"] != "active":
+                                target_ids.append(cid)
+                        else:
+                            target_ids.append(cid)
+                    elif str(commitment_state or "").strip().lower() == "fulfilled" or str(status or "").strip().lower() == "active":
+                        if not c_info["is_declined"] and c_info["status"] != "active":
+                            target_ids.append(cid)
+                    elif not uses_native_commitments:
+                        if not c_info["eta"] and not c_info["is_declined"] and c_info["status"] != "active":
                             target_ids.append(cid)
                     else:
                         if c_info["commitment_state"] in ("--", "in_negotiation") and not c_info["is_declined"] and c_info["status"] != "active":
@@ -5478,13 +5842,15 @@ class ExamplesManager:
                 normalized_updates.append({
                     "control_id": cid,
                     "commitment_state": commitment_state,
+                    "status": status,
                     "eta": eta,
                     "commitment_notes": commitment_notes,
+                    "observation": observation,
                     "commitment_date": commitment_date,
                     "owner_email": owner_email,
                 })
         else:
-            raise ValueError("Provide 'updates', 'commitment_state', 'owner_email', or 'eta' to update design controls.")
+            raise ValueError("Provide 'updates', 'commitment_state', 'status', 'owner_email', or 'eta' to update design controls.")
 
         updated_controls: list[dict[str, Any]] = []
         errors: list[dict[str, Any]] = []
@@ -5508,23 +5874,70 @@ class ExamplesManager:
                 })
                 continue
 
+            raw_target_status = upd.get("status")
+            target_status = str(raw_target_status).strip().lower() if raw_target_status is not None and str(raw_target_status).strip() else None
+            if target_status is not None and target_status not in valid_statuses:
+                errors.append({
+                    "control_id": cid,
+                    "name": ctrl.get_name(),
+                    "error": f"Invalid status '{target_status}'. Expected one of {', '.join(valid_statuses)}.",
+                })
+                continue
+
             upd_notes = upd.get("commitment_notes")
             if upd_notes is not None:
                 upd_notes = str(upd_notes).strip()
 
-            if target_state == "declined":
-                effective_just = upd_notes or prev_info["decline_justification"]
+            upd_obs = upd.get("observation")
+            if upd_obs is not None:
+                upd_obs = str(upd_obs).strip()
+
+            upd_eta = upd.get("eta")
+            if upd_eta is not None:
+                upd_eta = str(upd_eta).strip()[:10] or ""
+
+            # Adapt high-level commitment_state requests to the active governance mode
+            if active_mode == SBD_GOVERNANCE_MODE_SOLO_STATUS and target_state is not None:
+                if target_state == "declined":
+                    target_status = "deprecated"
+                    if upd_notes and not upd_obs:
+                        upd_obs = upd_notes
+                    upd_notes = None
+                elif target_state == "fulfilled":
+                    target_status = "active"
+                elif target_state == "committed":
+                    if prev_info["status"] in ("deprecated", "--", ""):
+                        target_status = "to_do"
+                    if upd_notes and not upd_obs:
+                        upd_obs = upd_notes
+                    upd_notes = None
+                elif target_state == "in_negotiation":
+                    target_status = "to_do"
+                    if upd_eta is None:
+                        upd_eta = ""
+                target_state = None
+            elif active_mode == SBD_GOVERNANCE_MODE_SOLO_HYBRID and target_state is not None:
+                # In solo_hybrid, CISO is the accountable owner: avoid SoD-blocked closing transitions
+                # ('fulfilled' / 'declined') by updating status + observation directly instead.
+                if target_state == "fulfilled":
+                    target_status = "active"
+                    target_state = None
+                elif target_state == "declined":
+                    target_status = "deprecated"
+                    if upd_notes and not upd_obs:
+                        upd_obs = upd_notes
+                    target_state = None
+
+            is_declining = target_state == "declined" or target_status == "deprecated"
+            if is_declining:
+                effective_just = upd_obs or upd_notes or prev_info["decline_justification"]
                 if not effective_just:
                     errors.append({
                         "control_id": cid,
                         "name": ctrl.get_name(),
-                        "error": "Written justification (commitment_notes) is required when declining a control.",
+                        "error": "Written justification (commitment_notes or observation) is required when declining a control.",
                     })
                     continue
-
-            upd_eta = upd.get("eta")
-            if upd_eta is not None:
-                upd_eta = str(upd_eta).strip()[:10] or None
 
             upd_date = upd.get("commitment_date")
             if upd_date is not None:
@@ -5536,6 +5949,8 @@ class ExamplesManager:
             upd_owner_email = str(upd.get("owner_email") or "").strip()
             if upd_owner_email:
                 u_id = user_dict.get_user_id_from_email(upd_owner_email) if hasattr(user_dict, "get_user_id_from_email") else None
+                if not u_id and hasattr(user_dict, "get_id_from_email"):
+                    u_id = user_dict.get_id_from_email(upd_owner_email)
                 actor_id = None
                 if hasattr(self, "resolve_actor_id"):
                     try:
@@ -5556,29 +5971,36 @@ class ExamplesManager:
                     continue
                 upd_owner_ids = [resolved_owner]
 
-            res = applied_control_dict.update_commitment(
-                control_id=cid,
-                commitment_state=target_state,
-                eta=upd_eta,
-                commitment_notes=upd_notes,
-                commitment_date=upd_date,
-                owner_ids=upd_owner_ids,
-                sync_status=sync_status,
-            )
+            update_kwargs: dict[str, Any] = {
+                "control_id": cid,
+                "commitment_state": target_state,
+                "eta": upd_eta,
+                "commitment_notes": upd_notes,
+                "commitment_date": upd_date,
+                "owner_ids": upd_owner_ids,
+                "sync_status": sync_status,
+            }
+            if target_status is not None:
+                update_kwargs["status"] = target_status
+            if upd_obs is not None:
+                update_kwargs["observation"] = upd_obs
+
+            res = applied_control_dict.update_commitment(**update_kwargs)
 
             if isinstance(res, dict) and not res.get("error"):
-                if target_state is not None and (target_state == "declined" or prev_info["is_declined"]):
+                if is_declining or (prev_info["is_declined"] and (target_state is not None or target_status is not None)):
                     decline_touched = True
                 updated_controls.append({
                     "id": cid,
                     "name": ctrl.get_name(),
                     "previous_commitment_state": prev_info["commitment_state"],
                     "commitment_state": str(res.get("commitment_state") or target_state or prev_info["commitment_state"]).strip().lower(),
-                    "status": str(res.get("status") or prev_info["status"]).strip().lower(),
+                    "status": str(res.get("status") or target_status or prev_info["status"]).strip().lower(),
                     "eta": res.get("eta") if "eta" in res else (upd_eta or prev_info["eta"]),
                     "committed_eta": res.get("committed_eta"),
                     "commitment_date": res.get("commitment_date") or upd_date,
                     "commitment_notes": res.get("commitment_notes") if "commitment_notes" in res else upd_notes,
+                    "observation": res.get("observation") if "observation" in res else upd_obs,
                 })
             else:
                 friendly_err, err_code = self._format_commitment_api_error(res, prev_info=prev_info)
@@ -5608,10 +6030,11 @@ class ExamplesManager:
             app_name=app_name,
             framework_ref_or_name=framework_ref_or_name,
             include_details=False,
+            governance_mode=active_mode,
         )
 
         # Materialize Asset lifecycle_stage for pre-production apps:
-        # 'implementing' once Gate 1 passes (all controls committed/declined), else 'planned'.
+        # 'implementing' once Gate 1 passes (all controls committed/agreed/declined), else 'planned'.
         synced_asset_stage = None
         if summary.get("is_pre_production") and asset_id:
             if summary.get("commitment_ready"):
@@ -5626,6 +6049,7 @@ class ExamplesManager:
 
         return {
             "app_name": app_name,
+            "governance_mode": active_mode,
             "updated_count": len(updated_controls),
             "failed_count": len(errors),
             "updated_controls": updated_controls,
@@ -5761,6 +6185,7 @@ class ExamplesManager:
         as_of_date: str | None = None,
         strict: bool = False,
         conditional_max_eta_days: int = 90,
+        governance_mode: str | None = None,
     ) -> dict[str, Any]:
         """Evaluate tiered Go-Live readiness for a design-phase (`To be built`) application.
 
@@ -5795,6 +6220,10 @@ class ExamplesManager:
         """
         from datetime import date, datetime, timedelta, timezone
         from classes.controls.applied import DECLINED_CONTROL_STATUSES
+
+        active_mode = self.resolve_governance_mode(governance_mode)
+        mode_info = SBD_GOVERNANCE_MODES[active_mode]
+        uses_native_commitments = bool(mode_info["uses_native_commitments"])
 
         if as_of_date:
             ref_date = date.fromisoformat(str(as_of_date).strip()[:10])
@@ -5930,7 +6359,7 @@ class ExamplesManager:
                     declined_without_justification.append(entry)
             elif st == "active":
                 active_controls.append(entry)
-                if c_info["has_commitment_field"] and c_state in ("in_negotiation", "committed"):
+                if active_mode == SBD_GOVERNANCE_MODE_TWO_USER and c_info["has_commitment_field"] and c_state in ("in_negotiation", "committed"):
                     unfulfilled_active_controls.append(entry)
             else:
                 open_controls.append(entry)
@@ -5945,9 +6374,13 @@ class ExamplesManager:
                     except ValueError:
                         eta_date = None
 
-                # Commitment check: when native commitment_state is tracked, open controls
-                # still in 'in_negotiation' or '--' are uncommitted and cannot qualify for Conditional Go-Live.
-                is_uncommitted = c_info["has_commitment_field"] and c_state in ("--", "in_negotiation")
+                # Gate 1 commitment/agreement check adapts to the active governance mode:
+                # - two_user / solo_hybrid: requires native commitment_state out of 'in_negotiation' / '--'.
+                # - solo_status: uses target ETA presence as Gate 1 design agreement (no native commitment_state).
+                if uses_native_commitments:
+                    is_uncommitted = c_info["has_commitment_field"] and c_state in ("--", "in_negotiation")
+                else:
+                    is_uncommitted = eta_date is None
                 if is_uncommitted:
                     uncommitted_controls.append(entry)
 
@@ -6033,10 +6466,16 @@ class ExamplesManager:
                 )
 
         if uncommitted_controls:
-            blockers.append(
-                f"{len(uncommitted_controls)} open control(s) have not been formally committed yet "
-                "(commitment_state is 'in_negotiation' or '--'). Commit or decline them before Go-Live."
-            )
+            if uses_native_commitments:
+                blockers.append(
+                    f"{len(uncommitted_controls)} open control(s) have not been formally committed yet "
+                    "(commitment_state is 'in_negotiation' or '--'). Commit or decline them before Go-Live."
+                )
+            else:
+                blockers.append(
+                    f"{len(uncommitted_controls)} open control(s) are missing a target ETA (Gate 1 design agreement). "
+                    "Set a target ETA or decline ('deprecated' with justification) them before Go-Live."
+                )
 
         if conditional_open_controls:
             cond_etas = sorted(c["eta"] for c in conditional_open_controls if c.get("eta"))
@@ -6140,6 +6579,8 @@ class ExamplesManager:
             "perimeter_id": perimeter_id,
             "asset_id": asset_id,
             "compliance_assessment_id": ca_id,
+            "governance_mode": active_mode,
+            "governance_mode_info": dict(mode_info),
             "lifecycle_stage": lifecycle_stage,
             "asset_lifecycle_stage": asset_lifecycle_stage,
             "expected_asset_lifecycle_stage": expected_asset_lifecycle_stage,
@@ -6197,6 +6638,7 @@ class ExamplesManager:
         as_of_date: str | None = None,
         strict: bool = False,
         conditional_max_eta_days: int = 90,
+        governance_mode: str | None = None,
     ) -> dict[str, Any]:
         """Promote a design-phase (`To be built`) application to production (`Existing app`).
 
@@ -6229,17 +6671,22 @@ class ExamplesManager:
         """
         from datetime import datetime, timezone
 
+        active_mode = self.resolve_governance_mode(governance_mode)
+        mode_info = SBD_GOVERNANCE_MODES[active_mode]
+
         readiness = self.check_go_live_readiness(
             app_name=app_name,
             framework_ref_or_name=framework_ref_or_name,
             as_of_date=as_of_date,
             strict=strict,
             conditional_max_eta_days=conditional_max_eta_days,
+            governance_mode=active_mode,
         )
 
         if not readiness["ready"] and not force:
             return {
                 "app_name": app_name,
+                "governance_mode": active_mode,
                 "promoted": False,
                 "blocked": True,
                 "forced": False,
@@ -6383,6 +6830,7 @@ class ExamplesManager:
             )
             return {
                 "app_name": app_name,
+                "governance_mode": active_mode,
                 "promoted": False,
                 "would_promote": True,
                 "blocked": False,
@@ -6426,11 +6874,17 @@ class ExamplesManager:
         synced_stage = self._sync_asset_lifecycle_stage(asset_dict, asset_id, "active")
 
         # 5. Best-effort sync active controls whose commitment_state is still 'committed'/'in_negotiation' -> 'fulfilled'
+        #    (Only runs in Two-User mode where an independent reviewer closes commitments; skipped in Solo Hybrid & Solo Status-Only.)
         fulfilled_synced_count = 0
         fulfilled_sync_warnings: list[str] = []
         applied_control_dict = data.get("applied_control_dict")
         unfulfilled_active = list(readiness.get("unfulfilled_active_controls") or [])
-        if applied_control_dict and hasattr(applied_control_dict, "update_commitment") and unfulfilled_active:
+        if (
+            mode_info.get("auto_fulfill_on_promote", True)
+            and applied_control_dict
+            and hasattr(applied_control_dict, "update_commitment")
+            and unfulfilled_active
+        ):
             for ctrl_item in unfulfilled_active:
                 cid = ctrl_item.get("id")
                 if not cid:
@@ -6471,6 +6925,7 @@ class ExamplesManager:
         )
         return {
             "app_name": app_name,
+            "governance_mode": active_mode,
             "promoted": True,
             "blocked": False,
             "forced": force and not readiness["ready"],

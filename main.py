@@ -328,6 +328,7 @@ def create_audit_demo_ui(
     framework_ref_or_name: str | None = None,
     domain_name: str | None = None,
     implementation_groups: list[str] | None = None,
+    control_owner_email: str | None = None,
 ):
     """Create an application and assign its compliance assessment to a user (interactive audit demo)."""
     ok, msg = manager.test_connection()
@@ -385,10 +386,10 @@ def create_audit_demo_ui(
                 return
             domain_name = dom_input or default_domain
 
-    # 2. Prompt for User Email
+    # 2. Prompt for Respondent Email
     if not user_email:
         while True:
-            email_input = input("Enter user email to assign the compliance assessment to (or 'c' to cancel): ").strip()
+            email_input = input("Enter respondent email to assign the compliance assessment to (or 'c' to cancel): ").strip()
             if email_input.lower() in ("c", "cancel"):
                 print("Operation canceled.")
                 return
@@ -396,6 +397,20 @@ def create_audit_demo_ui(
                 user_email = email_input.lower()
                 break
             print("[!] Please enter a valid email address (e.g. respondent@example.com).")
+
+    # 2b. Optional distinct Control Owner Email (only prompt during interactive demo)
+    if control_owner_email is None and is_interactive_demo:
+        try:
+            owner_input = input(
+                f"Enter accountable control owner email [default: {user_email}] (or 'c' to cancel): "
+            ).strip()
+        except (StopIteration, EOFError):
+            owner_input = ""
+        if owner_input.lower() in ("c", "cancel"):
+            print("Operation canceled.")
+            return
+        if owner_input and "@" in owner_input:
+            control_owner_email = owner_input.lower()
 
     # 3. Check if user already exists
     user_dict = manager._init_data().get("user_dict")
@@ -498,6 +513,8 @@ def create_audit_demo_ui(
             audit_call_kwargs["domain_name"] = domain_name
         if implementation_groups is not None:
             audit_call_kwargs["implementation_groups"] = implementation_groups
+        if control_owner_email is not None:
+            audit_call_kwargs["control_owner_email"] = control_owner_email
         res = manager.create_application_for_audit(**audit_call_kwargs)
         print("\n" + "=" * 80)
         print("          AUDIT DEMONSTRATION APPLICATION READY")
@@ -509,8 +526,13 @@ def create_audit_demo_ui(
         print(f" Target Framework:         {fw_display}{fw_ref_disp}")
         if res.get("selected_implementation_groups"):
             print(f" Implementation Groups:    {', '.join(res['selected_implementation_groups'])}")
-        print(f" Assigned User:            {res['user_email']} (ID: {res['user_id']})")
-        print(f" User Status:              {'Newly Created' if res.get('user_created') else 'Existing User Reused'}")
+        print(f" Respondent:               {res['user_email']} (ID: {res['user_id']})")
+        print(f" Respondent Status:        {'Newly Created' if res.get('user_created') else 'Existing User Reused'}")
+        if res.get("control_owner_email"):
+            co_status = "Newly Created" if res.get("control_owner_created") else (
+                "Same as Respondent" if res["control_owner_email"] == res["user_email"] else "Existing User Reused"
+            )
+            print(f" Control Owner:            {res['control_owner_email']} ({co_status})")
         print(f" TPRM External Entity:     {res['entity_id']}")
         print(f" TPRM Entity Assessment:   {res['entity_assessment_name']} (ID: {res['entity_assessment_id']})")
         print(f" Compliance Assessment:    {res['compliance_assessment_name']} (ID: {res['compliance_assessment_id']})")
@@ -1711,6 +1733,8 @@ def design_phase_controls_ui(
             owner_email=owner_email,
         )
         print(f"     [OK] Framework:              {res['framework']}")
+        if res.get("governance_mode"):
+            print(f"     [OK] Governance Mode:        {res['governance_mode']}")
         print(f"     [OK] Implementation Groups:  {', '.join(res['implementation_groups']) or 'None'}")
         if res.get("initial_priority") is not None:
             avail_note = (
@@ -1766,6 +1790,7 @@ def check_design_commitment_gate_ui(
             if res.get("commitment_ready")
             else ("IN NEGOTIATION" if res.get("commitment_gate_status") == "in_negotiation" else "BLOCKED")
         )
+        print(f"     Governance Mode:      {res.get('governance_mode', manager.resolve_governance_mode())}")
         print(f"     Gate 1 Status:        {gate_label}")
         print(
             f"     Commitment Progress:  {res.get('commitment_pct', 0)}% "
@@ -1810,31 +1835,37 @@ def check_design_commitment_gate_ui(
 def commit_design_controls_ui(
     manager: ExamplesManager,
     app_name: str,
-    commitment_state: str = "committed",
+    commitment_state: str | None = "committed",
     control_ids: list[str] | None = None,
     eta: str | None = None,
     commitment_notes: str | None = None,
     owner_email: str | None = None,
     framework_ref_or_name: str | None = None,
+    status: str | None = None,
 ):
-    """Update native CISO Assistant commitment state on design-phase controls."""
+    """Update commitment state and/or control status on design-phase controls."""
     ok, msg = manager.test_connection()
     if not ok:
         print(f"\n[ERROR] API Connection Failed: {msg}")
         return
 
+    mode = manager.resolve_governance_mode()
     scope_str = f"{len(control_ids)} control(s)" if control_ids else "all eligible controls"
-    print(f"\n---> Updating commitment state -> '{commitment_state}' for {scope_str} on {app_name}...")
+    action_label = f"status='{status}'" if status else f"commitment_state='{commitment_state}'"
+    print(f"\n---> Updating {action_label} ({mode}) for {scope_str} on {app_name}...")
     try:
-        res = manager.update_design_control_commitments(
-            app_name=app_name,
-            control_ids=control_ids,
-            commitment_state=commitment_state,
-            eta=eta,
-            commitment_notes=commitment_notes,
-            owner_email=owner_email,
-            framework_ref_or_name=framework_ref_or_name,
-        )
+        call_kwargs = {
+            "app_name": app_name,
+            "control_ids": control_ids,
+            "commitment_state": None if status else commitment_state,
+            "eta": eta,
+            "commitment_notes": commitment_notes,
+            "owner_email": owner_email,
+            "framework_ref_or_name": framework_ref_or_name,
+        }
+        if status:
+            call_kwargs["status"] = status
+        res = manager.update_design_control_commitments(**call_kwargs)
         print(f"     [OK] Updated Controls: {res['updated_count']}")
         for uc in res.get("updated_controls", []):
             print(
@@ -2274,16 +2305,32 @@ def interactive_menu(manager: ExamplesManager):
                 force = input("Force reload if already loaded? [y/N]: ").strip().lower() == "y"
                 load_framework_ui(manager, target=f_path, backup_type=b_type, force_reload=force)
         elif choice == "16":
-            print("\nSelect Design-Phase Controls, Commitments & Go-Live Gate action:")
-            print(" 1) Provision applicable controls ('to_do' + 'in_negotiation') from profiling/tracks")
-            print(" 2) Check Design Commitment Gate (Gate 1 — inspect native commitments & ETA drift)")
-            print(" 3) Update control commitments (Commit / Decline / Fulfill / Reopen)")
+            active_gm = manager.resolve_governance_mode()
+            print(f"\nSelect Design-Phase Controls, Commitments & Go-Live Gate action [Mode: {active_gm}]:")
+            print(" 1) Provision applicable controls from profiling/tracks")
+            print(" 2) Check Design Gate (Gate 1 — inspect commitments / ETA agreements & drift)")
+            print(" 3) Update control commitments or status (Commit / Active / Decline / Reopen)")
             print(" 4) Evaluate design decisions ('deprecated' / 'declined' controls -> Risk Scenarios)")
             print(" 5) Check Go-Live readiness gate (Gate 2 — read-only)")
             print(" 6) Promote to Production ('To be built' -> 'Existing app')")
-            d_choice = input("Enter choice [1-6, default: 1] (or 'c' to cancel): ").strip()
+            print(" 7) Switch SbD Governance Operating Model (two_user / solo_hybrid / solo_status)")
+            d_choice = input("Enter choice [1-7, default: 1] (or 'c' to cancel): ").strip()
             if d_choice.lower() in ("c", "cancel"):
                 pass
+            elif d_choice == "7":
+                print("\nAvailable SbD Governance Operating Models:")
+                print("  1) two_user    - PM commits (Gate 1), CISO verifies & fulfills (Gate 2) [Full native SoD]")
+                print("  2) solo_hybrid - Solo CISO (CISO as owner): Commit locks ETA baseline, close via status='active'")
+                print("  3) solo_status - Solo CISO (PM stays owner): Gate 1 & 2 run purely on status + ETA (no SoD)")
+                gm_pick = input(f"Select model [1-3 or name, current: {active_gm}]: ").strip().lower()
+                gm_map = {"1": "two_user", "2": "solo_hybrid", "3": "solo_status"}
+                gm_val = gm_map.get(gm_pick, gm_pick)
+                if gm_val:
+                    try:
+                        updated_gm = manager.set_governance_mode(gm_val)
+                        print(f"\n[OK] Active SbD Governance Model set to: {updated_gm['governance_mode']} — {updated_gm['active_mode_info']['label']}")
+                    except ValueError as ve:
+                        print(f"\n[ERROR] {ve}")
             elif d_choice == "2":
                 app_n = input("Enter application name: ").strip()
                 if app_n:
@@ -2292,15 +2339,21 @@ def interactive_menu(manager: ExamplesManager):
             elif d_choice == "3":
                 app_n = input("Enter application name: ").strip()
                 if app_n:
-                    c_st = input("Target commitment_state [committed/declined/fulfilled/in_negotiation, default: committed]: ").strip().lower() or "committed"
+                    if active_gm == "solo_status":
+                        st_val = input("Target control status [to_do/in_progress/active/deprecated, or Enter for ETA-only]: ").strip().lower() or None
+                        c_st = None
+                    else:
+                        st_val = input("Direct control status override [active/in_progress/deprecated, or Enter to use commitment_state]: ").strip().lower() or None
+                        c_st = None if st_val else (input("Target commitment_state [committed/declined/fulfilled/in_negotiation, default: committed]: ").strip().lower() or "committed")
                     c_ids_raw = input("Control UUIDs (comma-separated, or Enter for all eligible): ").strip()
                     c_ids = [x.strip() for x in c_ids_raw.split(",") if x.strip()] if c_ids_raw else None
                     eta_val = input("Target ETA (YYYY-MM-DD, optional): ").strip() or None
-                    notes_val = input("Commitment notes / decline justification (required for declined): ").strip() or None
+                    notes_val = input("Commitment notes / decline justification (required for declined/deprecated): ").strip() or None
                     commit_design_controls_ui(
                         manager,
                         app_name=app_n,
                         commitment_state=c_st,
+                        status=st_val,
                         control_ids=c_ids,
                         eta=eta_val,
                         commitment_notes=notes_val,
@@ -2337,12 +2390,14 @@ def interactive_menu(manager: ExamplesManager):
                     grps_raw = input("Explicit implementation groups (comma-separated, or Enter to auto-detect): ").strip()
                     grps = [g.strip() for g in grps_raw.split(",") if g.strip()] if grps_raw else None
                     eta_val = input("Target Go-Live ETA (YYYY-MM-DD, optional): ").strip() or None
+                    owner_val = input("Accountable control owner email (optional, Enter for intake/perimeter owner): ").strip() or None
                     design_phase_controls_ui(
                         manager,
                         app_name=app_n,
                         framework_ref_or_name=fw_n,
                         implementation_groups=grps,
                         eta=eta_val,
+                        owner_email=owner_val,
                     )
         elif choice in ("0", "q", "exit"):
             print("\nGoodbye!")
@@ -2403,8 +2458,15 @@ def main():
     )
     parser.add_argument(
         "--user",
+        "--respondent",
+        dest="user",
         metavar="EMAIL",
-        help="User email to assign the compliance assessment to (used with --create-audit).",
+        help="Respondent user email assigned to answer the compliance assessment (used with --create-audit / --assign-groups).",
+    )
+    parser.add_argument(
+        "--control-owner",
+        metavar="EMAIL",
+        help="Accountable control owner email for the Asset, Perimeter, and provisioned controls (used with --create-audit, --design-controls, --commit-controls; defaults to --user/--respondent when omitted).",
     )
     parser.add_argument(
         "--framework",
@@ -2597,10 +2659,22 @@ def main():
         help="Update native commitment_state on design-phase controls (use with --commitment-state, --control-ids, --eta, --commitment-notes).",
     )
     parser.add_argument(
+        "--governance-mode",
+        choices=["two_user", "solo_hybrid", "solo_status"],
+        default=None,
+        help="SbD governance operating model: 'two_user' (PM commits, CISO fulfills — full SoD), 'solo_hybrid' (CISO commits ETA baseline, closes via status='active'), or 'solo_status' (PM stays owner, status + ETA only).",
+    )
+    parser.add_argument(
         "--commitment-state",
         choices=["in_negotiation", "committed", "declined", "fulfilled", "--"],
         default="committed",
         help="Target native commitment_state used with --commit-controls (default: committed).",
+    )
+    parser.add_argument(
+        "--control-status",
+        choices=["to_do", "in_progress", "active", "deprecated", "on_hold"],
+        default=None,
+        help="Optional direct control status update for --commit-controls (useful in solo_hybrid / solo_status modes).",
     )
     parser.add_argument(
         "--control-ids",
@@ -2673,7 +2747,15 @@ def main():
                 webbrowser.open(url)
             except Exception:
                 pass
-        web_app = create_app()
+        web_mgr = (
+            ExamplesManager(
+                folder_name=args.domain if args.domain else EXAMPLE_FOLDER_NAME,
+                governance_mode=args.governance_mode,
+            )
+            if args.governance_mode or args.domain
+            else None
+        )
+        web_app = create_app(manager=web_mgr)
         web_app.run(host=args.web_host, port=args.web_port, debug=False)
         return
 
@@ -2681,7 +2763,10 @@ def main():
         run_pipeline()
         return
 
-    manager = ExamplesManager(folder_name=args.domain if args.domain else EXAMPLE_FOLDER_NAME)
+    manager = ExamplesManager(
+        folder_name=args.domain if args.domain else EXAMPLE_FOLDER_NAME,
+        governance_mode=args.governance_mode,
+    )
 
     # CLI mode
     if args.offline:
@@ -2779,6 +2864,8 @@ def main():
             audit_call_kwargs["domain_name"] = args.domain
         if ig_list is not None:
             audit_call_kwargs["implementation_groups"] = ig_list
+        if args.control_owner:
+            audit_call_kwargs["control_owner_email"] = args.control_owner
         create_audit_demo_ui(
             manager,
             **audit_call_kwargs,
@@ -2797,7 +2884,7 @@ def main():
             framework_ref_or_name=args.framework,
             implementation_groups=ig_list,
             eta=args.eta,
-            owner_email=args.user,
+            owner_email=args.control_owner or args.user,
         )
         return
 
@@ -2814,11 +2901,12 @@ def main():
         commit_design_controls_ui(
             manager,
             app_name=args.commit_controls,
-            commitment_state=args.commitment_state,
+            commitment_state=None if args.control_status else args.commitment_state,
+            status=args.control_status,
             control_ids=ctrl_ids,
             eta=args.eta,
             commitment_notes=args.commitment_notes or args.notes,
-            owner_email=args.user,
+            owner_email=args.control_owner or args.user,
             framework_ref_or_name=args.framework,
         )
         return

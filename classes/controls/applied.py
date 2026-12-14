@@ -828,13 +828,18 @@ class AppliedControlDict:
         commitment_date=None,
         owner_ids=None,
         sync_status=True,
+        status=None,
+        observation=None,
     ):
-        """Update native CISO Assistant commitment fields on an applied control.
+        """Update commitment and/or status fields on an applied control.
 
-        When ``sync_status=True`` and ``commitment_state`` is provided, keeps ``status`` aligned:
-        - ``declined`` -> ``status='deprecated'`` (and mirrors notes into ``observation`` if empty)
-        - ``fulfilled`` -> ``status='active'``
-        - ``committed`` / ``in_negotiation`` -> ``status='to_do'`` when previously ``deprecated`` or ``--``
+        Supports all 3 SbD governance models:
+        - ``two_user``: updates native ``commitment_state`` and syncs ``status`` when ``sync_status=True``.
+        - ``solo_hybrid``: updates ``commitment_state`` for commits/reopens, and updates ``status`` /
+          ``observation`` directly for completion (``active``) or declines (``deprecated``) without
+          tripping Four-Eyes SoD closure blocks.
+        - ``solo_status``: updates ``status``, ``eta``, and ``observation`` directly without touching
+          ``commitment_state``.
         """
         norm_state = None
         if commitment_state is not None:
@@ -844,6 +849,15 @@ class AppliedControlDict:
                     f"Invalid commitment_state {commitment_state!r}. Expected one of: {', '.join(COMMITMENT_STATES)}"
                 )
 
+        norm_status = None
+        if status is not None:
+            norm_status = str(status or '').strip().lower()
+            valid_statuses = ("--", "to_do", "in_progress", "active", "deprecated", "on_hold")
+            if norm_status not in valid_statuses:
+                raise ValueError(
+                    f"Invalid status {status!r}. Expected one of: {', '.join(valid_statuses)}"
+                )
+
         ctrl = self.controls.get(control_id)
         cur_json = ctrl.get_json() if ctrl else {}
         cur_status = str(cur_json.get("status") or "").strip().lower()
@@ -851,10 +865,14 @@ class AppliedControlDict:
         payload = {}
         if norm_state is not None:
             payload["commitment_state"] = norm_state
+        if norm_status is not None:
+            payload["status"] = norm_status
         if eta is not None:
             payload["eta"] = eta or None
         if commitment_notes is not None:
             payload["commitment_notes"] = commitment_notes
+        if observation is not None:
+            payload["observation"] = observation
         if commitment_date is not None:
             payload["commitment_date"] = commitment_date or None
         if owner_ids is not None:
@@ -863,11 +881,11 @@ class AppliedControlDict:
         if not payload:
             return cur_json
 
-        if sync_status and norm_state is not None:
+        if sync_status and norm_state is not None and norm_status is None:
             if norm_state == "declined":
                 payload["status"] = "deprecated"
                 cur_obs = str(cur_json.get("observation") or "").strip()
-                if commitment_notes and not cur_obs:
+                if commitment_notes and not cur_obs and observation is None:
                     payload["observation"] = str(commitment_notes).strip()
             elif norm_state == "fulfilled":
                 payload["status"] = "active"

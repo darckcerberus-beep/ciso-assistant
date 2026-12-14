@@ -1777,7 +1777,7 @@ class TestYamlIntegrity(unittest.TestCase):
         self.assertEqual(len(appsec_fw["scenarios"]), 46)
         self.assertEqual(len(appsec_fw["threats"]), 9)
         self.assertEqual(len(appsec_fw["vulns"]), 20)
-        self.assertEqual(len(appsec_fw["ref_ctrls"]), 28)
+        self.assertEqual(len(appsec_fw["ref_ctrls"]), 29)
 
         # 5. Universal IAM nodes are grouped under the 'baseline' track
         for ref_id in ["authentication_and_mfa", "access_control_and_rbac"]:
