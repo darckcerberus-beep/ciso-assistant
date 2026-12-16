@@ -606,6 +606,7 @@
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <input id="sbd-bulk-eta" type="date" title="Optional ETA applied on bulk action" class="px-2.5 py-1.5 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-cyan-500">
+            <input id="sbd-bulk-comment" type="text" placeholder="Optional comment..." title="Optional comment applied on bulk action" class="px-2.5 py-1.5 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 w-44">
             <button type="button" id="sbd-bulk-selected-btn" onclick="bulkCommitSbdControls(false)" class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition">
               Commit Selected
             </button>
@@ -638,6 +639,7 @@
             <button type="button" onclick="setSbdCommitmentFilter('committed')" data-filter="committed" class="sbd-cfilter px-2.5 py-1 rounded-md border border-slate-700 bg-surface-800 text-slate-300">Committed</button>
             <button type="button" onclick="setSbdCommitmentFilter('fulfilled')" data-filter="fulfilled" class="sbd-cfilter px-2.5 py-1 rounded-md border border-slate-700 bg-surface-800 text-slate-300">Fulfilled</button>
             <button type="button" onclick="setSbdCommitmentFilter('declined')" data-filter="declined" class="sbd-cfilter px-2.5 py-1 rounded-md border border-slate-700 bg-surface-800 text-slate-300">Declined</button>
+            <button type="button" onclick="setSbdCommitmentFilter('not_applicable')" data-filter="not_applicable" class="sbd-cfilter px-2.5 py-1 rounded-md border border-slate-700 bg-surface-800 text-slate-300">Not Applicable (N/A)</button>
             <button type="button" onclick="setSbdCommitmentFilter('slipped')" data-filter="slipped" class="sbd-cfilter px-2.5 py-1 rounded-md border border-slate-700 bg-surface-800 text-slate-300">ETA Slipped</button>
           </div>
           <span id="sbd-commit-status-msg" class="text-[11px] text-slate-400"></span>
@@ -3784,18 +3786,22 @@
       const controls = (CURRENT_SBD_COMMITMENTS && CURRENT_SBD_COMMITMENTS.controls) || [];
       const filtered = controls.filter(c => {
         if (SBD_COMMITMENT_FILTER === "pending") {
+          if (c.is_not_applicable) return false;
           if (mode === "solo_status") return !c.eta && c.status !== "active" && !c.is_declined;
           return c.commitment_state === "in_negotiation" || c.commitment_state === "--";
         }
         if (SBD_COMMITMENT_FILTER === "committed") {
+          if (c.is_not_applicable) return false;
           if (mode === "solo_status") return Boolean(c.eta) && c.status !== "active" && !c.is_declined;
           return c.commitment_state === "committed";
         }
         if (SBD_COMMITMENT_FILTER === "fulfilled") {
+          if (c.is_not_applicable) return false;
           if (mode !== "two_user") return c.status === "active";
           return c.commitment_state === "fulfilled";
         }
-        if (SBD_COMMITMENT_FILTER === "declined") return Boolean(c.is_declined);
+        if (SBD_COMMITMENT_FILTER === "declined") return Boolean(c.is_declined) && !c.is_not_applicable;
+        if (SBD_COMMITMENT_FILTER === "not_applicable") return Boolean(c.is_not_applicable);
         if (SBD_COMMITMENT_FILTER === "slipped") return Boolean(c.eta_slipped);
         return true;
       });
@@ -3815,33 +3821,40 @@
         const ownerList = (c.owners || []).filter(Boolean).join(", ");
         const ownerLine = ownerList ? `<div class="text-[10px] text-slate-400">Owner: ${escapeHtml(ownerList)}</div>` : `<div class="text-[10px] text-slate-500">Owner: Unassigned</div>`;
 
-        const stateCellHtml = mode === "solo_status"
-          ? `${_renderStatusBadge(c.status)}${c.eta ? `<div class="text-[10px] text-emerald-400/80 mt-0.5">ETA agreed</div>` : (c.status !== "active" && !c.is_declined ? `<div class="text-[10px] text-amber-400/80 mt-0.5">Needs ETA</div>` : "")}`
-          : `${_renderCommitmentBadge(c.commitment_state)}${mode === "solo_hybrid" ? `<div class="mt-1">${_renderStatusBadge(c.status)}</div>` : ""}${committedBy}`;
+        const naBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-slate-700/60 text-slate-300 border-slate-500/40">Not Applicable (N/A)</span>`;
+        const stateCellHtml = c.is_not_applicable
+          ? `${naBadge}<div class="text-[10px] text-slate-400 mt-0.5">No risk raised</div>`
+          : (mode === "solo_status"
+            ? `${_renderStatusBadge(c.status)}${c.eta ? `<div class="text-[10px] text-emerald-400/80 mt-0.5">ETA agreed</div>` : (c.status !== "active" && !c.is_declined ? `<div class="text-[10px] text-amber-400/80 mt-0.5">Needs ETA</div>` : "")}`
+            : `${_renderCommitmentBadge(c.commitment_state)}${mode === "solo_hybrid" ? `<div class="mt-1">${_renderStatusBadge(c.status)}</div>` : ""}${committedBy}`);
 
         let actionsHtml = `<button type="button" onclick="quickAssignSbdOwner('${cidEsc}')" title="Assign accountable owner email" class="px-2 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 border border-indigo-500/30 text-[10px] font-medium transition">Owner</button>`;
+        actionsHtml += ` <button type="button" onclick="quickEditSbdComment('${cidEsc}')" title="Add or edit comment/observation" class="px-2 py-1 rounded bg-slate-700/50 hover:bg-slate-600/70 text-slate-200 border border-slate-600/50 text-[10px] font-medium transition">Note</button>`;
         if (mode === "two_user") {
           actionsHtml += `
-            ${c.commitment_state !== "committed" ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'committed')" class="px-2 py-1 rounded bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/30 text-[10px] font-medium transition">Commit</button>` : ""}
-            ${c.commitment_state !== "fulfilled" ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'fulfilled')" class="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-[10px] font-medium transition">Fulfill</button>` : ""}
-            ${!c.is_declined ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'declined')" class="px-2 py-1 rounded bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30 text-[10px] font-medium transition">Decline</button>` : ""}
-            ${c.commitment_state !== "in_negotiation" ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'in_negotiation')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-medium transition">Reopen</button>` : ""}
+            ${c.commitment_state !== "committed" || c.is_not_applicable ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'committed')" class="px-2 py-1 rounded bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/30 text-[10px] font-medium transition">Commit</button>` : ""}
+            ${c.commitment_state !== "fulfilled" && !c.is_not_applicable ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'fulfilled')" class="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-[10px] font-medium transition">Fulfill</button>` : ""}
+            ${!c.is_declined && !c.is_not_applicable ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'declined')" class="px-2 py-1 rounded bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30 text-[10px] font-medium transition">Decline</button>` : ""}
+            ${!c.is_not_applicable ? `<button type="button" onclick="quickMarkSbdNotApplicable('${cidEsc}')" title="Mark irrelevant / Not Applicable (no Risk Scenario raised)" class="px-2 py-1 rounded bg-slate-700/60 hover:bg-slate-600 text-slate-200 border border-slate-500/40 text-[10px] font-medium transition">N/A</button>` : ""}
+            ${c.commitment_state !== "in_negotiation" || c.is_not_applicable ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'in_negotiation')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-medium transition">Reopen</button>` : ""}
           `;
         } else if (mode === "solo_hybrid") {
           actionsHtml += `
-            ${c.commitment_state !== "committed" ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'committed')" class="px-2 py-1 rounded bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/30 text-[10px] font-medium transition">Commit</button>` : ""}
-            ${c.status !== "in_progress" && c.status !== "active" ? `<button type="button" onclick="quickUpdateSbdStatus('${cidEsc}', 'in_progress')" class="px-2 py-1 rounded bg-sky-600/20 hover:bg-sky-600/40 text-sky-300 border border-sky-500/30 text-[10px] font-medium transition">In Progress</button>` : ""}
-            ${c.status !== "active" ? `<button type="button" onclick="quickUpdateSbdStatus('${cidEsc}', 'active')" title="Close control via status='active' (keeps committed_eta intact without SoD Fulfill error)" class="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-[10px] font-medium transition">Mark Active</button>` : ""}
-            ${!c.is_declined ? `<button type="button" onclick="quickUpdateSbdStatus('${cidEsc}', 'deprecated')" class="px-2 py-1 rounded bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30 text-[10px] font-medium transition">Decline</button>` : ""}
-            ${c.commitment_state !== "in_negotiation" ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'in_negotiation')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-medium transition">Reopen</button>` : ""}
+            ${c.commitment_state !== "committed" || c.is_not_applicable ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'committed')" class="px-2 py-1 rounded bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/30 text-[10px] font-medium transition">Commit</button>` : ""}
+            ${c.status !== "in_progress" && c.status !== "active" && !c.is_not_applicable ? `<button type="button" onclick="quickUpdateSbdStatus('${cidEsc}', 'in_progress')" class="px-2 py-1 rounded bg-sky-600/20 hover:bg-sky-600/40 text-sky-300 border border-sky-500/30 text-[10px] font-medium transition">In Progress</button>` : ""}
+            ${c.status !== "active" && !c.is_not_applicable ? `<button type="button" onclick="quickUpdateSbdStatus('${cidEsc}', 'active')" title="Close control via status='active' (keeps committed_eta intact without SoD Fulfill error)" class="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-[10px] font-medium transition">Mark Active</button>` : ""}
+            ${!c.is_declined && !c.is_not_applicable ? `<button type="button" onclick="quickUpdateSbdStatus('${cidEsc}', 'deprecated')" class="px-2 py-1 rounded bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30 text-[10px] font-medium transition">Decline</button>` : ""}
+            ${!c.is_not_applicable ? `<button type="button" onclick="quickMarkSbdNotApplicable('${cidEsc}')" title="Mark irrelevant / Not Applicable (no Risk Scenario raised)" class="px-2 py-1 rounded bg-slate-700/60 hover:bg-slate-600 text-slate-200 border border-slate-500/40 text-[10px] font-medium transition">N/A</button>` : ""}
+            ${c.commitment_state !== "in_negotiation" || c.is_not_applicable ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'in_negotiation')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-medium transition">Reopen</button>` : ""}
           `;
         } else {
           actionsHtml += `
             <button type="button" onclick="quickSetSbdEta('${cidEsc}')" class="px-2 py-1 rounded bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/30 text-[10px] font-medium transition">Set ETA</button>
-            ${c.status !== "in_progress" && c.status !== "active" ? `<button type="button" onclick="quickUpdateSbdStatus('${cidEsc}', 'in_progress')" class="px-2 py-1 rounded bg-sky-600/20 hover:bg-sky-600/40 text-sky-300 border border-sky-500/30 text-[10px] font-medium transition">In Progress</button>` : ""}
-            ${c.status !== "active" ? `<button type="button" onclick="quickUpdateSbdStatus('${cidEsc}', 'active')" class="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-[10px] font-medium transition">Mark Active</button>` : ""}
-            ${!c.is_declined ? `<button type="button" onclick="quickUpdateSbdStatus('${cidEsc}', 'deprecated')" class="px-2 py-1 rounded bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30 text-[10px] font-medium transition">Decline</button>` : ""}
-            ${c.status !== "to_do" ? `<button type="button" onclick="quickUpdateSbdStatus('${cidEsc}', 'to_do')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-medium transition">Reset</button>` : ""}
+            ${c.status !== "in_progress" && c.status !== "active" && !c.is_not_applicable ? `<button type="button" onclick="quickUpdateSbdStatus('${cidEsc}', 'in_progress')" class="px-2 py-1 rounded bg-sky-600/20 hover:bg-sky-600/40 text-sky-300 border border-sky-500/30 text-[10px] font-medium transition">In Progress</button>` : ""}
+            ${c.status !== "active" && !c.is_not_applicable ? `<button type="button" onclick="quickUpdateSbdStatus('${cidEsc}', 'active')" class="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-[10px] font-medium transition">Mark Active</button>` : ""}
+            ${!c.is_declined && !c.is_not_applicable ? `<button type="button" onclick="quickUpdateSbdStatus('${cidEsc}', 'deprecated')" class="px-2 py-1 rounded bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30 text-[10px] font-medium transition">Decline</button>` : ""}
+            ${!c.is_not_applicable ? `<button type="button" onclick="quickMarkSbdNotApplicable('${cidEsc}')" title="Mark irrelevant / Not Applicable (no Risk Scenario raised)" class="px-2 py-1 rounded bg-slate-700/60 hover:bg-slate-600 text-slate-200 border border-slate-500/40 text-[10px] font-medium transition">N/A</button>` : ""}
+            ${c.status !== "to_do" || c.is_not_applicable ? `<button type="button" onclick="quickUpdateSbdStatus('${cidEsc}', 'to_do')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-medium transition">Reset</button>` : ""}
           `;
         }
 
@@ -3921,6 +3934,53 @@
       }
     }
 
+    async function quickMarkSbdNotApplicable(controlId) {
+      const appName = _getSbdAppName();
+      if (!appName) return;
+      const controls = (CURRENT_SBD_COMMITMENTS && CURRENT_SBD_COMMITMENTS.controls) || [];
+      const ctrl = controls.find(c => c.id === controlId);
+      const existingJust = (ctrl && (ctrl.not_applicable_justification || ctrl.observation || ctrl.commitment_notes)) || "";
+      const reason = prompt("Written rationale for marking this control Not Applicable (irrelevant — no Risk Scenario will be raised):", existingJust);
+      if (reason === null) return;
+      if (!reason.trim()) {
+        alert("A written rationale is required when marking a control Not Applicable.");
+        return;
+      }
+      await submitSbdCommitmentPayload({
+        app_name: appName,
+        updates: [{ control_id: controlId, not_applicable: true, observation: reason.trim() }],
+      });
+    }
+
+    function _applyOptionalSbdComment(upd, commentText) {
+      const cleaned = (commentText || "").trim();
+      if (!cleaned) return;
+      if (CURRENT_SBD_GOVERNANCE_MODE === "solo_status") {
+        upd.observation = cleaned;
+      } else {
+        upd.commitment_notes = cleaned;
+        upd.observation = cleaned;
+      }
+    }
+
+    async function quickEditSbdComment(controlId) {
+      const appName = _getSbdAppName();
+      if (!appName) return;
+      const controls = (CURRENT_SBD_COMMITMENTS && CURRENT_SBD_COMMITMENTS.controls) || [];
+      const ctrl = controls.find(c => c.id === controlId);
+      const existingNote = (ctrl && (ctrl.commitment_notes || ctrl.observation)) || "";
+      const note = prompt("Comment / observation for this control:", existingNote);
+      if (note === null) return;
+      const upd = { control_id: controlId };
+      if (CURRENT_SBD_GOVERNANCE_MODE === "solo_status") {
+        upd.observation = note.trim();
+      } else {
+        upd.commitment_notes = note.trim();
+        upd.observation = note.trim();
+      }
+      await submitSbdCommitmentPayload({ app_name: appName, updates: [upd], evaluate_after: false });
+    }
+
     async function quickUpdateSbdStatus(controlId, targetStatus) {
       const appName = _getSbdAppName();
       if (!appName) return;
@@ -3940,6 +4000,11 @@
         if (CURRENT_SBD_GOVERNANCE_MODE === "solo_hybrid") {
           upd.commitment_notes = reason.trim();
         }
+      } else {
+        const existingNote = (ctrl && (ctrl.observation || ctrl.commitment_notes)) || "";
+        const note = prompt(`Optional comment for setting status to '${targetStatus}' (leave blank to skip):`, existingNote);
+        if (note === null) return;
+        _applyOptionalSbdComment(upd, note);
       }
       await submitSbdCommitmentPayload({ app_name: appName, updates: [upd], evaluate_after: true });
     }
@@ -3956,6 +4021,10 @@
       if (ctrl && (ctrl.status === "deprecated" || ctrl.status === "--")) {
         upd.status = "to_do";
       }
+      const existingNote = (ctrl && (ctrl.observation || ctrl.commitment_notes)) || "";
+      const note = prompt("Optional comment for this ETA update (leave blank to skip):", existingNote);
+      if (note === null) return;
+      _applyOptionalSbdComment(upd, note);
       await submitSbdCommitmentPayload({ app_name: appName, updates: [upd], evaluate_after: true });
     }
 
@@ -3990,11 +4059,17 @@
           return;
         }
         upd.commitment_notes = reason.trim();
-      } else if (targetState === "committed") {
-        const curEta = (ctrl && ctrl.eta) || (document.getElementById("sbd-bulk-eta")?.value || "");
-        const etaInput = prompt("Target ETA for this commitment (YYYY-MM-DD, leave blank to keep existing):", curEta);
-        if (etaInput === null) return;
-        if (etaInput.trim()) upd.eta = etaInput.trim();
+      } else {
+        if (targetState === "committed") {
+          const curEta = (ctrl && ctrl.eta) || (document.getElementById("sbd-bulk-eta")?.value || "");
+          const etaInput = prompt("Target ETA for this commitment (YYYY-MM-DD, leave blank to keep existing):", curEta);
+          if (etaInput === null) return;
+          if (etaInput.trim()) upd.eta = etaInput.trim();
+        }
+        const existingNote = (ctrl && (ctrl.commitment_notes || ctrl.observation)) || "";
+        const note = prompt(`Optional comment for '${targetState}' (leave blank to skip):`, existingNote);
+        if (note === null) return;
+        _applyOptionalSbdComment(upd, note);
       }
 
       await submitSbdCommitmentPayload({ app_name: appName, updates: [upd], evaluate_after: true });
@@ -4007,6 +4082,7 @@
         return;
       }
       let bulkEta = (document.getElementById("sbd-bulk-eta")?.value || "").trim() || null;
+      const bulkComment = (document.getElementById("sbd-bulk-comment")?.value || "").trim() || null;
       let controlIds = null;
       if (!commitAllPending) {
         controlIds = Array.from(document.querySelectorAll(".sbd-commit-row-chk:checked")).map(el => el.value);
@@ -4023,12 +4099,17 @@
         }
         const payload = { app_name: appName, eta: bulkEta, evaluate_after: false };
         if (controlIds) payload.control_ids = controlIds;
+        if (bulkComment) payload.observation = bulkComment;
         await submitSbdCommitmentPayload(payload);
         return;
       }
       const payload = { app_name: appName, commitment_state: "committed", evaluate_after: true };
       if (controlIds) payload.control_ids = controlIds;
       if (bulkEta) payload.eta = bulkEta;
+      if (bulkComment) {
+        payload.commitment_notes = bulkComment;
+        payload.observation = bulkComment;
+      }
       await submitSbdCommitmentPayload(payload);
     }
 

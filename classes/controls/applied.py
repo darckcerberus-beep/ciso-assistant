@@ -24,6 +24,36 @@ COMMITMENT_STATES = ("--", "in_negotiation", "committed", "declined", "fulfilled
 PENDING_COMMITMENT_STATES = {"--", "in_negotiation", ""}
 COMMITTED_STATES = {"committed", "fulfilled"}
 DECLINED_COMMITMENT_STATES = {"declined"}
+NOT_APPLICABLE_LABEL_NAME = "not_applicable"
+NOT_APPLICABLE_LABEL_ALIASES = {"not_applicable", "not applicable", "n/a", "na"}
+NOT_APPLICABLE_NOTE_PREFIXES = ("[n/a]", "[not applicable]", "[not_applicable]")
+
+
+def get_or_create_filtering_label(label_name: str = NOT_APPLICABLE_LABEL_NAME) -> str | None:
+    """Resolve or create a CISO Assistant FilteringLabel by name and return its UUID."""
+    target = str(label_name or "").strip().lower()
+    if not target:
+        return None
+    try:
+        labels = utils.get_all_results("/api/filtering-labels/", force_reload=True)
+        for lbl in labels or []:
+            if not isinstance(lbl, dict):
+                continue
+            existing = str(lbl.get("label") or lbl.get("name") or lbl.get("str") or "").strip().lower()
+            if existing == target or (target == NOT_APPLICABLE_LABEL_NAME and existing in NOT_APPLICABLE_LABEL_ALIASES):
+                if lbl.get("id"):
+                    return str(lbl["id"])
+        created = utils.get_return(
+            "/api/filtering-labels/",
+            method="POST",
+            payload={"label": label_name},
+            log_errors=False,
+        )
+        if isinstance(created, dict) and created.get("id") and not created.get("error"):
+            return str(created["id"])
+    except Exception as exc:
+        utils.log(f"Could not resolve or create filtering label '{label_name}': {exc}", level=logging.WARNING)
+    return None
 
 
 class AppliedControl:
@@ -154,18 +184,73 @@ class AppliedControl:
             return notes
         return str(self.json_object.get('observation') or '').strip()
 
+    def get_filtering_labels(self):
+        """Return raw filtering_labels list from the control payload."""
+        raw = self.json_object.get('filtering_labels')
+        return raw if isinstance(raw, list) else []
+
+    def get_filtering_label_names(self):
+        """Return normalized lowercase filtering label names on this control."""
+        names = []
+        for item in self.get_filtering_labels():
+            if isinstance(item, dict):
+                val = item.get('str') or item.get('label') or item.get('name') or ''
+            else:
+                val = str(item or '')
+            cleaned = str(val).strip().lower()
+            if cleaned:
+                names.append(cleaned)
+        return names
+
+    def get_filtering_label_ids(self):
+        """Return filtering label UUIDs currently attached to this control."""
+        ids = []
+        for item in self.get_filtering_labels():
+            if isinstance(item, dict):
+                lid = item.get('id')
+                if lid:
+                    ids.append(str(lid))
+            elif item:
+                ids.append(str(item))
+        return ids
+
+    def is_not_applicable(self):
+        """Return True if this control is explicitly marked Not Applicable (irrelevant — no risk).
+
+        Detected via CISO Assistant's ``filtering_labels`` (``not_applicable`` / ``N/A``)
+        or an explicit ``[N/A]`` / ``[Not Applicable]`` prefix in ``commitment_notes`` or
+        ``observation``.
+        """
+        for label_name in self.get_filtering_label_names():
+            if label_name in NOT_APPLICABLE_LABEL_ALIASES:
+                return True
+        for text in (self.get_commitment_notes(), str(self.json_object.get('observation') or '').strip()):
+            low = text.lower()
+            if any(low.startswith(prefix) for prefix in NOT_APPLICABLE_NOTE_PREFIXES):
+                return True
+        return False
+
+    def get_not_applicable_justification(self):
+        """Return written justification for marking a control Not Applicable."""
+        return self.get_decline_justification()
+
     def is_declined(self):
-        """Return True if this control was explicitly declined ('deprecated' status or 'declined' commitment_state)."""
+        """Return True if this control was explicitly declined ('deprecated' status or 'declined' commitment_state),
+        excluding controls marked Not Applicable."""
+        if self.is_not_applicable():
+            return False
         status_declined = str(self.get_status() or '').strip().lower() in DECLINED_CONTROL_STATUSES
         return status_declined or self.is_commitment_declined()
 
     def is_active(self):
-        """Return True if this control is implemented and active (and not declined)."""
+        """Return True if this control is implemented and active (neither declined nor N/A)."""
+        if self.is_not_applicable():
+            return False
         return str(self.get_status() or '').strip().lower() == "active" and not self.is_declined()
 
     def is_planned(self):
-        """Return True if this control is planned/in-progress (neither active nor declined)."""
-        return not self.is_active() and not self.is_declined()
+        """Return True if this control is planned/in-progress (neither active, declined, nor N/A)."""
+        return not self.is_active() and not self.is_declined() and not self.is_not_applicable()
 
     def get_reference_control_id(self):
         """Return the reference control UUID."""
@@ -830,6 +915,7 @@ class AppliedControlDict:
         sync_status=True,
         status=None,
         observation=None,
+        filtering_labels=None,
     ):
         """Update commitment and/or status fields on an applied control.
 
@@ -877,6 +963,8 @@ class AppliedControlDict:
             payload["commitment_date"] = commitment_date or None
         if owner_ids is not None:
             payload["owner"] = list(owner_ids)
+        if filtering_labels is not None:
+            payload["filtering_labels"] = list(filtering_labels)
 
         if not payload:
             return cur_json

@@ -1189,6 +1189,9 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
 
         commitment_state = str(payload.get("commitment_state") or "").strip().lower() or None
         status_val = str(payload.get("status") or "").strip().lower() or None
+        not_applicable = payload.get("not_applicable")
+        if not_applicable is not None:
+            not_applicable = bool(not_applicable)
         eta = payload.get("eta")
         if isinstance(eta, str):
             eta = eta.strip() or None
@@ -1207,8 +1210,8 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         evaluate_after = bool(payload.get("evaluate_after", True))
         sync_status = bool(payload.get("sync_status", True))
 
-        if not updates and not commitment_state and not status_val and not owner_email and not eta and observation is None:
-            return jsonify({"error": "Provide 'updates', 'commitment_state', 'status', 'owner_email', or 'eta'."}), 400
+        if not updates and not commitment_state and not status_val and not owner_email and not eta and observation is None and commitment_notes is None and not_applicable is None:
+            return jsonify({"error": "Provide 'updates', 'commitment_state', 'status', 'not_applicable', 'owner_email', 'eta', or a comment ('observation'/'commitment_notes')."}), 400
 
         try:
             call_kwargs: dict[str, Any] = {
@@ -1230,6 +1233,8 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                 call_kwargs["observation"] = observation
             if governance_mode:
                 call_kwargs["governance_mode"] = governance_mode
+            if not_applicable is not None:
+                call_kwargs["not_applicable"] = not_applicable
             res = manager.update_design_control_commitments(**call_kwargs)
             return jsonify(res)
         except ValueError as ve:

@@ -2534,14 +2534,24 @@ class ExamplesManager:
             compliance_dict.requirement_assignments.reload()
             assignment_ids = compliance_dict.requirement_assignments.get_requirement_assignment_id_list_from_compliance_assessment_id(ca_id)
 
-        # Fallback to perimeter owner assignment if representative assignment did not produce an assignment
+        # Fallback to direct respondent assignment if representative assignment did not produce an assignment
         if not assignment_ids and req_ids:
-            compliance_dict.assign_requirements_to_perimeter_owner(
-                perimeter_dict,
-                compliance_dict,
-                compliance_dict.requirement_assessments,
-                compliance_dict.requirement_assignments,
-            )
+            try:
+                compliance_dict.assign_requirements_to_perimeter_owner(
+                    perimeter_dict,
+                    compliance_dict,
+                    compliance_dict.requirement_assessments,
+                    compliance_dict.requirement_assignments,
+                    actor_id_override=assignee_id,
+                    target_ca_id=ca_id,
+                )
+            except TypeError:
+                compliance_dict.assign_requirements_to_perimeter_owner(
+                    perimeter_dict,
+                    compliance_dict,
+                    compliance_dict.requirement_assessments,
+                    compliance_dict.requirement_assignments,
+                )
             compliance_dict.requirement_assignments.reload()
             assignment_ids = compliance_dict.requirement_assignments.get_requirement_assignment_id_list_from_compliance_assessment_id(ca_id)
 
@@ -5051,9 +5061,10 @@ class ExamplesManager:
             if f"on {app_name}" in ctrl.get_name() or (asset_id and asset_id in ctrl_asset_ids):
                 app_controls[cid] = ctrl
 
-        # Summarize accepted vs declined controls (honoring both status='deprecated' and commitment_state='declined')
+        # Summarize accepted vs declined vs not_applicable controls
         accepted_controls: list[dict[str, Any]] = []
         declined_controls: list[dict[str, Any]] = []
+        not_applicable_controls: list[dict[str, Any]] = []
         status_counts: dict[str, int] = {}
         commitment_counts: dict[str, int] = {}
         for cid, ctrl in app_controls.items():
@@ -5067,8 +5078,11 @@ class ExamplesManager:
                 "name": ctrl.get_name(),
                 "status": st,
                 "commitment_state": c_state,
+                "is_not_applicable": c_info["is_not_applicable"],
             }
-            if c_info["is_declined"]:
+            if c_info["is_not_applicable"]:
+                not_applicable_controls.append(entry)
+            elif c_info["is_declined"]:
                 declined_controls.append(entry)
             else:
                 accepted_controls.append(entry)
@@ -5233,6 +5247,9 @@ class ExamplesManager:
                 ctrl_obj = app_controls[cid]
                 st = str(ctrl_obj.get_status() or "").strip().lower()
                 c_info = self._extract_control_commitment_info(ctrl_obj, fetch_detail=False)
+                if c_info["is_not_applicable"]:
+                    # Irrelevant / Not Applicable controls neither raise risks nor dilute mitigation ratios
+                    continue
                 if c_info["is_declined"]:
                     declined_ids.append(cid)
                 elif st == "active":
@@ -5240,10 +5257,11 @@ class ExamplesManager:
                 else:
                     planned_ids.append(cid)
 
-            if declined_ids:
+            applicable_ctrl_count = len(declined_ids) + len(active_ids) + len(planned_ids)
+            if declined_ids and applicable_ctrl_count > 0:
                 if not risk_assessment_id:
                     continue
-                declined_ratio = len(declined_ids) / len(matched_ctrl_ids)
+                declined_ratio = len(declined_ids) / applicable_ctrl_count
                 if declined_ratio >= 1.0:
                     # All linked controls declined -> maximum likelihood (4), no mitigating controls
                     declined_likelihood = 4
@@ -5309,6 +5327,7 @@ class ExamplesManager:
             "availability_impact": avail_impact,
             "accepted_count": len(accepted_controls),
             "declined_count": len(declined_controls),
+            "not_applicable_count": len(not_applicable_controls),
             "status_counts": status_counts,
             "commitment_counts": commitment_counts,
             "risk_scenarios_created": scenarios_created,
@@ -5316,6 +5335,7 @@ class ExamplesManager:
             "risk_scenarios_removed": scenarios_removed,
             "accepted_controls": accepted_controls,
             "declined_controls": declined_controls,
+            "not_applicable_controls": not_applicable_controls,
         }
 
     # -----------------------------------------------------------------------
@@ -5326,7 +5346,12 @@ class ExamplesManager:
     def _extract_control_commitment_info(ctrl: Any, fetch_detail: bool = False) -> dict[str, Any]:
         """Safely extract native CISO Assistant commitment metadata from an AppliedControl or mock."""
         from datetime import date
-        from classes.controls.applied import COMMITMENT_STATES, DECLINED_CONTROL_STATUSES
+        from classes.controls.applied import (
+            COMMITMENT_STATES,
+            DECLINED_CONTROL_STATUSES,
+            NOT_APPLICABLE_LABEL_ALIASES,
+            NOT_APPLICABLE_NOTE_PREFIXES,
+        )
 
         raw_json = ctrl.get_json() if hasattr(ctrl, "get_json") else (ctrl if isinstance(ctrl, dict) else {})
         c_json = dict(raw_json) if isinstance(raw_json, dict) else {}
@@ -5388,7 +5413,25 @@ class ExamplesManager:
             except ValueError:
                 eta_slipped = False
 
-        is_declined = (status in DECLINED_CONTROL_STATUSES) or (c_state == "declined")
+        raw_labels = c_json.get("filtering_labels")
+        filtering_labels = list(raw_labels) if isinstance(raw_labels, list) else []
+        is_not_applicable = False
+        for lbl in filtering_labels:
+            lbl_val = (
+                lbl.get("str") or lbl.get("label") or lbl.get("name") or ""
+                if isinstance(lbl, dict)
+                else str(lbl or "")
+            )
+            if str(lbl_val).strip().lower() in NOT_APPLICABLE_LABEL_ALIASES:
+                is_not_applicable = True
+                break
+        if not is_not_applicable:
+            for txt in (c_notes, obs_str):
+                if any(txt.lower().startswith(p) for p in NOT_APPLICABLE_NOTE_PREFIXES):
+                    is_not_applicable = True
+                    break
+
+        is_declined = (not is_not_applicable) and ((status in DECLINED_CONTROL_STATUSES) or (c_state == "declined"))
         decline_justification = c_notes or obs_str
 
         return {
@@ -5404,6 +5447,9 @@ class ExamplesManager:
             "commitment_reopen_count": reopen_count,
             "commitment_history": history_list,
             "eta_slipped": eta_slipped,
+            "is_not_applicable": is_not_applicable,
+            "not_applicable_justification": decline_justification if is_not_applicable else "",
+            "filtering_labels": filtering_labels,
             "is_declined": is_declined,
             "decline_justification": decline_justification,
             "link": str(c_json.get("link") or "").strip() or None,
@@ -5532,6 +5578,8 @@ class ExamplesManager:
         committed_without_eta: list[dict[str, Any]] = []
         declined_controls: list[dict[str, Any]] = []
         declined_without_justification: list[dict[str, Any]] = []
+        not_applicable_controls: list[dict[str, Any]] = []
+        not_applicable_without_justification: list[dict[str, Any]] = []
         eta_slipped_controls: list[dict[str, Any]] = []
         reopened_controls: list[dict[str, Any]] = []
         sync_mismatch_controls: list[dict[str, Any]] = []
@@ -5545,7 +5593,7 @@ class ExamplesManager:
             eta_str = c_info["eta"]
 
             is_overdue = False
-            if eta_str and st != "active" and not c_info["is_declined"]:
+            if eta_str and st != "active" and not c_info["is_declined"] and not c_info["is_not_applicable"]:
                 try:
                     is_overdue = date.fromisoformat(eta_str) < ref_date
                 except ValueError:
@@ -5575,6 +5623,8 @@ class ExamplesManager:
                 "commitment_history": c_info["commitment_history"],
                 "eta_slipped": c_info["eta_slipped"],
                 "is_overdue": is_overdue,
+                "is_not_applicable": c_info["is_not_applicable"],
+                "not_applicable_justification": c_info["not_applicable_justification"],
                 "is_declined": c_info["is_declined"],
                 "decline_justification": c_info["decline_justification"],
                 "observation": c_info["observation"],
@@ -5584,7 +5634,11 @@ class ExamplesManager:
             }
             controls_list.append(entry)
 
-            if c_info["is_declined"]:
+            if c_info["is_not_applicable"]:
+                not_applicable_controls.append(entry)
+                if not c_info["not_applicable_justification"]:
+                    not_applicable_without_justification.append(entry)
+            elif c_info["is_declined"]:
                 declined_controls.append(entry)
                 if not c_info["decline_justification"]:
                     declined_without_justification.append(entry)
@@ -5639,6 +5693,10 @@ class ExamplesManager:
             blockers.append(
                 f"{len(declined_without_justification)} declined control(s) are missing written justification (commitment_notes or observation)."
             )
+        if not_applicable_without_justification:
+            blockers.append(
+                f"{len(not_applicable_without_justification)} Not Applicable (N/A) control(s) are missing written justification (commitment_notes or observation)."
+            )
         if declined_controls and not perimeter_scenarios:
             blockers.append(
                 f"{len(declined_controls)} declined control(s) have not been evaluated into Risk Scenarios yet. "
@@ -5686,6 +5744,7 @@ class ExamplesManager:
             "committed_count": commitment_counts.get("committed", 0),
             "fulfilled_count": commitment_counts.get("fulfilled", 0),
             "declined_count": len(declined_controls),
+            "not_applicable_count": len(not_applicable_controls),
             "eta_slipped_count": len(eta_slipped_controls),
             "reopened_count": len(reopened_controls),
             "commitment_counts": commitment_counts,
@@ -5696,6 +5755,8 @@ class ExamplesManager:
             "committed_without_eta": committed_without_eta,
             "declined_controls": declined_controls,
             "declined_without_justification": declined_without_justification,
+            "not_applicable_controls": not_applicable_controls,
+            "not_applicable_without_justification": not_applicable_without_justification,
             "eta_slipped_controls": eta_slipped_controls,
             "reopened_controls": reopened_controls,
             "sync_mismatch_controls": sync_mismatch_controls,
@@ -5761,8 +5822,9 @@ class ExamplesManager:
         status: str | None = None,
         observation: str | None = None,
         governance_mode: str | None = None,
+        not_applicable: bool | None = None,
     ) -> dict[str, Any]:
-        """Update commitment state and/or status/ETA on one, several, or all design controls.
+        """Update commitment state and/or status/ETA/N/A on one, several, or all design controls.
 
         Adapts transitions cleanly to the active SbD governance model:
         - ``two_user``: full native ``commitment_state`` transitions (``in_negotiation``, ``committed``, ``fulfilled``, ``declined``).
@@ -5770,9 +5832,18 @@ class ExamplesManager:
           while closure (``active`` / ``fulfilled``) and declines (``deprecated`` / ``declined``) update ``status`` and
           ``observation`` directly so a solo CISO acting as owner does not trip Four-Eyes SoD closure errors.
         - ``solo_status``: updates ``status``, ``eta``, and ``observation`` directly without touching ``commitment_state``.
+        - ``not_applicable=True`` (or ``commitment_state='not_applicable'`` / ``status='not_applicable'``): marks the
+          control as Not Applicable (irrelevant — raises no Risk Scenario) using the ``not_applicable`` filtering label
+          and ``[N/A]`` prefixed justification with ``status='deprecated'``.
         """
         from datetime import datetime, timezone
-        from classes.controls.applied import COMMITMENT_STATES
+        from classes.controls.applied import (
+            COMMITMENT_STATES,
+            NOT_APPLICABLE_LABEL_ALIASES,
+            NOT_APPLICABLE_LABEL_NAME,
+            NOT_APPLICABLE_NOTE_PREFIXES,
+            get_or_create_filtering_label,
+        )
 
         active_mode = self.resolve_governance_mode(governance_mode)
         mode_info = SBD_GOVERNANCE_MODES[active_mode]
@@ -5815,15 +5886,17 @@ class ExamplesManager:
                 if not isinstance(item, dict):
                     continue
                 normalized_updates.append(dict(item))
-        elif commitment_state is not None or status is not None or owner_email is not None or eta is not None or observation is not None:
+        elif commitment_state is not None or status is not None or owner_email is not None or eta is not None or observation is not None or commitment_notes is not None or not_applicable is not None:
             if control_ids:
                 target_ids = [str(cid).strip() for cid in control_ids if str(cid).strip()]
             else:
-                # Bulk default: target all currently pending controls (or all non-declined if marking fulfilled/active or assigning owner)
+                # Bulk default: target all currently pending controls (or all non-declined/non-NA if marking fulfilled/active or assigning owner)
                 target_ids = []
                 for cid, ctrl in app_controls.items():
                     c_info = self._extract_control_commitment_info(ctrl, fetch_detail=False)
-                    if commitment_state is None and status is None:
+                    if c_info["is_not_applicable"] and not_applicable is not False:
+                        continue
+                    if commitment_state is None and status is None and not_applicable is None:
                         if eta is not None and not uses_native_commitments:
                             if not c_info["eta"] and not c_info["is_declined"] and c_info["status"] != "active":
                                 target_ids.append(cid)
@@ -5848,13 +5921,28 @@ class ExamplesManager:
                     "observation": observation,
                     "commitment_date": commitment_date,
                     "owner_email": owner_email,
+                    "not_applicable": not_applicable,
                 })
         else:
-            raise ValueError("Provide 'updates', 'commitment_state', 'status', 'owner_email', or 'eta' to update design controls.")
+            raise ValueError("Provide 'updates', 'commitment_state', 'status', 'not_applicable', 'owner_email', or 'eta' to update design controls.")
 
         updated_controls: list[dict[str, Any]] = []
         errors: list[dict[str, Any]] = []
         decline_touched = False
+        na_label_id_cache: dict[str, str | None] = {}
+
+        def _get_na_label_id() -> str | None:
+            if "id" not in na_label_id_cache:
+                na_label_id_cache["id"] = get_or_create_filtering_label(NOT_APPLICABLE_LABEL_NAME)
+            return na_label_id_cache["id"]
+
+        def _strip_na_prefix(text: str) -> str:
+            s = str(text or "").strip()
+            low = s.lower()
+            for pref in NOT_APPLICABLE_NOTE_PREFIXES:
+                if low.startswith(pref):
+                    return s[len(pref):].lstrip(" :-").strip()
+            return s
 
         for upd in normalized_updates:
             cid = str(upd.get("control_id") or upd.get("id") or "").strip()
@@ -5866,6 +5954,18 @@ class ExamplesManager:
             prev_info = self._extract_control_commitment_info(ctrl, fetch_detail=False)
             raw_target_state = upd.get("commitment_state")
             target_state = str(raw_target_state).strip().lower() if raw_target_state is not None and str(raw_target_state).strip() else None
+            raw_target_status = upd.get("status")
+            target_status = str(raw_target_status).strip().lower() if raw_target_status is not None and str(raw_target_status).strip() else None
+
+            raw_na = upd.get("not_applicable")
+            marking_na = bool(raw_na is True) or (target_state in NOT_APPLICABLE_LABEL_ALIASES) or (target_status in NOT_APPLICABLE_LABEL_ALIASES)
+            clearing_na = (raw_na is False)
+            if marking_na:
+                if target_state in NOT_APPLICABLE_LABEL_ALIASES:
+                    target_state = None
+                if target_status in NOT_APPLICABLE_LABEL_ALIASES:
+                    target_status = None
+
             if target_state is not None and target_state not in COMMITMENT_STATES:
                 errors.append({
                     "control_id": cid,
@@ -5874,8 +5974,6 @@ class ExamplesManager:
                 })
                 continue
 
-            raw_target_status = upd.get("status")
-            target_status = str(raw_target_status).strip().lower() if raw_target_status is not None and str(raw_target_status).strip() else None
             if target_status is not None and target_status not in valid_statuses:
                 errors.append({
                     "control_id": cid,
@@ -5896,21 +5994,60 @@ class ExamplesManager:
             if upd_eta is not None:
                 upd_eta = str(upd_eta).strip()[:10] or ""
 
+            upd_filtering_labels: list[str] | None = None
+            if marking_na:
+                raw_just = upd_obs or upd_notes or prev_info["not_applicable_justification"] or prev_info["decline_justification"]
+                if not raw_just:
+                    errors.append({
+                        "control_id": cid,
+                        "name": ctrl.get_name(),
+                        "error": "Written justification (commitment_notes or observation) is required when marking a control Not Applicable (N/A).",
+                    })
+                    continue
+                if not any(raw_just.lower().startswith(p) for p in NOT_APPLICABLE_NOTE_PREFIXES):
+                    raw_just = f"[N/A] {raw_just}"
+                upd_obs = raw_just
+                if upd_notes is not None:
+                    upd_notes = raw_just
+                target_status = "deprecated"
+                target_state = None
+                na_lbl_id = _get_na_label_id()
+                if na_lbl_id:
+                    existing_ids = ctrl.get_filtering_label_ids() if hasattr(ctrl, "get_filtering_label_ids") else []
+                    upd_filtering_labels = list(existing_ids)
+                    if na_lbl_id not in upd_filtering_labels:
+                        upd_filtering_labels.append(na_lbl_id)
+            elif prev_info["is_not_applicable"] and (clearing_na or target_state is not None or target_status is not None):
+                # Re-opening / re-scoping a previously N/A control: remove N/A label and [N/A] prefix
+                kept_ids = []
+                for lbl in prev_info.get("filtering_labels") or []:
+                    if isinstance(lbl, dict):
+                        lbl_name = str(lbl.get("str") or lbl.get("label") or lbl.get("name") or "").strip().lower()
+                        if lbl_name not in NOT_APPLICABLE_LABEL_ALIASES and lbl.get("id"):
+                            kept_ids.append(str(lbl["id"]))
+                    elif lbl and str(lbl).strip().lower() not in NOT_APPLICABLE_LABEL_ALIASES:
+                        kept_ids.append(str(lbl))
+                upd_filtering_labels = kept_ids
+                if upd_obs is None and any(prev_info["observation"].lower().startswith(p) for p in NOT_APPLICABLE_NOTE_PREFIXES):
+                    upd_obs = _strip_na_prefix(prev_info["observation"])
+                if upd_notes is None and any(prev_info["commitment_notes"].lower().startswith(p) for p in NOT_APPLICABLE_NOTE_PREFIXES):
+                    upd_notes = _strip_na_prefix(prev_info["commitment_notes"])
+                if clearing_na and target_status is None and target_state is None:
+                    target_status = "to_do"
+
             # Adapt high-level commitment_state requests to the active governance mode
+            if active_mode == SBD_GOVERNANCE_MODE_SOLO_STATUS:
+                if upd_notes is not None and upd_obs is None:
+                    upd_obs = upd_notes
+                upd_notes = None
             if active_mode == SBD_GOVERNANCE_MODE_SOLO_STATUS and target_state is not None:
                 if target_state == "declined":
                     target_status = "deprecated"
-                    if upd_notes and not upd_obs:
-                        upd_obs = upd_notes
-                    upd_notes = None
                 elif target_state == "fulfilled":
                     target_status = "active"
                 elif target_state == "committed":
                     if prev_info["status"] in ("deprecated", "--", ""):
                         target_status = "to_do"
-                    if upd_notes and not upd_obs:
-                        upd_obs = upd_notes
-                    upd_notes = None
                 elif target_state == "in_negotiation":
                     target_status = "to_do"
                     if upd_eta is None:
@@ -5928,7 +6065,7 @@ class ExamplesManager:
                         upd_obs = upd_notes
                     target_state = None
 
-            is_declining = target_state == "declined" or target_status == "deprecated"
+            is_declining = (not marking_na) and (target_state == "declined" or target_status == "deprecated")
             if is_declining:
                 effective_just = upd_obs or upd_notes or prev_info["decline_justification"]
                 if not effective_just:
@@ -5984,11 +6121,13 @@ class ExamplesManager:
                 update_kwargs["status"] = target_status
             if upd_obs is not None:
                 update_kwargs["observation"] = upd_obs
+            if upd_filtering_labels is not None:
+                update_kwargs["filtering_labels"] = upd_filtering_labels
 
             res = applied_control_dict.update_commitment(**update_kwargs)
 
             if isinstance(res, dict) and not res.get("error"):
-                if is_declining or (prev_info["is_declined"] and (target_state is not None or target_status is not None)):
+                if is_declining or (prev_info["is_declined"] and (marking_na or target_state is not None or target_status is not None)):
                     decline_touched = True
                 updated_controls.append({
                     "id": cid,
@@ -5996,6 +6135,7 @@ class ExamplesManager:
                     "previous_commitment_state": prev_info["commitment_state"],
                     "commitment_state": str(res.get("commitment_state") or target_state or prev_info["commitment_state"]).strip().lower(),
                     "status": str(res.get("status") or target_status or prev_info["status"]).strip().lower(),
+                    "is_not_applicable": marking_na or (prev_info["is_not_applicable"] and not clearing_na and target_state is None and target_status is None),
                     "eta": res.get("eta") if "eta" in res else (upd_eta or prev_info["eta"]),
                     "committed_eta": res.get("committed_eta"),
                     "commitment_date": res.get("commitment_date") or upd_date,
@@ -6303,6 +6443,8 @@ class ExamplesManager:
         overdue_controls: list[dict[str, Any]] = []
         declined_controls: list[dict[str, Any]] = []
         declined_without_justification: list[dict[str, Any]] = []
+        not_applicable_controls: list[dict[str, Any]] = []
+        not_applicable_without_justification: list[dict[str, Any]] = []
         uncommitted_controls: list[dict[str, Any]] = []
         eta_slipped_controls: list[dict[str, Any]] = []
         reopened_controls: list[dict[str, Any]] = []
@@ -6345,6 +6487,8 @@ class ExamplesManager:
                 "commitment_reopen_count": c_info["commitment_reopen_count"],
                 "eta_slipped": c_info["eta_slipped"],
                 "observation": obs_str,
+                "is_not_applicable": c_info["is_not_applicable"],
+                "not_applicable_justification": c_info["not_applicable_justification"],
                 "decline_justification": c_info["decline_justification"],
             }
 
@@ -6353,7 +6497,11 @@ class ExamplesManager:
             if c_info["commitment_reopen_count"] > 0:
                 reopened_controls.append(entry)
 
-            if c_info["is_declined"]:
+            if c_info["is_not_applicable"]:
+                not_applicable_controls.append(entry)
+                if not c_info["not_applicable_justification"]:
+                    not_applicable_without_justification.append(entry)
+            elif c_info["is_declined"]:
                 declined_controls.append(entry)
                 if not c_info["decline_justification"]:
                     declined_without_justification.append(entry)
@@ -6522,6 +6670,11 @@ class ExamplesManager:
                 f"{len(declined_without_justification)} declined ('deprecated' / 'declined') control(s) are missing a written justification (commitment_notes or observation) for risk acceptance."
             )
 
+        if not_applicable_without_justification:
+            blockers.append(
+                f"{len(not_applicable_without_justification)} Not Applicable (N/A) control(s) are missing a written justification (commitment_notes or observation)."
+            )
+
         carryover = self._extract_design_hosting_carryover(app_ras)
         non_declined_total = len(active_controls) + len(open_controls)
         if not app_controls:
@@ -6558,6 +6711,7 @@ class ExamplesManager:
             total_controls_count > 0
             and len(uncommitted_controls) == 0
             and len(declined_without_justification) == 0
+            and len(not_applicable_without_justification) == 0
             and not (declined_controls and not (accepted_risk_scenarios or unaccepted_risk_scenarios))
         )
         if commitment_ready:
@@ -6609,6 +6763,7 @@ class ExamplesManager:
             "conditional_open_count": len(conditional_open_controls),
             "overdue_count": len(overdue_controls),
             "declined_count": len(declined_controls),
+            "not_applicable_count": len(not_applicable_controls),
             "completion_pct": completion_pct,
             "status_counts": status_counts,
             "active_controls": active_controls,
@@ -6622,6 +6777,8 @@ class ExamplesManager:
             "overdue_controls": overdue_controls,
             "declined_controls": declined_controls,
             "declined_without_justification": declined_without_justification,
+            "not_applicable_controls": not_applicable_controls,
+            "not_applicable_without_justification": not_applicable_without_justification,
             "accepted_risk_scenarios": accepted_risk_scenarios,
             "unaccepted_risk_scenarios": unaccepted_risk_scenarios,
             "selected_implementation_groups": selected_igs,
@@ -6912,6 +7069,35 @@ class ExamplesManager:
             if fulfilled_sync_warnings:
                 actions.append(
                     f"{len(fulfilled_sync_warnings)} active control(s) require an independent reviewer in CISO Assistant to mark commitment_state='fulfilled' (Four-Eyes SoD)."
+                )
+
+        # 6. Carry over Not Applicable (N/A) design controls to corresponding Requirement Assessments
+        na_ras_synced = 0
+        na_control_items = list(readiness.get("not_applicable_controls") or [])
+        if na_control_items and app_ras:
+            na_ctrl_map = {str(c.get("id")): c for c in na_control_items if c.get("id")}
+            for ra in app_ras:
+                linked_ids = [str(cid) for cid in (ra.get_applied_control_ids() if hasattr(ra, "get_applied_control_ids") else []) if cid]
+                if linked_ids and all(cid in na_ctrl_map for cid in linked_ids):
+                    justs = [
+                        na_ctrl_map[cid].get("not_applicable_justification") or na_ctrl_map[cid].get("observation") or ""
+                        for cid in linked_ids
+                    ]
+                    merged_na_obs = "; ".join([j for j in dict.fromkeys(justs) if j]) or "[N/A] Marked Not Applicable during Security by Design."
+                    try:
+                        ra_patch = utils.get_return(
+                            f"/api/requirement-assessments/{ra.get_id()}/",
+                            method="PATCH",
+                            payload={"result": "not_applicable", "observation": merged_na_obs},
+                            log_errors=False,
+                        )
+                        if isinstance(ra_patch, dict) and not ra_patch.get("error"):
+                            na_ras_synced += 1
+                    except Exception as exc:
+                        utils.log(f"Could not mark RA {ra.get_id()} as not_applicable: {exc}", level=logging.WARNING)
+            if na_ras_synced:
+                actions.append(
+                    f"Marked {na_ras_synced} Requirement Assessment(s) as 'not_applicable' based on N/A design controls."
                 )
 
         live_msg = (

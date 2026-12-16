@@ -2132,6 +2132,75 @@ class TestAuditAssignmentAndOrchestration(unittest.TestCase):
             mock_data["compliance_assessment_dict"].assign_requirements_to_perimeter_owner.assert_called_once()
             self.assertEqual(res["assignment_id"], "assign-fallback-3")
 
+    def test_create_application_for_audit_fallback_uses_respondent_not_control_owner(self):
+        """When entity assessment fails and control_owner != respondent, fallback assigns to respondent actor."""
+        mock_data = {
+            "perimeter_dict": MagicMock(),
+            "asset_dict": MagicMock(),
+            "compliance_assessment_dict": MagicMock(),
+            "entity_dict": MagicMock(),
+            "entity_representative_dict": MagicMock(),
+            "entity_assessment_dict": MagicMock(),
+            "user_dict": MagicMock(),
+            "domain_dict": MagicMock(),
+        }
+
+        mock_data["user_dict"].get_id_from_email.side_effect = lambda email: (
+            "resp-user-id" if email == "respondent@example.com" else "owner-user-id"
+        )
+        mock_data["entity_dict"].create_entity.return_value = {"id": "entity-uuid-4"}
+        mock_data["entity_dict"].get_id_from_name.return_value = "entity-uuid-4"
+        mock_data["perimeter_dict"].create_perimeter.return_value = {"id": "perm-uuid-4"}
+        mock_data["perimeter_dict"].get_id_from_name.return_value = "perm-uuid-4"
+        mock_data["asset_dict"].create_asset.return_value = {"id": "asset-uuid-4"}
+        mock_data["asset_dict"].get_asset_id_from_perimeter_name.return_value = "asset-uuid-4"
+        mock_data["asset_dict"].get_assets.return_value = []
+
+        mock_fw = MagicMock()
+        mock_fw.get_id.return_value = "fw-uuid-4"
+        mock_fw.get_name.return_value = "AppSec"
+
+        mock_ca = MagicMock()
+        mock_ca.get_id.return_value = "ca-uuid-4"
+        mock_ca.get_name.return_value = "Assessment of New-app with AppSec framework"
+        mock_ca.get_status.return_value = "planned"
+        mock_data["compliance_assessment_dict"].get_compliance_assessments.return_value = {"ca-uuid-4": mock_ca}
+        mock_data["compliance_assessment_dict"].requirement_assessments.get_requirement_assessment_id_list_from_compliance_assessment_id.return_value = ["ra-40"]
+
+        mock_data["compliance_assessment_dict"].requirement_assignments.get_requirement_assignment_id_list_from_compliance_assessment_id.side_effect = [
+            [],
+            ["assign-resp-4"],
+        ]
+
+        # Simulate entity assessment failure (e.g. representative already bound to another entity)
+        mock_data["entity_assessment_dict"].create_entity_assessment.return_value = {"error": 400}
+        mock_data["entity_assessment_dict"].get_entity_assessments.return_value = []
+
+        manager = ExamplesManager()
+        with patch.object(manager, "_init_data", return_value=mock_data), \
+             patch.object(manager, "get_or_create_folder", return_value="folder-uuid-4"), \
+             patch.object(
+                 manager,
+                 "resolve_actor_id",
+                 side_effect=lambda user_id=None, user_email=None, folder_id=None: (
+                     "resp-actor-id" if user_email == "respondent@example.com" else "owner-actor-id"
+                 ),
+             ), \
+             patch.object(manager, "find_target_framework", return_value=mock_fw), \
+             patch("time.sleep"):
+
+            res = manager.create_application_for_audit(
+                app_name="New-app",
+                user_email="respondent@example.com",
+                control_owner_email="owner@example.com",
+            )
+
+            mock_data["compliance_assessment_dict"].assign_requirements_to_perimeter_owner.assert_called_once()
+            _, call_kwargs = mock_data["compliance_assessment_dict"].assign_requirements_to_perimeter_owner.call_args
+            self.assertEqual(call_kwargs.get("actor_id_override"), "resp-actor-id")
+            self.assertEqual(call_kwargs.get("target_ca_id"), "ca-uuid-4")
+            self.assertEqual(res["assignment_id"], "assign-resp-4")
+
     def test_ensure_user_is_assignable_actor_clears_third_party_and_adds_group(self):
         """Verify ensure_user_is_assignable_actor clears is_third_party and adds domain Third-party respondent group."""
         from classes.core.user import UserDict

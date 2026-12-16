@@ -3166,5 +3166,186 @@ class TestThreeSbdGovernanceModes(unittest.TestCase):
         self.assertIn("SaaS application exploitation via unverified vendor SDLC", res["risk_scenarios_removed"])
 
 
+class TestNotApplicableDesignControls(unittest.TestCase):
+    """Verify first-class Not Applicable (N/A) support across AppliedControl, Gate 1, evaluation, Gate 2, and promotion."""
+
+    def test_applied_control_is_not_applicable_detection(self):
+        c_label = AppliedControl({
+            "id": "ac-na-1",
+            "name": "Enforce API rate limiting on App-NA",
+            "status": "deprecated",
+            "filtering_labels": [{"id": "lbl-na", "str": "not_applicable"}],
+            "observation": "[N/A] App exposes no API endpoints.",
+        })
+        self.assertTrue(c_label.is_not_applicable())
+        self.assertFalse(c_label.is_declined())
+        self.assertFalse(c_label.is_active())
+        self.assertFalse(c_label.is_planned())
+
+        c_prefix = AppliedControl({
+            "id": "ac-na-2",
+            "name": "Enforce API rate limiting on App-NA",
+            "status": "deprecated",
+            "filtering_labels": [],
+            "observation": "[N/A] Static batch job without web UI.",
+        })
+        self.assertTrue(c_prefix.is_not_applicable())
+        self.assertFalse(c_prefix.is_declined())
+
+        c_declined = AppliedControl({
+            "id": "ac-dec-1",
+            "name": "Enforce MFA on App-NA",
+            "status": "deprecated",
+            "commitment_state": "declined",
+            "filtering_labels": [],
+            "observation": "Deferred by business decision.",
+        })
+        self.assertFalse(c_declined.is_not_applicable())
+        self.assertTrue(c_declined.is_declined())
+
+    def test_na_control_does_not_raise_risk_and_passes_gates(self):
+        manager = ExamplesManager.__new__(ExamplesManager)
+        perim_dict = MagicMock(
+            get_id_from_name=MagicMock(return_value="p-na"),
+            get_folder_uuid_from_perimeter_id=MagicMock(return_value="f-na"),
+        )
+        asset_dict = MagicMock(
+            get_asset_id_from_perimeter_id=MagicMock(return_value="a-na"),
+            get_asset_by_id=MagicMock(return_value=MagicMock(get_lifecycle_stage=MagicMock(return_value="implementing"))),
+        )
+        ca_obj = MagicMock(
+            get_id=MagicMock(return_value="ca-na"),
+            get_perimeter_id=MagicMock(return_value="p-na"),
+            get_framework_id=MagicMock(return_value="fw-appsec"),
+            get_selected_implementation_groups=MagicMock(return_value=["info", "new_app"]),
+            json_object={"selected_implementation_groups": ["info", "new_app"]},
+        )
+        comp_dict = MagicMock(
+            get_compliance_assessments=MagicMock(return_value={"ca-na": ca_obj}),
+            requirement_assessments=MagicMock(get_requirement_assessments=MagicMock(return_value={})),
+            _is_pre_production_lifecycle=MagicMock(return_value=True),
+        )
+
+        ctrl_na = AppliedControl({
+            "id": "ac-na",
+            "name": "Implement SAST/DAST on App-NA",
+            "status": "deprecated",
+            "priority": 1,
+            "commitment_state": "in_negotiation",
+            "filtering_labels": [{"id": "lbl-na", "str": "not_applicable"}],
+            "observation": "[N/A] No custom code compiled in this app.",
+            "assets": ["a-na"],
+            "reference_control": {"id": "rc-devsecops"},
+        })
+        ctrl_active = AppliedControl({
+            "id": "ac-act",
+            "name": "Enforce MFA on App-NA",
+            "status": "active",
+            "priority": 1,
+            "commitment_state": "fulfilled",
+            "assets": ["a-na"],
+            "reference_control": {"id": "rc-mfa"},
+        })
+        ac_dict = MagicMock(get_controls=MagicMock(return_value={"ac-na": ctrl_na, "ac-act": ctrl_active}))
+        rc_dict = MagicMock(get_control_from_id=MagicMock(return_value=MagicMock(get_id=MagicMock(return_value="rc-devsecops"))))
+        risk_assess = MagicMock(get_id=MagicMock(return_value="ra-na"), get_perimeter_id=MagicMock(return_value="p-na"))
+        risk_assessment_dict = MagicMock(get_risk_assessments=MagicMock(return_value={"ra-na": risk_assess}))
+        risk_scenario_dict = MagicMock(get_risk_scenarios=MagicMock(return_value={}))
+        risk_scenario_dict.delete_risk_scenario.return_value = False
+
+        manager._init_data = MagicMock(return_value={
+            "perimeter_dict": perim_dict,
+            "asset_dict": asset_dict,
+            "compliance_dict": comp_dict,
+            "compliance_assessment_dict": comp_dict,
+            "applied_control_dict": ac_dict,
+            "reference_control_dict": rc_dict,
+            "framework_dict": MagicMock(get_framework_by_identifier=MagicMock(return_value=None)),
+            "risk_assessment_dict": risk_assessment_dict,
+            "risk_scenario_dict": risk_scenario_dict,
+            "risk_matrix_dict": MagicMock(),
+            "vulnerability_dict": None,
+            "threat_dict": None,
+        })
+
+        # 1. Evaluation: N/A control raises ZERO risk scenarios
+        eval_res = manager.evaluate_design_phase_controls("App-NA", framework_ref_or_name="appsec")
+        self.assertEqual(eval_res["declined_count"], 0)
+        self.assertEqual(eval_res["not_applicable_count"], 1)
+        self.assertEqual(eval_res["risk_scenarios_created"], [])
+
+        # 2. Gate 1: N/A with justification is triaged & ready (no blockers)
+        g1 = manager.get_design_commitments("App-NA", include_details=False)
+        self.assertTrue(g1["commitment_ready"])
+        self.assertEqual(g1["not_applicable_count"], 1)
+        self.assertEqual(g1["declined_count"], 0)
+        self.assertEqual(g1["uncommitted_count"], 0)
+
+        # 3. Gate 2: Go-Live ready with 100% completion (N/A excluded from open & declined)
+        g2 = manager.check_go_live_readiness("App-NA")
+        self.assertTrue(g2["ready"])
+        self.assertEqual(g2["not_applicable_count"], 1)
+        self.assertEqual(g2["declined_count"], 0)
+        self.assertEqual(g2["open_count"], 0)
+        self.assertEqual(g2["completion_pct"], 100.0)
+
+    def test_update_design_control_commitments_mark_na_requires_justification_and_attaches_label(self):
+        manager = ExamplesManager.__new__(ExamplesManager)
+        perim_dict = MagicMock(
+            get_id_from_name=MagicMock(return_value="p-na2"),
+            get_folder_uuid_from_perimeter_id=MagicMock(return_value="f-na2"),
+        )
+        asset_dict = MagicMock(get_asset_id_from_perimeter_id=MagicMock(return_value="a-na2"))
+        ctrl = AppliedControl({
+            "id": "ac-1",
+            "name": "Implement WAF on App-NA2",
+            "status": "to_do",
+            "commitment_state": "in_negotiation",
+            "filtering_labels": [],
+            "assets": ["a-na2"],
+        })
+        ac_dict = MagicMock(get_controls=MagicMock(return_value={"ac-1": ctrl}))
+        ac_dict.update_commitment.return_value = {
+            "id": "ac-1",
+            "status": "deprecated",
+            "observation": "[N/A] Internal-only CLI tool",
+            "filtering_labels": ["lbl-na-uuid"],
+        }
+        manager._init_data = MagicMock(return_value={
+            "perimeter_dict": perim_dict,
+            "asset_dict": asset_dict,
+            "applied_control_dict": ac_dict,
+            "user_dict": MagicMock(),
+            "compliance_dict": MagicMock(get_compliance_assessments=MagicMock(return_value={})),
+            "risk_assessment_dict": MagicMock(get_risk_assessments=MagicMock(return_value={})),
+            "risk_scenario_dict": MagicMock(get_risk_scenarios=MagicMock(return_value={})),
+        })
+        manager.get_design_commitments = MagicMock(return_value={"commitment_ready": True, "not_applicable_count": 1})
+
+        # Without justification -> returns error
+        with patch("classes.controls.applied.get_or_create_filtering_label", return_value="lbl-na-uuid"):
+            res_err = manager.update_design_control_commitments(
+                "App-NA2",
+                updates=[{"control_id": "ac-1", "not_applicable": True}],
+                evaluate_after=False,
+            )
+            self.assertEqual(len(res_err["errors"]), 1)
+            self.assertIn("justification", res_err["errors"][0]["error"].lower())
+
+            # With justification -> prefixes [N/A], attaches label, sets status='deprecated'
+            res_ok = manager.update_design_control_commitments(
+                "App-NA2",
+                updates=[{"control_id": "ac-1", "not_applicable": True, "observation": "Internal-only CLI tool"}],
+                evaluate_after=False,
+            )
+            self.assertEqual(res_ok["errors"], [])
+            ac_dict.update_commitment.assert_called_once()
+            _, kwargs = ac_dict.update_commitment.call_args
+            self.assertEqual(kwargs["status"], "deprecated")
+            self.assertIsNone(kwargs["commitment_state"])
+            self.assertEqual(kwargs["observation"], "[N/A] Internal-only CLI tool")
+            self.assertEqual(kwargs["filtering_labels"], ["lbl-na-uuid"])
+
+
 if __name__ == "__main__":
     unittest.main()

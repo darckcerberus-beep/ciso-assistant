@@ -2666,9 +2666,9 @@ def main():
     )
     parser.add_argument(
         "--commitment-state",
-        choices=["in_negotiation", "committed", "declined", "fulfilled", "--"],
+        choices=["in_negotiation", "committed", "declined", "fulfilled", "not_applicable", "--"],
         default="committed",
-        help="Target native commitment_state used with --commit-controls (default: committed).",
+        help="Target native commitment_state (or 'not_applicable' to mark irrelevant without raising risk) used with --commit-controls (default: committed).",
     )
     parser.add_argument(
         "--control-status",

@@ -446,8 +446,16 @@ class ComplianceAssessmentDict:
                 return assets
         return []
 
-    def assign_requirements_to_perimeter_owner(self, perimeter_dict, compliance_assessment_dict, requirement_assessment_dict, requirement_assignment_dict):
-        """Create requirement assignments for perimeter owners when no assignment exists."""
+    def assign_requirements_to_perimeter_owner(
+        self,
+        perimeter_dict,
+        compliance_assessment_dict,
+        requirement_assessment_dict,
+        requirement_assignment_dict,
+        actor_id_override: str | None = None,
+        target_ca_id: str | None = None,
+    ):
+        """Create requirement assignments for perimeter owners (or an explicit respondent override) when no assignment exists."""
         self.reload()
         if hasattr(requirement_assessment_dict, "reload"):
             requirement_assessment_dict.reload()
@@ -456,6 +464,8 @@ class ComplianceAssessmentDict:
 
         created_any = False
         for ca in self.compliance_assessments.values():
+            if target_ca_id and ca.get_id() != target_ca_id:
+                continue
             if not ca.has_perimeter():
                 utils.log(
                     f"Skipping perimeter-owner assignment for compliance assessment {ca.get_name()} ({ca.get_id()}): no perimeter",
@@ -490,7 +500,7 @@ class ComplianceAssessmentDict:
             utils.log(f"Requirement assignment IDs for compliance assessment {ca.get_name()}: {requirement_assignment_ids}")
 
             if requirement_assessment_ids and not requirement_assignment_ids:
-                owner_id = perimeter_dict.get_owner_id_from_perimeter_id(ca.get_perimeter_id())
+                owner_id = actor_id_override or perimeter_dict.get_owner_id_from_perimeter_id(ca.get_perimeter_id())
                 actor_id = None
                 actor_records = utils.get_all_results("/api/actors/", force_reload=True)
                 if owner_id:
