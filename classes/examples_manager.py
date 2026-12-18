@@ -2018,6 +2018,7 @@ class ExamplesManager:
 
             existing_controls = []
             planned_controls = []
+            declined_controls = []
             if matching_ra:
                 for ac_id in matching_ra.get_applied_control_ids():
                     ctrl = app_controls.get(ac_id)
@@ -2025,7 +2026,9 @@ class ExamplesManager:
                         c_status = str(ctrl.get_status() or "").strip().lower()
                         if c_status == "active":
                             existing_controls.append(ac_id)
-                        elif c_status not in DECLINED_CONTROL_STATUSES:
+                        elif c_status in DECLINED_CONTROL_STATUSES:
+                            declined_controls.append(ac_id)
+                        else:
                             planned_controls.append(ac_id)
 
             # Resolve Vulnerabilities and Threats
@@ -2059,13 +2062,22 @@ class ExamplesManager:
                     if tid and tid not in threat_ids:
                         threat_ids.append(tid)
 
+            from classes.core.risk import compute_residual_probability
+
+            residual_proba = compute_residual_probability(
+                scaled_likelihood,
+                existing_controls,
+                planned_controls,
+                declined_controls,
+            )
+
             risk_scenario_dict.create_risk_scenario(
                 sc_name,
                 risk_scenario.get("description", ""),
                 ra_id,
                 scaled_likelihood,
                 scaled_impact,
-                1,
+                residual_proba,
                 scaled_impact,
                 existing_controls,
                 planned_controls,
@@ -3490,13 +3502,22 @@ class ExamplesManager:
                     if tid and tid not in threat_ids:
                         threat_ids.append(tid)
 
+            from classes.core.risk import compute_residual_probability
+
+            residual_proba = compute_residual_probability(
+                scaled_likelihood,
+                existing_controls,
+                planned_controls,
+                declined_controls,
+            )
+
             risk_scenario_dict.create_risk_scenario(
                 sc_name,
                 risk_scenario.get("description", ""),
                 ra_id,
                 scaled_likelihood,
                 scaled_impact,
-                1,
+                residual_proba,
                 scaled_impact,
                 existing_controls,
                 planned_controls,
@@ -5292,8 +5313,16 @@ class ExamplesManager:
                     if tid and tid not in threat_ids:
                         threat_ids.append(tid)
 
+                from classes.core.risk import compute_residual_probability
+
                 sc_impact = self._resolve_scenario_impact_from_ras(
                     app_ras, sc_def.get("impact", ""), default_impact=default_impact
+                )
+                residual_proba = compute_residual_probability(
+                    declined_likelihood,
+                    existing_mitigations,
+                    planned_mitigations,
+                    declined_ids,
                 )
 
                 risk_scenario_dict.create_risk_scenario(
@@ -5302,7 +5331,7 @@ class ExamplesManager:
                     risk_assessment_id,
                     declined_likelihood,
                     sc_impact,
-                    1,
+                    residual_proba,
                     sc_impact,
                     existing_mitigations,
                     planned_mitigations,

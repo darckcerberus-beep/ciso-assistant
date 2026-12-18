@@ -235,6 +235,42 @@ class RiskScenario:
         return response
 
 
+def compute_residual_probability(
+    current_proba: int,
+    existing_controls: list[str] | None = None,
+    planned_controls: list[str] | None = None,
+    declined_controls: list[str] | None = None,
+) -> int:
+    """Compute 1-based residual probability (1..4) consistent with control commitments.
+
+    - When no controls are declined (standard remediation workflow), residual
+      probability targets 1 (unlikely) once planned mitigations are implemented.
+    - When controls are declined and no planned controls remain (full decline or
+      all remaining controls already active), no further mitigation is planned so
+      residual probability equals ``current_proba``.
+    - When some controls are declined alongside remaining planned controls,
+      residual probability cannot drop below the risk level implied by the
+      permanently declined fraction (3 if >=50% declined, else 2), capped at
+      ``current_proba``.
+    """
+    current = max(1, min(4, int(current_proba)))
+    declined = list(declined_controls or [])
+    if not declined:
+        return 1
+
+    existing = list(existing_controls or [])
+    planned = list(planned_controls or [])
+    if not planned:
+        return current
+
+    total = len(declined) + len(existing) + len(planned)
+    declined_ratio = len(declined) / total if total > 0 else 1.0
+    if declined_ratio >= 1.0:
+        return current
+    declined_floor = 3 if declined_ratio >= 0.5 else 2
+    return min(current, max(1, declined_floor))
+
+
 class RiskScenarioDict:
     """Handles a collection of risk scenarios and evaluation logic."""
 
@@ -350,6 +386,8 @@ class RiskScenarioDict:
         Returns:
             dict: Created or updated API object.
         """
+        existing_controls_specified = existing_applied_controls is not None
+        planned_controls_specified = applied_controls is not None
         if existing_applied_controls is None:
             existing_applied_controls = []
         if applied_controls is None:
@@ -393,6 +431,12 @@ class RiskScenarioDict:
                     key: value for key, value in payload.items()
                     if value not in (None, [], {})
                 }
+                # Preserve explicitly passed control lists (even when empty []) so
+                # transitions like to_do -> active or active -> deprecated clear stale links.
+                if existing_controls_specified:
+                    update_payload["existing_applied_controls"] = existing_applied_controls
+                if planned_controls_specified:
+                    update_payload["applied_controls"] = applied_controls
                 scenario_response = utils.get_return(
                     f"/api/risk-scenarios/{scenario.get_id()}/",
                     method="PATCH",

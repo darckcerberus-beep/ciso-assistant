@@ -444,6 +444,61 @@ class TestRiskCalculations(unittest.TestCase):
         # Confidentiality-driven scenario remains Impact 1 -> Low/Medium (NOT escalated by availability)
         self.assertEqual(res["scenarios"]["Exposure of unencrypted data in transit"]["scaled_impact"], 1)
 
+    def test_compute_residual_probability_with_declined_and_planned_controls(self):
+        """Verify residual probability stays consistent when controls are declined or no planned mitigations remain."""
+        from classes.core.risk import compute_residual_probability
+
+        # No declined controls -> target residual probability is 1 (unlikely)
+        self.assertEqual(compute_residual_probability(4, [], ["c1"], []), 1)
+        self.assertEqual(compute_residual_probability(4, [], [], []), 1)
+
+        # Full decline (100% deprecated, 0 planned) -> residual stays at current (4)
+        self.assertEqual(compute_residual_probability(4, [], [], ["c1"]), 4)
+
+        # Partial decline with 1 active and 0 planned -> no further mitigation planned, stays at current (3)
+        self.assertEqual(compute_residual_probability(3, ["c-active"], [], ["c-declined"]), 3)
+
+        # Partial decline with 1 declined + 1 planned (>=50% declined) -> floor 3
+        self.assertEqual(compute_residual_probability(3, [], ["c-planned"], ["c-declined"]), 3)
+
+        # Partial decline with 1 declined + 2 planned (<50% declined) -> floor 2
+        self.assertEqual(compute_residual_probability(2, [], ["c-p1", "c-p2"], ["c-declined"]), 2)
+
+    def test_create_risk_scenario_patch_clears_explicit_empty_control_lists(self):
+        """Verify PATCH includes explicitly passed empty control lists so stale links are cleared."""
+        rs_dict = RiskScenarioDict.__new__(RiskScenarioDict)
+        rs_dict.risk_scenarios = {
+            "sc-1": RiskScenario({
+                "id": "sc-1",
+                "name": "Host or OS compromise via unpatched system vulnerabilities",
+                "risk_assessment": {"id": "ra-1"},
+                "existing_applied_controls": [],
+                "applied_controls": ["ctrl-1"],
+            })
+        }
+
+        with patch("classes.utils.get_return") as mock_get_return:
+            mock_get_return.return_value = {"id": "sc-1", "name": "Host or OS compromise via unpatched system vulnerabilities"}
+
+            rs_dict.create_risk_scenario(
+                name="Host or OS compromise via unpatched system vulnerabilities",
+                description="Desc",
+                risk_assessment_id="ra-1",
+                current_proba=3,
+                current_impact=4,
+                residual_proba=3,
+                residual_impact=4,
+                existing_applied_controls=["ctrl-1"],
+                applied_controls=[],
+            )
+
+            mock_get_return.assert_called_once()
+            _, kwargs = mock_get_return.call_args
+            self.assertEqual(kwargs["method"], "PATCH")
+            self.assertEqual(kwargs["payload"]["existing_applied_controls"], ["ctrl-1"])
+            self.assertEqual(kwargs["payload"]["applied_controls"], [])
+            self.assertEqual(kwargs["payload"]["residual_proba"], 2)  # 3 - 1 = 2
+
 
 if __name__ == "__main__":
     unittest.main()

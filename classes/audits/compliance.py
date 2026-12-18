@@ -841,6 +841,15 @@ class ComplianceAssessmentDict:
                             if tid and tid not in threat_ids:
                                 threat_ids.append(tid)
 
+                    from classes.core.risk import compute_residual_probability
+
+                    residual_proba = compute_residual_probability(
+                        scaled_likelihood,
+                        controls_by_status["existing"],
+                        controls_by_status["planned"],
+                        controls_by_status.get("deprecated"),
+                    )
+
                     # Create or update the risk scenario in the API
                     risk_scenario_dict.create_risk_scenario(
                         risk_scenario.get('name', ''),
@@ -848,7 +857,7 @@ class ComplianceAssessmentDict:
                         risk_assessment.get('id', ''),
                         scaled_likelihood,
                         scaled_impact,
-                        1,
+                        residual_proba,
                         scaled_impact,
                         controls_by_status["existing"],
                         controls_by_status["planned"],
