@@ -3,9 +3,9 @@ application:
   id: app_appsec_new_design
   name: App-AppSec-New-Design
   label: App-AppSec-New-Design (Confidential / Custom Internal / New Application - To Be Built)
-  description: New custom internal financial forecasting application (To be built) completing
-    streamlined Chapter 1 profiling only (design_hosting; no operational 'what is in place'
-    or track-delegation questions) to drive a design-phase 'to_do' control checklist.
+  description: New custom internal financial forecasting application (To be built) completing streamlined
+    Chapter 1 profiling only (design_hosting; no operational 'what is in place' or track-delegation questions)
+    to drive a design-phase 'to_do' control checklist.
   classification: Confidential
   hosting: Custom software
   compliance_target: Design / Checklist
@@ -23,62 +23,47 @@ application:
     trust: 3
     conclusion: warning
 answers:
-- requirement: application_description
+- requirement: application_lifecycle
   question: What is the current lifecycle stage of the application?
   answer: To be built
   result: compliant
   observation: Greenfield project scheduled for Q3 build and Q4 production launch.
-- requirement: application_description
-  question: What is the primary functional domain and business purpose of the application?
-  answer: Internal Operations & Enterprise Management (ERP, CRM, HR, finance, supply
-    chain, intranet)
-  result: compliant
-  observation: New internal financial forecasting platform currently in architecture
-    design.
-- requirement: application_description
-  question: Who are the primary intended users or consumers of the application?
-  answer: Internal workforce (employees, internal contractors)
-  result: compliant
-  observation: Used by corporate finance and treasury analysts.
 - requirement: stakeholder_identification
-  question: Is there a designated business contact? (Designated business owner or
-    product sponsor accountable for business processes, functionality, and risk acceptance)
+  question: Is there a designated business contact? (Designated business owner or product sponsor accountable
+    for business processes, functionality, and risk acceptance)
   answer: 'Yes'
   result: compliant
   observation: VP of Finance designated as business owner.
 - requirement: stakeholder_identification
-  question: Is there a designated IT contact? (Technical lead or engineer responsible
-    for maintenance, infrastructure, deployment, and operational support)
+  question: Is there a designated IT contact? (Technical lead or engineer responsible for maintenance,
+    infrastructure, deployment, and operational support)
   answer: 'Yes'
   result: compliant
   observation: Principal Cloud Architect designated as IT contact.
 - requirement: stakeholder_identification
-  question: Is there a designated data owner? (Data steward or governance officer
-    responsible for information classification, access authorization, and regulatory
-    compliance)
+  question: Is there a designated data owner? (Data steward or governance officer responsible for information
+    classification, access authorization, and regulatory compliance)
   answer: 'Yes'
   result: compliant
   observation: Finance Data Steward designated as data owner.
 - requirement: stakeholder_identification
-  question: Is the information about stakeholders updated in LeanIX / CMDB? (Stakeholder
-    assignments registered and kept current in the enterprise inventory or service
-    catalog)
+  question: Is the information about stakeholders updated in LeanIX / CMDB? (Stakeholder assignments registered
+    and kept current in the enterprise inventory or service catalog)
   answer: 'Yes'
   result: compliant
   observation: Draft application fact sheet created in LeanIX.
 - requirement: data_classification
-  question: What primary category of retail, commercial, or operational data is handled
-    by the application?
-  answer: Confidential commercial, merchant, or customer data (e.g. supplier purchase
-    costs and margins, unreleased pricing strategies, detailed inventory forecasts,
-    customer support conversations, order & return records)
+  question: What primary category of retail, commercial, or operational data is handled by the application?
+  answer: Confidential commercial, merchant, or customer data (e.g. supplier purchase costs and margins,
+    unreleased pricing strategies, detailed inventory forecasts, customer support conversations, order
+    & return records)
   result: compliant
   observation: Processes confidential commercial margins and internal financial forecasts.
 - requirement: data_classification
-  question: What would be the estimated business, legal, or operational impact if
-    the application's data were exposed, breached, or leaked?
-  answer: Moderate to severe harm (Loss of competitive advantage, supplier disputes,
-    customer churn, breach of commercial contracts, or standard regulatory scrutiny)
+  question: What would be the estimated business, legal, or operational impact if the application's data
+    were exposed, breached, or leaked?
+  answer: Moderate to severe harm (Loss of competitive advantage, supplier disputes, customer churn, breach
+    of commercial contracts, or standard regulatory scrutiny)
   result: compliant
   observation: Exposure would harm competitive pricing and commercial confidentiality.
 - requirement: data_classification
@@ -87,27 +72,25 @@ answers:
   result: compliant
   observation: Stores employee analyst profiles and audit trails.
 - requirement: data_classification
-  question: What is the volume of data subjects (individuals) whose personal data
-    is processed?
+  question: What is the volume of data subjects (individuals) whose personal data is processed?
   answer: Low volume (Fewer than 1,000 individuals / data subjects)
   result: compliant
   observation: Approximately 250 internal finance users.
 - requirement: availability_classification
-  question: What is the required operational availability tier and Maximum Tolerable
-    Downtime (MTD) for the application?
-  answer: High / Business-Critical (Outage 4-24 hours tolerable; order fulfillment,
-    logistics, core ERP, or customer support platforms)
+  question: What is the required operational availability tier and Maximum Tolerable Downtime (MTD) for
+    the application?
+  answer: High / Business-Critical (Outage 4-24 hours tolerable; order fulfillment, logistics, core ERP,
+    or customer support platforms)
   result: compliant
-  observation: Quarterly financial forecasting requires business-day availability (RTO
-    < 24h).
+  observation: Quarterly financial forecasting requires business-day availability (RTO < 24h).
 - requirement: design_hosting
   question: What is the planned delivery and hosting model of the application?
   answer: Custom software created and deployed by my teams (In-house development)
   result: compliant
   observation: Custom Python/React application to be built by internal engineering.
 - requirement: design_hosting
-  question: What is the planned network exposure of the application?
-  answer: Internal / Restricted Network only
+  question: Who are the intended users and what is the planned network exposure of the application?
+  answer: Internal network / M2M systems only (no remote or Internet access)
   result: compliant
   observation: Planned for internal corporate network only behind VPN/ZTNA.
 expected_evaluation:

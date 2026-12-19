@@ -329,7 +329,9 @@ class AppliedControlDict:
         assessment_ids = set(requirement_assessment_ids)
         controls_by_status = {"existing": [], "planned": [], "deprecated": []}
 
-        def _classify(ctrl) -> str:
+        def _classify(ctrl) -> str | None:
+            if hasattr(ctrl, "is_not_applicable") and ctrl.is_not_applicable():
+                return None
             if ctrl.is_active():
                 return "existing"
             if ctrl.is_declined():
@@ -355,7 +357,7 @@ class AppliedControlDict:
                     control = self.controls.get(cid)
                     if control:
                         status_group = _classify(control)
-                        if cid not in controls_by_status[status_group]:
+                        if status_group and cid not in controls_by_status[status_group]:
                             controls_by_status[status_group].append(cid)
             if controls_by_status["existing"] or controls_by_status["planned"] or controls_by_status["deprecated"]:
                 return controls_by_status
@@ -364,7 +366,7 @@ class AppliedControlDict:
         for control in self.controls.values():
             if assessment_ids.intersection(control.get_requirement_assessment_ids()):
                 status_group = _classify(control)
-                if control.get_id() not in controls_by_status[status_group]:
+                if status_group and control.get_id() not in controls_by_status[status_group]:
                     controls_by_status[status_group].append(control.get_id())
 
         return controls_by_status
@@ -854,6 +856,10 @@ class AppliedControlDict:
                 utils.log(f"Could not load existing task templates: {e}", level=logging.DEBUG)
 
         for ctrl in self.controls.values():
+            if (hasattr(ctrl, "is_declined") and ctrl.is_declined()) or (
+                hasattr(ctrl, "is_not_applicable") and ctrl.is_not_applicable()
+            ):
+                continue
             ref_id = ctrl.get_reference_control_id()
             ctrl_name = ctrl.get_name()
             ctrl_prefix = ctrl_name.split(" on ", 1)[0] if " on " in ctrl_name else ctrl_name

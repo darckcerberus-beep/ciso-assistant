@@ -1,0 +1,156 @@
+# Edge-Case Example 1: Enterprise ESB Replacement (Internal COTS, M2M Phased Auth)
+# Purpose: Stress-tests M2M/ESB phased permissive authentication, internal-only COTS control
+# scoping, human-centric IGA questions on headless systems, and availability vs. confidentiality routing.
+application:
+  order: 101
+  id: edge_esb_phased_m2m_migration
+  name: Edge-ESB-Phased-M2M
+  label: "Edge-ESB-Phased-M2M (Secret / Mission-Critical 24x7 / Internal COTS ESB / Phased M2M Auth)"
+  description: >
+    Enterprise Service Bus (ESB) replacement deployed internally as COTS middleware.
+    Supports mTLS & OAuth 2.0 Client Credentials from Day 1, while legacy consuming applications
+    migrate in phases under an approved time-bound Security Exception.
+  classification: Secret
+  hosting: Bought software
+  compliance_target: Phased M2M Migration
+  expected_risk: High
+  framework_ref: appsec
+  framework_name: Application Security Assessment Framework (AppSec)
+  framework_yaml: YML/appsec.yml
+  user:
+    email: esb.architect@example-corp.com
+    first_name: Marc
+    last_name: Integration
+  tprm:
+    criticality: 4
+    maturity: 3
+    trust: 3
+    conclusion: warning
+answers:
+- requirement: application_lifecycle
+  question: What is the current lifecycle stage of the application?
+  answer: Existing app
+  result: compliant
+  observation: Newly promoted ESB running in production during phased legacy consumer cutover.
+- requirement: stakeholder_identification
+  question: Is there a designated business contact? (Designated business owner or product sponsor accountable for business processes, functionality, and risk acceptance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated IT contact? (Technical lead or engineer responsible for maintenance, infrastructure, deployment, and operational support)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated data owner? (Data steward or governance officer responsible for information classification, access authorization, and regulatory compliance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is the information about stakeholders updated in LeanIX / CMDB? (Stakeholder assignments registered and kept current in the enterprise inventory or service catalog)
+  answer: 'Yes'
+  result: compliant
+- requirement: data_classification
+  question: What primary category of retail, commercial, or operational data is handled by the application?
+  answer: Critical financial assets, secrets, or anti-fraud algorithms (e.g. customer payment cardholder data [PCI-DSS], refund bank accounts, production root credentials / API keys, fraud-detection evasion rules & thresholds)
+  result: compliant
+- requirement: data_classification
+  question: What would be the estimated business, legal, or operational impact if the application's data were exposed, breached, or leaked?
+  answer: Catastrophic or existential impact (Direct financial theft, payment card brand sanctions/fines, critical legal liability, systemic loss of customer trust, or severe statutory penalties)
+  result: compliant
+- requirement: data_classification
+  question: What category of personal data is processed by the application under GDPR?
+  answer: Contact and order details about customers
+  result: compliant
+- requirement: data_classification
+  question: What is the volume of data subjects (individuals) whose personal data is processed?
+  answer: High volume / Large scale processing under GDPR (More than 100,000 individuals, or systemic nationwide monitoring)
+  result: compliant
+- requirement: availability_classification
+  question: What is the required operational availability tier and Maximum Tolerable Downtime (MTD) for the application?
+  answer: Critical / Mission-Critical (Outage < 4 hours / 24x7 real-time; public storefront checkout, payment processing, or core identity/API gateways)
+  result: compliant
+- requirement: hosting
+  question: What is the delivery and hosting model of the application?
+  answer: Bought software deployed by my teams (COTS / Vendor package)
+  result: compliant
+- requirement: hosting
+  question: Who are the intended users and what is the network exposure of the application?
+  answer: Internal network / M2M systems only (no remote or Internet access)
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Application Security Baseline track (SSO federation, administrative MFA, and Role-Based Access Control [RBAC]), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Bought Software Track (COTS deployment configuration hardening, vendor maintenance/support contracts, and patch SLAs), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Infrastructure & Hosting Security Track (secrets vault management, encryption at rest/transit, SIEM logging, backup & DR, and host OS patching), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: authentication_and_mfa
+  question: How do users authenticate to the application?
+  answer: Machine-to-Machine / API only (mTLS, OAuth2 Client Credentials, or signed tokens; no interactive user login)
+  result: compliant
+  observation: Admin console is gated on internal Ops VLAN with SSO; data plane is strictly M2M.
+- requirement: m2m_api_authentication
+  question: Does the application expose inbound machine-to-machine (M2M) interfaces, ESB/message broker endpoints, or service-to-service APIs consumed by other applications?
+  answer: Yes — Exposes inbound M2M, ESB, message broker, or service-to-service API endpoints
+  result: compliant
+- requirement: m2m_api_authentication
+  question: Does the platform / ESB natively support strong machine-to-machine client authentication (e.g., mTLS, OAuth 2.0 Client Credentials, or cryptographically signed tokens / vault-managed API keys)?
+  answer: Yes — Strong M2M authentication capability (mTLS / OAuth2 Client Credentials / signed tokens) is implemented and ready to enable
+  result: compliant
+- requirement: m2m_api_authentication
+  question: Is M2M authentication strictly enforced for all consuming applications, or are unauthenticated legacy callers temporarily permitted during a phased migration?
+  answer: Permissive / Phased migration — Authentication supported and enforced for new/migrated consumers, while legacy callers are temporarily allowed under a time-bound security exception and cutover plan
+  result: partially_compliant
+  observation: Wave 1-3 consumer cutover tracked under approved Security Exception with VLAN ACLs + SIEM alerting.
+- requirement: access_control_and_rbac
+  question: Have you defined roles and permissions for the application? (Is access controlled via granular roles (RBAC/ABAC) enforcing least privilege across all business functions and APIs?)
+  answer: 'Yes'
+  result: compliant
+- requirement: access_control_and_rbac
+  question: Is the application integrated with the enterprise Identity Governance and Administration (IGA) solution (such as SailPoint) for centralized user lifecycle, role management, and automated provisioning/deprovisioning?
+  answer: 'No'
+  result: non_compliant
+  observation: Headless M2M ESB has service principals rather than interactive human users; SailPoint user lifecycle integration does not fit cleanly.
+- requirement: access_control_and_rbac
+  question: Are user entitlements and privileged permissions reviewed and recertified on a periodic basis via formal recertification campaigns (e.g., SailPoint certification campaigns at least annually for standard users, biannually for privileged accounts)?
+  answer: 'Yes'
+  result: compliant
+- requirement: cots_deployment_hardening
+  question: Are default vendor credentials changed, sample modules removed, and configuration hardened against vendor or CIS benchmarks?
+  answer: 'Yes'
+  result: compliant
+- requirement: cots_deployment_hardening
+  question: Does the COTS software actively receive security patches and vulnerability updates from the vendor (under an active maintenance/support contract, not End-of-Life / EOL or End-of-Support / EOS)?
+  answer: 'Yes'
+  result: compliant
+- requirement: cots_deployment_hardening
+  question: Are published vendor security patches, hotfixes, and critical vulnerability updates deployed within formal SLAs (Critical <= 14 days)?
+  answer: 'Yes'
+  result: compliant
+- requirement: os_patching
+  question: Are operating system (OS) security patches, kernel updates, and host/container security updates applied automatically within formal SLAs? (e.g. Critical <= 14 days, High <= 30 days)
+  answer: Yes - OS patching is automatic
+  result: compliant
+- requirement: os_patching
+  question: Does the application and infrastructure architecture allow no-downtime patching from a business perspective? (e.g., high-availability clusters, rolling updates, or blue-green deployments preventing business downtime during maintenance)
+  answer: 'Yes'
+  result: compliant
+expected_evaluation:
+  impact_level: 4
+  availability_impact: 4
+  scenarios_count: 6
+expected_risk_scenarios:
+- scenario: Unauthorized access or lateral movement via unauthenticated M2M / ESB endpoints
+  likelihood_requirement: m2m_api_authentication
+  likelihood_score: 70
+  scaled_likelihood: 2
+  scaled_impact: 4
+- scenario: Unauthorized data access via broken authorization
+  likelihood_requirement: access_control_and_rbac
+  likelihood_score: 75
+  scaled_likelihood: 2
+  scaled_impact: 4

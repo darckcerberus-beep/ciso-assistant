@@ -1,0 +1,129 @@
+# Edge-Case Example 2: Public 24x7 Storefront (Public Data + Critical Availability + Dual Audience)
+# Purpose: Exposes (a) dual-audience exposure limitation (public B2C + WFH call-center admins cannot both
+# be selected in hosting:q2), (b) backup_and_disaster_recovery c_planned scoring cliff (25% -> L4), and
+# (c) software_obsolescence_and_unpatchability routing to Confidentiality (Impact 1) instead of Availability (Impact 4).
+application:
+  order: 102
+  id: edge_public_storefront_critical_avail
+  name: Edge-Public-Storefront-24x7
+  label: "Edge-Public-Storefront-24x7 (Public Data / Critical 24x7 Availability / Custom Public)"
+  description: >
+    High-revenue public product catalog storefront (Public data only, zero PII) running 24x7 with
+    < 4h MTD. Also has a back-office catalog console used by WFH staff & outsourced agencies.
+  classification: Public
+  hosting: Custom software
+  compliance_target: Edge-Case Audit
+  expected_risk: High
+  framework_ref: appsec
+  framework_name: Application Security Assessment Framework (AppSec)
+  framework_yaml: YML/appsec.yml
+  user:
+    email: storefront.lead@example-corp.com
+    first_name: Chloe
+    last_name: Commerce
+answers:
+- requirement: application_lifecycle
+  question: What is the current lifecycle stage of the application?
+  answer: Existing app
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated business contact? (Designated business owner or product sponsor accountable for business processes, functionality, and risk acceptance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated IT contact? (Technical lead or engineer responsible for maintenance, infrastructure, deployment, and operational support)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated data owner? (Data steward or governance officer responsible for information classification, access authorization, and regulatory compliance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is the information about stakeholders updated in LeanIX / CMDB? (Stakeholder assignments registered and kept current in the enterprise inventory or service catalog)
+  answer: 'Yes'
+  result: compliant
+- requirement: data_classification
+  question: What primary category of retail, commercial, or operational data is handled by the application?
+  answer: Public storefront & marketing data (e.g. published product catalogs, descriptions, size guides, active retail prices, delivery and returns policies)
+  result: compliant
+- requirement: data_classification
+  question: What would be the estimated business, legal, or operational impact if the application's data were exposed, breached, or leaked?
+  answer: Negligible / Zero impact (Information is intended for public consumption; disclosure causes zero organizational or financial harm)
+  result: compliant
+- requirement: data_classification
+  question: What category of personal data is processed by the application under GDPR?
+  answer: No personal data
+  result: compliant
+- requirement: availability_classification
+  question: What is the required operational availability tier and Maximum Tolerable Downtime (MTD) for the application?
+  answer: Critical / Mission-Critical (Outage < 4 hours / 24x7 real-time; public storefront checkout, payment processing, or core identity/API gateways)
+  result: compliant
+- requirement: hosting
+  question: What is the delivery and hosting model of the application?
+  answer: Custom software created and deployed by my teams (In-house development)
+  result: compliant
+- requirement: hosting
+  question: Who are the intended users and what is the network exposure of the application?
+  answer: Public / External users (B2C customers, B2B partners, or public APIs) — Internet-facing
+  result: compliant
+  observation: Forced to pick Public Internet-Facing; cannot also select Internal Internet-Exposed for WFH back-office editors.
+- requirement: hosting
+  question: Can you answer the Application Security Baseline track (SSO federation, administrative MFA, and Role-Based Access Control [RBAC]), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Custom Software Track (code-level session management, input validation, output encoding, debug suppression, and CI/CD SAST/DAST/SCA pipelines), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Infrastructure & Hosting Security Track (secrets vault management, encryption at rest/transit, SIEM logging, backup & DR, and host OS patching), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Internet-Facing Application Track (Cloudflare WAF, anti-DDoS, API rate limiting, and external penetration testing), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: api_security_and_rate_limiting
+  question: Is inbound HTTP/HTTPS traffic routed through Cloudflare reverse proxy with Cloudflare WAF, anti-DDoS, and bot protection (with origin servers restricted to Cloudflare IPs)?
+  answer: 'Yes'
+  result: compliant
+- requirement: api_security_and_rate_limiting
+  question: Are API rate limiting, throttling, and payload size quotas enforced to prevent scraping and resource exhaustion?
+  answer: 'Yes'
+  result: compliant
+- requirement: backup_and_disaster_recovery
+  question: Are automated and encrypted backups maintained for application state and databases?
+  answer: Remediation planned / In progress (documented in backlog, pending deployment)
+  result: partially_compliant
+  observation: Exposes c_planned cliff — q2 is hidden because depends_on only allows q1:c1, dropping total score to 25% (L4, identical to 'No').
+- requirement: software_patchability_and_obsolescence
+  question: Are all core software components of the application (frameworks, programming language runtimes, libraries, databases, and middleware) on actively supported versions that still receive security patches (not End-of-Life / EOL or End-of-Support / EOS)?
+  answer: 'No'
+  result: non_compliant
+- requirement: software_patchability_and_obsolescence
+  question: Is the software technically patchable and upgradable without prohibitive refactoring or breaking changes? (e.g., repeatable build/deployment pipeline, decoupled dependencies, and automated regression test coverage)
+  answer: 'No'
+  result: non_compliant
+- requirement: software_patchability_and_obsolescence
+  question: Does the product and engineering team have dedicated capacity, budget, and backlog prioritization allocated to apply security patches and dependency upgrades within formal SLAs?
+  answer: 'No'
+  result: non_compliant
+- requirement: software_patchability_and_obsolescence
+  question: Is software obsolescence tracked against vendor or community End-of-Life (EOL) dates with a funded upgrade, migration, or decommissioning roadmap?
+  answer: 'No'
+  result: non_compliant
+expected_evaluation:
+  impact_level: 1
+  availability_impact: 4
+  scenarios_count: 4
+expected_risk_scenarios:
+- scenario: Catastrophic data loss due to unverified backups
+  likelihood_requirement: backup_and_disaster_recovery
+  likelihood_score: 25
+  scaled_likelihood: 4
+  scaled_impact: 4
+- scenario: Exploitation of obsolete or unpatchable software components
+  likelihood_requirement: software_patchability_and_obsolescence
+  likelihood_score: 0
+  scaled_likelihood: 4
+  scaled_impact: 4

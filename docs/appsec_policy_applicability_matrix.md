@@ -1,6 +1,6 @@
 # Application Security Policy & Contextual Requirements Applicability Matrix
 
-> **Framework Source**: [`YML/appsec.yml`](../YML/appsec.yml) (**v72** — Self-Contained Application Security Assessment Framework: 64 requirement nodes, 51 assessable nodes, 121 questions, 11 Implementation Groups, 46 risk scenarios).
+> **Framework Source**: [`YML/appsec.yml`](../YML/appsec.yml) (**v80** — Self-Contained Application Security Assessment Framework: 65 requirement nodes, 52 assessable nodes, 12 Implementation Groups, 47 risk scenarios, 34 reference controls).
 
 ---
 
@@ -11,8 +11,8 @@ This document establishes the **Application Security Policy (AppSec)** and the *
 The objective is to enforce defense-in-depth while eliminating irrelevant security requirements based on five primary context dimensions:
 1. **Lifecycle Stage**: New / Greenfield application (`To be built`, Design-Phase Security by Design) vs. Existing Production application (`Existing app`).
 2. **Software Delivery & Hosting Model**: Custom software (In-house) vs. Bought software (COTS deployed internally) vs. SaaS (Third-party hosted).
-3. **Data Classification, GDPR & Availability Profiling**: Multi-dimensional business sensitivity + disclosure harm + GDPR personal data category & subject volume (drives Confidentiality Impact `1–4`), paired with **Availability & Business Criticality (`availability_classification`)** RTO/MTD tiers (drives Availability Impact `1–4` for DDoS, backup/DR, OS patching, and SaaS continuity scenarios; neither hides security controls).
-4. **Intended Users & Network Exposure (3-Way)**: Internal/M2M only vs. Public / External users Internet-Facing (Cloudflare WAF) vs. Internal (incl. WFH) & Outsourced Contractors Internet-Exposed (Azure App Proxy or corporate VPN / VDI) for self-hosted apps.
+3. **Data Classification, GDPR & Availability Profiling**: Multi-dimensional business sensitivity + disclosure harm + GDPR personal data category & subject volume (drives Confidentiality Impact `1–4`), paired with **Availability & Business Criticality (`availability_classification`)** RTO/MTD tiers (drives Availability Impact `1–4` for DDoS, backup/DR, OS patching, software obsolescence, and SaaS continuity scenarios; neither hides security controls).
+4. **Intended Users & Network Exposure (Multi-Select 3-Way)**: Internal/M2M only, Public / External users Internet-Facing (Cloudflare WAF), and/or Internal (incl. WFH) & Outsourced Contractors Internet-Exposed (Azure App Proxy or corporate VPN / VDI) for self-hosted apps (`multiple_choice`, allowing dual-audience apps to trigger both edge tracks).
 5. **Authentication Architecture**: Exclusive Enterprise SSO vs. Hybrid (SSO + local break-glass/external accounts) vs. Direct Local Authentication vs. Machine-to-Machine (mTLS / OAuth2 Client Credentials).
 
 ---
@@ -75,6 +75,7 @@ It intentionally does **not** activate or hide implementation groups. See [Data 
 
 ### Chapter 2: Identity, Authentication & Access Control (`iam_chapter`)
 - **`authentication_and_mfa`** (`baseline`): `q1` 4-way auth mode (Exclusive SSO [+100], Hybrid SSO + local break-glass [+40], Direct local [+0], M2M API [+100], plus `c_planned` [+50]); `q2` local password policy & lockout (+30) and `q3` admin/break-glass MFA (+30), both triggered when `q1` is Hybrid or Direct.
+- **`m2m_api_authentication`** (`custom_app`, `cots_app`): Inbound M2M, ESB, message broker, and service-to-service API client authentication — `q1` gating question (`No` [+100] vs. `Yes` [0]); `q2` platform capability (`m2m_auth_capability`: +40/+20/0); `q3` consumer enforcement (`m2m_auth_enforcement`: strictly enforced [+60], permissive/phased consumer migration under time-bound Security Exception [+30], or unenforced [0]). Separates Day-1 ESB authentication support from phased consumer enforcement.
 - **`access_control_and_rbac`** (`baseline`): `q1` RBAC/ABAC least privilege, `q2` Enterprise IGA (SailPoint) integration, `q3` periodic access recertifications (`depends_on: q1 == Yes`).
 - **`session_management`** (`custom_app`): `q1` cryptographically secure session cookies (`HttpOnly`, `Secure`, `SameSite`) and/or signed short-lived API bearer tokens with logout/inactivity invalidation.
 
@@ -140,6 +141,7 @@ It intentionally does **not** activate or hide implementation groups. See [Data 
 | **1. Profile** | `hosting` (`q1`–`q2`, `q4`–`q9`, `q8b`, `_delegate`) | `existing_app` | Existing Apps | All | `q2` (3-way exposure) for Custom/COTS; `q4`–`q9`, `q8b` & `_delegate` route track activation vs specialist delegation |
 | **1. Splash** | `baseline_splash` | `existing_app`, `baseline` | Existing Apps | All | Transition screen summarizing tracks & delegates |
 | **2. IAM** | `authentication_and_mfa` (`q1`–`q3`) | `baseline` | All | All | `q2`, `q3` depend on `q1 in [Hybrid, Direct]` |
+| **2. IAM** | `m2m_api_authentication` (`q1`–`q3`) | `custom_app`, `cots_app` | Custom, COTS | All | `q2` (capability) and `q3` (strict vs. phased enforcement) depend on `q1 == Yes` |
 | **2. IAM** | `access_control_and_rbac` (`q1`–`q3`) | `baseline` | All | All | `q3` depends on `q1 == Yes` |
 | **2. IAM** | `session_management` (`q1`) | `custom_app` | Custom Only | All | Active in `custom_app` |
 | **3. Defenses** | `owasp_top_10_defenses` (`q1`–`q2`) | `custom_app` | Custom Only | All | Active in `custom_app` |

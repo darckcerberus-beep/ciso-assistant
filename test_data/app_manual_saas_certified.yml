@@ -2,10 +2,9 @@ application:
   order: 20
   id: app_manual_saas_certified
   name: App-Manual-SaaS-Certified
-  label: 'App-Manual-SaaS-Certified (Case 5: Certified SaaS / Confidential / 100%
-    Compliant)'
-  description: Certified (ISO 27001 & SOC 2) enterprise HR SaaS platform; demonstrates
-    Case 5 conditional IG scoping (info, baseline, saas_app).
+  label: 'App-Manual-SaaS-Certified (Case 5: Certified SaaS / Confidential / 100% Compliant)'
+  description: Certified (ISO 27001 & SOC 2) enterprise HR SaaS platform; demonstrates Case 5 conditional
+    IG scoping (info, baseline, saas_app).
   classification: Confidential
   hosting: SaaS
   compliance_target: 100%
@@ -27,50 +26,48 @@ application:
   - baseline
   - saas_app
 answers:
-- requirement: application_description
-  question: What is the primary functional domain and business purpose of the application?
-  answer: Internal Operations & Enterprise Management (ERP, CRM, HR, finance, supply chain, intranet)
+- requirement: application_lifecycle
+  question: What is the current lifecycle stage of the application?
+  answer: Existing app
   result: compliant
-  observation: Certified (ISO 27001 & SOC 2) enterprise HR SaaS platform managing employee records and human capital workflows.
-- requirement: application_description
-  question: Who are the primary intended users or consumers of the application?
-  answer: Internal workforce (employees, internal contractors)
-  result: compliant
-  observation: Used across the global enterprise by employees and HR department staff.
+  observation: Certified (ISO 27001 & SOC 2) enterprise HR SaaS platform managing employee records and
+    human capital workflows.
 - requirement: stakeholder_identification
-  question: Is there a designated business contact? (Designated business owner or
-    product sponsor accountable for business processes, functionality, and risk acceptance)
+  question: Is there a designated business contact? (Designated business owner or product sponsor accountable
+    for business processes, functionality, and risk acceptance)
   answer: 'Yes'
   result: compliant
   observation: Head of People & Culture designated as business owner.
 - requirement: stakeholder_identification
-  question: Is there a designated IT contact? (Technical lead or engineer responsible
-    for maintenance, infrastructure, deployment, and operational support)
+  question: Is there a designated IT contact? (Technical lead or engineer responsible for maintenance,
+    infrastructure, deployment, and operational support)
   answer: 'Yes'
   result: compliant
   observation: IT SaaS Operations Manager designated as technical contact.
 - requirement: stakeholder_identification
-  question: Is there a designated data owner? (Data steward or governance officer
-    responsible for information classification, access authorization, and regulatory
-    compliance)
+  question: Is there a designated data owner? (Data steward or governance officer responsible for information
+    classification, access authorization, and regulatory compliance)
   answer: 'Yes'
   result: compliant
   observation: Corporate Privacy Director designated as data steward.
 - requirement: stakeholder_identification
-  question: Is the information about stakeholders updated in LeanIX / CMDB? (Stakeholder
-    assignments registered and kept current in the enterprise inventory or service
-    catalog)
+  question: Is the information about stakeholders updated in LeanIX / CMDB? (Stakeholder assignments registered
+    and kept current in the enterprise inventory or service catalog)
   answer: 'Yes'
   result: compliant
   observation: Updated in enterprise LeanIX and vendor inventory catalog.
 - requirement: data_classification
   question: What primary category of retail, commercial, or operational data is handled by the application?
-  answer: Confidential commercial, merchant, or customer data (e.g. supplier purchase costs and margins, unreleased pricing strategies, detailed inventory forecasts, customer support conversations, order & return records)
+  answer: Confidential commercial, merchant, or customer data (e.g. supplier purchase costs and margins,
+    unreleased pricing strategies, detailed inventory forecasts, customer support conversations, order
+    & return records)
   result: compliant
   observation: Confidential employee performance appraisals, career milestones, and HR records.
 - requirement: data_classification
-  question: What would be the estimated business, legal, or operational impact if the application's data were exposed, breached, or leaked?
-  answer: Moderate to severe harm (Loss of competitive advantage, supplier disputes, customer churn, breach of commercial contracts, or standard regulatory scrutiny)
+  question: What would be the estimated business, legal, or operational impact if the application's data
+    were exposed, breached, or leaked?
+  answer: Moderate to severe harm (Loss of competitive advantage, supplier disputes, customer churn, breach
+    of commercial contracts, or standard regulatory scrutiny)
   result: compliant
   observation: Exposure causes moderate harm to employee trust and HR compliance liabilities.
 - requirement: data_classification
@@ -89,12 +86,15 @@ answers:
   result: compliant
   observation: Enterprise SaaS subscription operated entirely by third-party vendor.
 - requirement: hosting
-  question: Can you answer the Application Security Baseline track (SSO federation, administrative MFA, and Role-Based Access Control [RBAC]), or does somebody else have to?
+  question: Can you answer the Application Security Baseline track (SSO federation, administrative MFA,
+    and Role-Based Access Control [RBAC]), or does somebody else have to?
   answer: I can answer this track
   result: compliant
   observation: Initial respondent can answer enterprise SSO and IAM controls.
 - requirement: hosting
-  question: Can you answer the SaaS Application Track (Master SaaS Agreement, confidentiality & encryption clauses, tenant admin MFA, EU data residency, audit rights, and non-conformity remedies), or does somebody else have to?
+  question: Can you answer the SaaS Application Track (Master SaaS Agreement, confidentiality & encryption
+    clauses, tenant admin MFA, EU data residency, audit rights, and non-conformity remedies), or does
+    somebody else have to?
   answer: I can answer this track
   result: compliant
   observation: SaaS business owner maintains contract records, DPA agreements, and vendor SOC 2 reports.
@@ -104,139 +104,130 @@ answers:
   result: compliant
   observation: Corporate Okta SSO with SAML 2.0 and adaptive MFA enforced.
 - requirement: access_control_and_rbac
-  question: Have you defined roles and permissions for the application? (Is access
-    controlled via granular roles (RBAC/ABAC) enforcing least privilege across all
-    business functions and APIs?)
+  question: Have you defined roles and permissions for the application? (Is access controlled via granular
+    roles (RBAC/ABAC) enforcing least privilege across all business functions and APIs?)
   answer: 'Yes'
   result: compliant
-  observation: Granular roles configured within SaaS tenant enforcing departmental
-    separation.
+  observation: Granular roles configured within SaaS tenant enforcing departmental separation.
 - requirement: access_control_and_rbac
-  question: Is the application integrated with the enterprise Identity Governance
-    and Administration (IGA) solution (such as SailPoint) for centralized user lifecycle,
-    role management, and automated provisioning/deprovisioning?
+  question: Is the application integrated with the enterprise Identity Governance and Administration (IGA)
+    solution (such as SailPoint) for centralized user lifecycle, role management, and automated provisioning/deprovisioning?
   answer: 'Yes'
   result: compliant
   observation: Automated user SCIM provisioning via enterprise IGA identity connector.
 - requirement: access_control_and_rbac
-  question: Are user entitlements and privileged permissions reviewed and recertified
-    on a periodic basis via formal recertification campaigns (e.g., SailPoint certification
-    campaigns at least annually for standard users, biannually for privileged accounts)?
+  question: Are user entitlements and privileged permissions reviewed and recertified on a periodic basis
+    via formal recertification campaigns (e.g., SailPoint certification campaigns at least annually for
+    standard users, biannually for privileged accounts)?
   answer: 'Yes'
   result: compliant
   observation: Annual entitlement recertification completed by HR leadership.
 - requirement: saas_contract_compliance
-  question: Is there a signed SaaS contract and binding Security Schedule? (e.g.,
-    legally executed Master Services Agreement / MSA and Security Exhibit with the
-    provider)
+  question: Is there a signed SaaS contract and binding Security Schedule? (e.g., legally executed Master
+    Services Agreement / MSA and Security Exhibit with the provider)
   answer: 'Yes'
   result: compliant
-  observation: Executed Master Subscription Agreement with legally binding Security
-    Schedule.
+  observation: Executed Master Subscription Agreement with legally binding Security Schedule.
 - requirement: saas_contract_compliance
   question: Is the SaaS vendor ISO/IEC 27001 or SOC 2 Type II certified?
-  answer: Yes - The SaaS vendor holds an active ISO/IEC 27001 certification or SOC
-    2 Type II report
+  answer: Yes - The SaaS vendor holds an active ISO/IEC 27001 certification or SOC 2 Type II report
   result: compliant
-  observation: SaaS vendor holds active ISO/IEC 27001 certification and annual SOC
-    2 Type II attestation.
+  observation: SaaS vendor holds active ISO/IEC 27001 certification and annual SOC 2 Type II attestation.
 - requirement: saas_confidentiality_and_data_protection
-  question: Does the contract require vendor personnel to sign confidentiality agreements
-    (NDAs) and restrict access to customer data (e.g. requiring client approval before
-    vendor support or engineering can access tenant data)?
+  question: Does the contract require vendor personnel to sign confidentiality agreements (NDAs) and restrict
+    access to customer data (e.g. requiring client approval before vendor support or engineering can access
+    tenant data)?
   answer: 'Yes'
   result: compliant
-  observation: Vendor personnel bound by NDAs; customer approval required for support
-    access.
+  observation: Vendor personnel bound by NDAs; customer approval required for support access.
 - requirement: saas_confidentiality_and_data_protection
-  question: Does the contract mandate data encryption for all customer data, both
-    in transit (e.g. TLS/HTTPS) and at rest (e.g. AES-256)?
+  question: Does the contract mandate data encryption for all customer data, both in transit (e.g. TLS/HTTPS)
+    and at rest (e.g. AES-256)?
   answer: 'Yes'
   result: compliant
-  observation: Contract guarantees AES-256 data encryption at rest and TLS 1.3 in
-    transit.
+  observation: Contract guarantees AES-256 data encryption at rest and TLS 1.3 in transit.
 - requirement: saas_iam
-  question: Does root, administrative, and break-glass access to the SaaS tenant management
-    console strictly enforce Multi-Factor Authentication (MFA) independently of standard
-    user SSO?
+  question: Does root, administrative, and break-glass access to the SaaS tenant management console strictly
+    enforce Multi-Factor Authentication (MFA) independently of standard user SSO?
   answer: 'Yes'
   result: compliant
-  observation: SaaS admin tenant portal enforces hardware token MFA independently
-    of user SSO.
+  observation: SaaS admin tenant portal enforces hardware token MFA independently of user SSO.
 - requirement: saas_data_hosting_and_residency
-  question: Does the contract mandate that all customer data (including primary databases,
-    processing pipelines, and backups) be hosted primarily within the European Union
-    (EU) or European Economic Area (EEA)?
+  question: Does the contract mandate that all customer data (including primary databases, processing
+    pipelines, and backups) be hosted primarily within the European Union (EU) or European Economic Area
+    (EEA)?
   answer: 'Yes'
   result: compliant
-  observation: Contract legally binds vendor to EU (Frankfurt / Dublin) primary and
-    backup hosting.
+  observation: Contract legally binds vendor to EU (Frankfurt / Dublin) primary and backup hosting.
 - requirement: saas_data_hosting_and_residency
-  question: Is a formal Data Processing Agreement (DPA) executed with the vendor that incorporates all mandatory GDPR Article 28 clauses (processing only on documented instructions, personnel confidentiality commitments, and statutory security measures)?
+  question: Is a formal Data Processing Agreement (DPA) executed with the vendor that incorporates all
+    mandatory GDPR Article 28 clauses (processing only on documented instructions, personnel confidentiality
+    commitments, and statutory security measures)?
   answer: 'Yes'
   result: compliant
   observation: Executed Data Processing Addendum (DPA) incorporating all mandatory GDPR Article 28 requirements.
 - requirement: saas_data_hosting_and_residency
-  question: Does the contract mandate prior written authorization or advance notice before engaging or replacing sub-processors, granting the customer a legally enforceable right to object or terminate?
+  question: Does the contract mandate prior written authorization or advance notice before engaging or
+    replacing sub-processors, granting the customer a legally enforceable right to object or terminate?
   answer: 'Yes'
   result: compliant
-  observation: Vendor is contractually obligated to provide 30-day advance notice for any sub-processor change with customer objection and contract termination rights.
+  observation: Vendor is contractually obligated to provide 30-day advance notice for any sub-processor
+    change with customer objection and contract termination rights.
 - requirement: saas_data_hosting_and_residency
-  question: Does the contract or DPA establish a binding obligation for the vendor to notify the customer without undue delay (within 24 to 48 hours maximum) following the discovery of a suspected or confirmed personal data breach?
+  question: Does the contract or DPA establish a binding obligation for the vendor to notify the customer
+    without undue delay (within 24 to 48 hours maximum) following the discovery of a suspected or confirmed
+    personal data breach?
   answer: 'Yes'
   result: compliant
-  observation: Binding contractual commitment to notify customer security operations within 24 to 48 hours of any suspected or confirmed breach.
+  observation: Binding contractual commitment to notify customer security operations within 24 to 48 hours
+    of any suspected or confirmed breach.
 - requirement: saas_data_hosting_and_residency
-  question: Does the vendor provide technical mechanisms or contractual commitments to assist the customer in fulfilling Data Subject Rights (access, rectification, erasure, portability) and ensure complete data deletion or return upon contract termination?
+  question: Does the vendor provide technical mechanisms or contractual commitments to assist the customer
+    in fulfilling Data Subject Rights (access, rectification, erasure, portability) and ensure complete
+    data deletion or return upon contract termination?
   answer: 'Yes'
   result: compliant
-  observation: Platform includes self-service GDPR export and erasure tools, with contractual commitment to certify data deletion upon termination.
+  observation: Platform includes self-service GDPR export and erasure tools, with contractual commitment
+    to certify data deletion upon termination.
 - requirement: saas_audit_and_compliance
-  question: Does the contract legally grant the client (or an authorized independent
-    third party) the right to audit the provider and obtain compliance evidence to
-    verify adherence to contractual security obligations?
+  question: Does the contract legally grant the client (or an authorized independent third party) the
+    right to audit the provider and obtain compliance evidence to verify adherence to contractual security
+    obligations?
   answer: 'Yes'
   result: compliant
-  observation: Contract gives customer formal right to audit and receive annual SOC
-    2 Type II reports.
+  observation: Contract gives customer formal right to audit and receive annual SOC 2 Type II reports.
 - requirement: saas_audit_and_compliance
-  question: How is independent penetration testing governed and performed on the SaaS
-    platform?
-  answer: The SaaS vendor does the pentest (contract mandates that the vendor undergoes
-    annual independent penetration tests and provides audit reports/attestations)
+  question: How is independent penetration testing governed and performed on the SaaS platform?
+  answer: The SaaS vendor does the pentest (contract mandates that the vendor undergoes annual independent
+    penetration tests and provides audit reports/attestations)
   result: compliant
-  observation: Vendor undergoes annual independent third-party penetration testing
-    and shares executive summaries.
+  observation: Vendor undergoes annual independent third-party penetration testing and shares executive
+    summaries.
 - requirement: saas_pci_dss
-  question: Is the application or service in scope for PCI DSS? (e.g., processes,
-    stores, or transmits cardholder data, connects to the Cardholder Data Environment,
-    or can impact the security of the CDE)
+  question: Is the application or service in scope for PCI DSS? (e.g., processes, stores, or transmits
+    cardholder data, connects to the Cardholder Data Environment, or can impact the security of the CDE)
   answer: Yes - In scope for PCI DSS
   result: compliant
-  observation: Processes employee corporate travel payment cards (in scope for PCI
-    DSS).
+  observation: Processes employee corporate travel payment cards (in scope for PCI DSS).
 - requirement: saas_pci_dss
-  question: If in scope for PCI DSS, is the SaaS vendor PCI DSS certified (with a
-    valid annual Attestation of Compliance / AOC covering the service)?
+  question: If in scope for PCI DSS, is the SaaS vendor PCI DSS certified (with a valid annual Attestation
+    of Compliance / AOC covering the service)?
   answer: 'Yes'
   result: compliant
   observation: Vendor provides active annual PCI DSS Attestation of Compliance (AOC).
 - requirement: saas_pci_dss
-  question: If in scope for PCI DSS, does the contract require the provider to maintain
-    active PCI DSS certification, provide an annual AOC, and enforce dedicated payment
-    incident procedures with immediate notification?
+  question: If in scope for PCI DSS, does the contract require the provider to maintain active PCI DSS
+    certification, provide an annual AOC, and enforce dedicated payment incident procedures with immediate
+    notification?
   answer: 'Yes'
   result: compliant
-  observation: Contract mandates maintaining PCI DSS certification and immediate payment
-    breach notice.
+  observation: Contract mandates maintaining PCI DSS certification and immediate payment breach notice.
 - requirement: saas_non_conformity_remediation
-  question: Does the contract mandate formal remediation plans and compensatory measures
-    for identified security gaps, with explicit rights to suspend access or terminate
-    for repeated breaches?
+  question: Does the contract mandate formal remediation plans and compensatory measures for identified
+    security gaps, with explicit rights to suspend access or terminate for repeated breaches?
   answer: 'Yes'
   result: compliant
-  observation: Contract specifies binding remediation plans and right to terminate
-    for material breach.
+  observation: Contract specifies binding remediation plans and right to terminate for material breach.
 expected_evaluation:
   impact_level: 3
   confidentiality_impact: 3

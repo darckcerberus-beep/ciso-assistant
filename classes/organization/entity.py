@@ -250,12 +250,14 @@ class EntityRepresentativeDict:
                 ):
                     continue
 
+                rep_record_id = representative.get('id')
                 self.entity_representatives.append(
                     EntityRepresentative({
-                        'id': representative_id,
+                        'id': rep_record_id or representative_id,
                         'entity': {'id': entity_id},
                         'user': {'id': representative_id},
                         'role': representative.get('role', 'representative'),
+                        'synthetic': True,
                     })
                 )
 
@@ -295,6 +297,7 @@ class EntityRepresentativeDict:
                         'entity': {'id': entity_id},
                         'user': {'id': user_id},
                         'role': 'representative',
+                        'synthetic': True,
                     })
                 )
 
@@ -326,6 +329,7 @@ class EntityRepresentativeDict:
                                 'entity': {'id': entity_id},
                                 'user': {'id': user_id},
                                 'role': 'representative',
+                                'synthetic': True,
                             })
                         )
                         seen = True
@@ -428,9 +432,11 @@ class EntityRepresentativeDict:
         return None
 
     def delete_representatives_for_entity(self, entity_id):
-        """Delete all representative links for a given entity."""
+        """Delete all real (non-synthetic) representative links for a given entity."""
         deleted = 0
         for rep in list(self.get_representatives_for_entity(entity_id)):
+            if isinstance(getattr(rep, "json_object", None), dict) and rep.json_object.get("synthetic"):
+                continue
             rep_id = rep.get_id()
             if rep_id:
                 res = utils.get_return(f"/api/representatives/{rep_id}/", method="DELETE")

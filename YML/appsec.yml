@@ -31,8 +31,8 @@ description: >
   applications and SaaS solutions whose security controls are defined with a contract
   and certified via third-party audit reports (SOC 2, ISO 27001).
 copyright: DCME Corp
-version: 78
-publication_date: 2026-12-16
+version: 81
+publication_date: 2026-12-19
 provider: DCME Corp
 packager: DCME Corp
 
@@ -228,15 +228,17 @@ objects:
 
           #### How to complete this assessment:
           1. **Answer accurately for your lifecycle stage:**
-             - **Existing applications (`Existing app`):** Complete Chapter 1 profiling and track assignment (`Q4–Q9`), then answer the triggered operational tracks (**Yes** only where controls are implemented and verifiable, and **No** where gaps exist).
-             - **New applications (`To be built`):** Complete **Chapter 1** profiling only (business purpose, stakeholders, data classification, and planned hosting/exposure). Operational "what is in place" questions and track-delegation ("who can answer") questions are **automatically skipped**—instead, applicable security controls are provisioned directly in **`to_do`** status as your pre-Go-Live design checklist, where each control is marked as **will be done** (`to_do` / `in_progress` with target Go-Live ETA) or **will not be done** (`deprecated`, which automatically raises design-time risk scenarios).
-          2. **Tailored questions:** Initial questions in *Chapter 1* (lifecycle stage, data sensitivity, hosting model, and exposure) automatically customize the remaining sections.
-          3. **Keep evidence handy:** Where applicable, have supporting documentation ready (such as architecture diagrams, threat models, CI/CD pipeline settings, or vendor SOC 2 / ISO 27001 reports).
+             - **Existing applications (`Existing app`):** Complete Chapter 1 profiling (stakeholders, data classification, availability & business criticality, and hosting/exposure—selecting multiple exposure modes if the app serves both public users and remote internal/contractor staff) and track assignment (`Q4–Q9`, `Q8b`), then answer the triggered operational tracks (**Yes** where implemented and verifiable, **Remediation planned / In progress** or **Permissive / Phased M2M migration** where rollout is underway, or **No** where gaps exist).
+             - **New applications (`To be built`):** Complete **Chapter 1** profiling only (stakeholders, data classification, availability & business criticality, and planned hosting/exposure via `design_hosting`). Operational "what is in place" questions and track-delegation ("who can answer") questions are **automatically skipped**—instead, applicable security controls are provisioned directly in **`to_do`** status (`in_negotiation`, pre-prioritized `P1`–`P4` from Confidentiality & Availability impact) as your pre-Go-Live design checklist:
+               - **Gate 1 (Design Commitment):** Triage every control into **`committed`** (with a locked target ETA), **`declined` / `deprecated`** (with written rationale, raising a formal Risk Scenario), or **`Not Applicable (N/A)`** (with written rationale, raising no risk).
+               - **Gate 2 (Tiered Go-Live & Promotion):** Complete `P1`/`P2` controls before launch—or, for governed phased rollouts (such as migrating legacy ESB consumers onto M2M authentication), attach an **approved, time-bound Security Exception** (with compensating controls and cutover date `>= ETA`) to qualify for **Conditional Go-Live** while retaining active ETA tracking and an interim Risk Scenario. Committed `P3`/`P4` controls with valid ETAs within 90 days also qualify for Conditional Go-Live.
+          2. **Tailored questions:** Initial questions in *Chapter 1* (lifecycle stage, data sensitivity, availability criticality, hosting model, and network exposure) automatically customize the remaining sections and risk impact levels.
+          3. **Keep evidence handy:** Where applicable, have supporting documentation ready (such as architecture diagrams, threat models, CI/CD pipeline settings, M2M auth configs, or vendor SOC 2 / ISO 27001 reports).
           4. **Save as you go:** You can complete this questionnaire progressively at your own pace.
 
           > **Note:** Once submitted, CISO Assistant will automatically evaluate risk scenarios and link recommended security controls. If you need any help along the way, feel free to reach out to the security team!
         annotation: >
-          Introductory splash screen explaining questionnaire navigation, answering guidelines, dynamic section triggering based on data classification and hosting model, and audit evidence expectations.
+          Introductory splash screen explaining questionnaire navigation, lifecycle-specific workflows (Existing App vs. Security by Design 2-Gate workflow with Commitments and Security Exceptions), dynamic section triggering based on data/availability classification and hosting/exposure, and audit evidence expectations.
         implementation_groups: ["info"]
 
       # === CHAPTER 1: APPLICATION INFORMATION & GOVERNANCE ===
@@ -248,7 +250,7 @@ objects:
         description: "Basic application profiling, ownership, hosting, exposure, and architecture context."
         annotation: >
           High-level application profiling and organizational governance context. Captures essential metadata to determine ownership, data sensitivity, and applicable compliance baseline tracks.
-        implementation_groups: ["info"]
+        implementation_groups: ["info", "lifecycle_selection", "new_app", "existing_app"]
 
       # Requirement: Application Lifecycle Stage (hidden when created via orchestrator SbD or Existing App intake)
       - urn: urn:intuitem:risk:req_node:appsec:application_lifecycle
@@ -294,6 +296,8 @@ objects:
         implementation_groups: ["info"]
         reference_controls:
           - urn:intuitem:risk:control:appsec:stakeholder_designation
+          - urn:intuitem:risk:control:appsec:identify_data_classification
+          - urn:intuitem:risk:control:appsec:identify_availability_classification
         questions:
           urn:intuitem:risk:req_node:appsec:stakeholder_identification:q1:
             type: unique_choice
@@ -575,8 +579,8 @@ objects:
                 value: "SaaS (Third-party software hosted and operated by a vendor)"
                 color: "#17a2b8"
           urn:intuitem:risk:req_node:appsec:design_hosting:q2:
-            type: unique_choice
-            text: "Who are the intended users and what is the planned network exposure of the application?"
+            type: multiple_choice
+            text: "Who are the intended users and what is the planned network exposure of the application? (Select all that apply — e.g. both Public Internet-Facing and Internal WFH/Contractors for dual-audience apps)"
             depends_on:
               question: urn:intuitem:risk:req_node:appsec:design_hosting:q1
               answers:
@@ -586,18 +590,12 @@ objects:
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:design_hosting:q2:c1
                 value: "Internal network / M2M systems only (no remote or Internet access)"
-                add_score: 100
-                compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:design_hosting:q2:c2
                 value: "Public / External users (B2C customers, B2B partners, or public APIs) — Internet-facing"
-                add_score: 100
-                compute_result: true
                 color: "#fd7e14"
               - urn: urn:intuitem:risk:req_node:appsec:design_hosting:q2:c3
                 value: "Internal users (incl. work-from-home) and/or outsourced contractors (e.g. accounting, call centers) — Internet-exposed"
-                add_score: 100
-                compute_result: true
                 color: "#ffc107"
           urn:intuitem:risk:req_node:appsec:design_hosting:q3:
             type: unique_choice
@@ -662,8 +660,8 @@ objects:
                 value: "SaaS (Third-party software hosted and operated by a vendor)"
                 color: "#17a2b8"
           urn:intuitem:risk:req_node:appsec:hosting:q2:
-            type: unique_choice
-            text: "Who are the intended users and what is the network exposure of the application?"
+            type: multiple_choice
+            text: "Who are the intended users and what is the network exposure of the application? (Select all that apply — e.g. both Public Internet-Facing and Internal WFH/Contractors for dual-audience apps)"
             depends_on:
               question: urn:intuitem:risk:req_node:appsec:hosting:q1
               answers:
@@ -673,18 +671,12 @@ objects:
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:hosting:q2:c1
                 value: "Internal network / M2M systems only (no remote or Internet access)"
-                add_score: 100
-                compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:hosting:q2:c2
                 value: "Public / External users (B2C customers, B2B partners, or public APIs) — Internet-facing"
-                add_score: 100
-                compute_result: true
                 color: "#fd7e14"
               - urn: urn:intuitem:risk:req_node:appsec:hosting:q2:c3
                 value: "Internal users (incl. work-from-home) and/or outsourced contractors (e.g. accounting, call centers) — Internet-exposed"
-                add_score: 100
-                compute_result: true
                 color: "#ffc107"
           urn:intuitem:risk:req_node:appsec:hosting:q4:
             type: unique_choice
@@ -882,9 +874,9 @@ objects:
         description: |
           ### Baseline Profiling Complete: Triggered Implementation Tracks & Delegations
 
-          You have completed the foundational profiling questions in **Chapter 1** covering application ownership, data classification, hosting model, and network exposure.
+          You have completed the foundational profiling questions in **Chapter 1** covering application ownership, data classification, availability & business criticality, hosting model, and network exposure (dual-audience self-hosted apps may trigger **both** public Internet-facing and internal remote-access tracks).
 
-          In the previous section (**Application Delivery & Network Exposure**, questions **Q4 through Q9**), you were asked to determine **who can answer what** for each triggered track:
+          In the previous section (**Application Delivery & Network Exposure**, questions **Q4 through Q9** and **Q8b**), you were asked to determine **who can answer what** for each triggered track:
           - Confirming whether you can answer the track directly (*"I can answer this track"*).
           - Or designating the specialized person or team who should answer (*"Somebody else has to answer this track"* and providing their name, email address, or team).
 
@@ -894,13 +886,13 @@ objects:
 
           | Implementation Track | Profiling Trigger | Routing Question Asked Before | Technical Scope in Audit |
           | :--- | :--- | :--- | :--- |
-          | **Application Security Baseline (`baseline`)** | **Universal Baseline** (All Applications) | **Q4**: Baseline Readiness | Universal Identity & Access Management: Centralized SSO federation, administrative Multi-Factor Authentication (MFA), and Role-Based Access Control (RBAC). |
-          | **Custom Software Track (`custom_app`)** | Triggered if **Custom in-house software** | **Q5**: Custom Software Readiness | Code-level session management, input validation, output encoding, debug suppression, secure SDLC, automated CI/CD security pipelines (SAST, DAST, SCA dependency scanning, and SBOM). |
-          | **Bought Software Track (`cots_app`)** | Triggered if **Bought software (COTS package)** | **Q6**: Bought Software Readiness | Deployment configuration hardening baselines, vendor security patch management SLAs, vulnerability tracking, and vendor support contracts. |
-          | **Infrastructure & Hosting Track (`infra`)** | Triggered if **Self-hosted** (Custom or COTS) | **Q7**: Infrastructure & Hosting Readiness | Server and hosting security: secrets vault management, encryption at rest and in transit, centralized SIEM audit logging, OS patching, and backup & disaster recovery resilience. |
-          | **SaaS Application Track (`saas_app`)** | Triggered if **Third-party SaaS** | **Q9**: SaaS Application Readiness | SaaS governance and contractual security exhibits: Master SaaS Agreement (MSA), encryption, tenant isolation, admin MFA, EU data residency, audit rights (SOC 2 / ISO 27001), and 48-hour incident SLAs. Note: If the vendor lacks active ISO 27001 / SOC 2 certification, the detailed Uncertified SaaS Vendor Track (`saas_uncertified`) is routed within the SaaS track. |
-          | **Internet-Facing Track (`internet_facing`)** | Triggered if **Internet-facing (Public)** (Self-hosted) | **Q8**: Internet-Facing Readiness | Perimeter and edge defenses for public applications: **Cloudflare WAF** (reverse proxy, WAF, anti-DDoS, bot protection), automated API rate limiting, and external penetration testing. |
-          | **Internal Internet-Exposed Track (`internal_internet_exposed`)** | Triggered if **Internal (WFH) / Outsourced Contractors, Internet-exposed** (Self-hosted) | **Q8b**: Internal Internet-Exposed Readiness | Secure remote access for internal users (incl. WFH) and outsourced contractors (e.g. accounting, call centers): **Azure App Proxy** (Entra ID pre-auth + MFA/Conditional Access) or **corporate VPN / VDI**. |
+          | **Application Security Baseline (`baseline`)** | **Universal Baseline** (All Applications) | **Q4**: Baseline Readiness | Universal Identity & Access Management: Centralized SSO federation, administrative Multi-Factor Authentication (MFA), Role-Based Access Control (RBAC), and enterprise IGA (SailPoint) recertification. |
+          | **Custom Software Track (`custom_app`)** | Triggered if **Custom in-house software** | **Q5**: Custom Software Readiness | M2M / ESB client authentication (capability & phased enforcement), code-level session management, input validation, output encoding, file upload security, automated CI/CD security pipelines (SAST, DAST, SCA, SBOM), external data exchanges, non-prod sanitization, data destruction, and software patchability & obsolescence. |
+          | **Bought Software Track (`cots_app`)** | Triggered if **Bought software (COTS package)** | **Q6**: Bought Software Readiness | M2M / ESB client authentication (capability & phased enforcement), vendor secure development assurance, deployment configuration hardening, active vendor support & patch SLAs, external data exchanges, non-prod sanitization, data destruction, and software patchability & obsolescence. |
+          | **Infrastructure & Hosting Track (`infra`)** | Triggered if **Self-hosted** (Custom or COTS) | **Q7**: Infrastructure & Hosting Readiness | Server and hosting security: secrets vault management, encryption at rest and in transit, centralized SIEM audit logging, OS/host patching & zero-downtime architecture, and backup & disaster recovery resilience. |
+          | **SaaS Application Track (`saas_app`)** | Triggered if **Third-party SaaS** | **Q9**: SaaS Application Readiness | SaaS governance and contractual security exhibits: Master SaaS Agreement (MSA), confidentiality & encryption, tenant admin MFA, EU data residency & GDPR Art. 28 DPA, audit & pentest rights, PCI DSS, and non-conformity remedies. Note: If the vendor lacks active ISO 27001 / SOC 2 Type II certification, the detailed Uncertified SaaS Vendor Track (`saas_uncertified`) is routed within the SaaS track. |
+          | **Internet-Facing Track (`internet_facing`)** | Triggered if **Internet-facing (Public)** (Self-hosted; combinable with `internal_internet_exposed`) | **Q8**: Internet-Facing Readiness | Perimeter and edge defenses for public applications: **Cloudflare WAF** (reverse proxy, WAF, anti-DDoS, bot protection), automated API rate limiting, and annual external penetration testing. |
+          | **Internal Internet-Exposed Track (`internal_internet_exposed`)** | Triggered if **Internal (WFH) / Outsourced Contractors, Internet-exposed** (Self-hosted; combinable with `internet_facing`) | **Q8b**: Internal Internet-Exposed Readiness | Secure remote access for internal users (incl. WFH) and outsourced contractors (e.g. accounting, call centers): **Azure App Proxy** (Entra ID pre-auth + MFA/Conditional Access) or **corporate VPN / VDI**. |
 
           ---
 
@@ -948,7 +940,7 @@ objects:
           >    - Your work on this initial assessment is complete! You have successfully provided the profiling foundation and routed the technical tracks to the right specialists.
           >    - You can submit your responses now; the designated co-respondents will receive their own assignments to complete their portions.
         annotation: >
-          Transition splash screen presenting dynamically triggered implementation groups based on Chapter 1 profiling (Custom, COTS, Infrastructure, SaaS, Internet-Facing), summarizing respondent readiness and delegation choices made in questions Q4–Q10, and detailing the multi-respondent orchestration workflow.
+          Transition splash screen presenting dynamically triggered implementation groups based on Chapter 1 profiling (Custom, COTS, Infrastructure, SaaS, Internet-Facing, Internal Internet-Exposed), summarizing respondent readiness and delegation choices made in questions Q4–Q9 and Q8b, and detailing the multi-respondent orchestration workflow.
         implementation_groups: ["existing_app", "baseline"]
 
       # === CHAPTER 2: IDENTITY, AUTHENTICATION & ACCESS CONTROL ===
@@ -960,7 +952,7 @@ objects:
         description: "Enforce strong authentication, Multi-Factor Authentication (MFA), federated SSO, and granular authorization controls."
         annotation: >
           Comprehensive IAM controls aligned with OWASP ASVS V2 (Authentication) and V4 (Access Control).
-        implementation_groups: ["baseline", "custom_app"]
+        implementation_groups: ["baseline", "custom_app", "cots_app"]
 
       # Requirement: Centralized Identity, Authentication & MFA
       - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa
@@ -971,10 +963,11 @@ objects:
         name: "Centralized Identity, Authentication & MFA"
         description: "Enforce centralized enterprise Identity Provider (SSO), strong credential hygiene, and Multi-Factor Authentication (MFA) for administrative and privileged access."
         annotation: >
-          Comprehensive IAM authentication controls. When an application delegates authentication to an enterprise
+          Comprehensive IAM authentication controls for interactive user and administrative access. When an application delegates authentication to an enterprise
           Identity Provider (SAML 2.0 / OIDC SSO), authentication, password policies, and MFA are centrally governed
           at the corporate IdP level. Applications using direct or hybrid authentication (with local admin or break-glass accounts)
           must enforce strong passwords, brute-force protections, and mandatory administrative MFA.
+          Inbound Machine-to-Machine (M2M), ESB, and service-to-service API client authentication (including phased/permissive migration) is assessed separately in m2m_api_authentication.
         typical_evidence: >
           - Enterprise IdP federation metadata / configuration document
           - IAM identity provider policy enforcing MFA for admins
@@ -1064,6 +1057,88 @@ objects:
                 compute_result: false
                 color: "#dc3545"
 
+      # Requirement: Machine-to-Machine (M2M), ESB & Service-to-Service API Authentication
+      - urn: urn:intuitem:risk:req_node:appsec:m2m_api_authentication
+        assessable: true
+        depth: 2
+        parent_urn: urn:intuitem:risk:req_node:appsec:iam_chapter
+        ref_id: m2m_api_authentication
+        name: "Machine-to-Machine (M2M), ESB & API Client Authentication"
+        description: "Support and enforce strong machine-to-machine client authentication (mTLS, OAuth 2.0 Client Credentials, or signed tokens) on inbound ESB, message broker, and service-to-service API endpoints, with governed phased rollout when migrating legacy callers."
+        annotation: >
+          Separates platform M2M authentication capability from strict consumer-wide enforcement so integration middleware
+          (ESBs, API gateways, message brokers) can launch with strong authentication supported from Day 1 while legacy
+          consuming applications migrate in phases under an approved, time-bound Security Exception and cutover plan.
+        typical_evidence: >
+          - ESB / API gateway authentication plugin or mTLS / OAuth 2.0 Client Credentials configuration
+          - Consumer onboarding inventory showing authenticated vs. migrating legacy clients and cutover dates
+          - Approved time-bound Security Exception with compensating controls (VLAN segmentation, IP allow-listing, SIEM logging of unauthenticated calls) if permissive mode is temporarily enabled
+        implementation_groups: ["custom_app", "cots_app"]
+        reference_controls:
+          - urn:intuitem:risk:control:appsec:m2m_auth_capability
+          - urn:intuitem:risk:control:appsec:m2m_auth_enforcement
+        questions:
+          urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q1:
+            type: unique_choice
+            text: "Does the application expose inbound machine-to-machine (M2M) interfaces, ESB/message broker endpoints, or service-to-service APIs consumed by other applications?"
+            choices:
+              - urn: urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q1:c1
+                value: "No — Interactive user interfaces only (no inbound M2M / service-to-service API consumers)"
+                add_score: 100
+                compute_result: true
+                color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q1:c2
+                value: "Yes — Exposes inbound M2M, ESB, message broker, or service-to-service API endpoints"
+                add_score: 0
+                compute_result: false
+                color: "#ffc107"
+          urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q2:
+            type: unique_choice
+            text: "Does the platform / ESB natively support strong machine-to-machine client authentication (e.g., mTLS, OAuth 2.0 Client Credentials, or cryptographically signed tokens / vault-managed API keys)?"
+            depends_on:
+              question: urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q1
+              answers: ["urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q1:c2"]
+              condition: any
+            choices:
+              - urn: urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q2:c1
+                value: "Yes — Strong M2M authentication capability (mTLS / OAuth2 Client Credentials / signed tokens) is implemented and ready to enable"
+                add_score: 40
+                compute_result: true
+                color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q2:c_planned
+                value: "Remediation planned / In progress (M2M authentication capability documented in backlog, pending deployment)"
+                add_score: 20
+                compute_result: true
+                color: "#f0ad4e"
+              - urn: urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q2:c2
+                value: "No — Platform does not support M2M client authentication"
+                add_score: 0
+                compute_result: false
+                color: "#dc3545"
+          urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q3:
+            type: unique_choice
+            text: "Is M2M authentication strictly enforced for all consuming applications, or are unauthenticated legacy callers temporarily permitted during a phased migration?"
+            depends_on:
+              question: urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q1
+              answers: ["urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q1:c2"]
+              condition: any
+            choices:
+              - urn: urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q3:c1
+                value: "Yes — Strictly enforced for all calling applications (unauthenticated requests are rejected)"
+                add_score: 60
+                compute_result: true
+                color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q3:c_planned
+                value: "Permissive / Phased migration — Authentication supported and enforced for new/migrated consumers, while legacy callers are temporarily allowed under a time-bound security exception and cutover plan"
+                add_score: 30
+                compute_result: true
+                color: "#f0ad4e"
+              - urn: urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q3:c2
+                value: "No — Authentication is not enforced on consuming applications (unauthenticated calls accepted without a governed cutover plan)"
+                add_score: 0
+                compute_result: false
+                color: "#dc3545"
+
       # Requirement: Authorization, Least Privilege & RBAC
       - urn: urn:intuitem:risk:req_node:appsec:access_control_and_rbac
         assessable: true
@@ -1125,7 +1200,9 @@ objects:
             text: "Are user entitlements and privileged permissions reviewed and recertified on a periodic basis via formal recertification campaigns (e.g., SailPoint certification campaigns at least annually for standard users, biannually for privileged accounts)?"
             depends_on:
               question: urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q1
-              answers: ["urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q1:c1"]
+              answers:
+                - "urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q1:c1"
+                - "urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q1:c_planned"
               condition: any
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q3:c1
@@ -1945,6 +2022,11 @@ objects:
                 add_score: 60
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:non_prod_data:q2:c_planned
+                value: "Remediation planned / In progress (data sanitization / masking pipeline scheduled in backlog)"
+                add_score: 30
+                compute_result: true
+                color: "#f0ad4e"
           urn:intuitem:risk:req_node:appsec:non_prod_data:q3:
             type: unique_choice
             text: "Do you clean the prod data after use in non-prod? (e.g., securely purging, sanitizing, or deleting production data once testing or troubleshooting activities conclude in non-production environments)"
@@ -2013,7 +2095,9 @@ objects:
             text: "Is the process compliant with the policy (responsibilities, methods, reporting)? (e.g., defined stakeholder roles, approved cryptographic erasure or disposal methods, and verification certificates)"
             depends_on:
               question: urn:intuitem:risk:req_node:appsec:data_destruction:q1
-              answers: ["urn:intuitem:risk:req_node:appsec:data_destruction:q1:c1"]
+              answers:
+                - "urn:intuitem:risk:req_node:appsec:data_destruction:q1:c1"
+                - "urn:intuitem:risk:req_node:appsec:data_destruction:q1:c_planned"
               condition: any
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:data_destruction:q2:c1
@@ -2233,6 +2317,7 @@ objects:
               question: urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q1
               answers:
                 - "urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q1:c1"
+                - "urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q1:c_planned"
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q2:c1
                 value: "Yes"
@@ -2271,7 +2356,7 @@ objects:
           - Maintenance records or post-patch reports confirming zero business downtime during host update cycles
         implementation_groups: ["infra"]
         reference_controls:
-          - urn:intuitem:risk:control:appsec:regular_penetration_testing
+          - urn:intuitem:risk:control:appsec:os_and_host_patching
           - urn:intuitem:risk:control:appsec:backup_and_disaster_recovery
         questions:
           urn:intuitem:risk:req_node:appsec:os_patching:q1:
@@ -2356,7 +2441,7 @@ objects:
           - Vendor patch management SLA tracking records and vulnerability remediation tickets
         implementation_groups: ["cots_app"]
         reference_controls:
-          - urn:intuitem:risk:control:appsec:regular_penetration_testing
+          - urn:intuitem:risk:control:appsec:cots_hardening_and_patching
         questions:
           urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q1:
             type: unique_choice
@@ -2401,7 +2486,9 @@ objects:
             text: "Are published vendor security patches, hotfixes, and critical vulnerability updates deployed within formal SLAs (Critical <= 14 days)?"
             depends_on:
               question: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q2
-              answers: ["urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q2:c1"]
+              answers:
+                - "urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q2:c1"
+                - "urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q2:c_planned"
               condition: any
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q3:c1
@@ -2922,7 +3009,6 @@ objects:
           - Streaming audit telemetry / webhook integration configuration into enterprise SIEM (Splunk, Microsoft Sentinel)
         implementation_groups: ["saas_uncertified"]
         reference_controls:
-          - urn:intuitem:risk:control:appsec:centralized_security_logging
           - urn:intuitem:risk:control:appsec:saas_telemetry_and_audit_export
         questions:
           urn:intuitem:risk:req_node:appsec:saas_logging_and_incidents:q1:
@@ -3073,7 +3159,8 @@ objects:
           - Secure remote access (VPN / ZTNA with MFA) and WPA3 enterprise Wi-Fi configuration
         implementation_groups: ["saas_uncertified"]
         reference_controls:
-          - urn:intuitem:risk:control:appsec:api_security_and_rate_limiting
+          - urn:intuitem:risk:control:appsec:saas_contract
+          - urn:intuitem:risk:control:appsec:saas_tenant_isolation_and_residency
         questions:
           urn:intuitem:risk:req_node:appsec:saas_network_security:q1:
             type: unique_choice
@@ -3216,7 +3303,8 @@ objects:
           - Administrative interface access control policies and IP allowlist configuration
         implementation_groups: ["saas_uncertified"]
         reference_controls:
-          - urn:intuitem:risk:control:appsec:encrypt_data_in_transit
+          - urn:intuitem:risk:control:appsec:saas_contract
+          - urn:intuitem:risk:control:appsec:saas_cryptographic_sovereignty
         questions:
           urn:intuitem:risk:req_node:appsec:saas_web_app_security:q1:
             type: unique_choice
@@ -3253,8 +3341,8 @@ objects:
           - Vendor SLA performance and vulnerability remediation tracking reports
         implementation_groups: ["saas_uncertified"]
         reference_controls:
-          - urn:intuitem:risk:control:appsec:regular_penetration_testing
           - urn:intuitem:risk:control:appsec:saas_contract
+          - urn:intuitem:risk:control:appsec:saas_third_party_assurance
         questions:
           urn:intuitem:risk:req_node:appsec:saas_vulnerability_remediation_sla:q1:
             type: unique_choice
@@ -3460,7 +3548,6 @@ objects:
           - Immutable backup storage configuration (WORM / S3 Object Lock) and encryption report
         implementation_groups: ["saas_uncertified"]
         reference_controls:
-          - urn:intuitem:risk:control:appsec:backup_and_disaster_recovery
           - urn:intuitem:risk:control:appsec:saas_resilience_and_data_portability
         questions:
           urn:intuitem:risk:req_node:appsec:saas_backup_and_business_continuity:q1:
@@ -3581,7 +3668,8 @@ objects:
           - SaaS contractual security exhibit / schedule authorizing customer penetration testing or annual third-party penetration test executive summary attestation letter from provider
         implementation_groups: ["saas_app"]
         reference_controls:
-          - urn:intuitem:risk:control:appsec:regular_penetration_testing
+          - urn:intuitem:risk:control:appsec:saas_contract
+          - urn:intuitem:risk:control:appsec:saas_third_party_assurance
         questions:
           urn:intuitem:risk:req_node:appsec:saas_audit_and_compliance:q1:
             type: unique_choice
@@ -3616,6 +3704,11 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
+              - urn: urn:intuitem:risk:req_node:appsec:saas_audit_and_compliance:q2:c_planned
+                value: "In negotiation / Remediation planned (penetration testing rights or annual attestation clause under vendor negotiation)"
+                add_score: 25
+                compute_result: true
+                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_audit_and_compliance:q2:c3
                 value: "They refuse (the SaaS vendor refuses penetration testing and provides no reports)"
                 add_score: 0
@@ -3756,13 +3849,15 @@ objects:
           Your responses have been successfully submitted and will serve as the baseline for evaluating application risk scenarios and governing cybersecurity controls.
 
           #### Next Steps:
-          1. **For New Applications (`To be built`):** Operational "what is in place" questions are skipped. Based on your Chapter 1 profiling (`data_classification` and `design_hosting`), applicable security controls will be provisioned in **`to_do`** status as your pre-Go-Live checklist—mark controls as accepted (`to_do`/`in_progress`/`active`) or declined (`deprecated`, which automatically raises design-time risk scenarios).
-          2. **For Existing Applications (`Existing app`):** CISO Assistant will automatically calculate likelihood and impact across applicable threat scenarios, link implemented/planned controls, and surface any compliance findings requiring remediation.
+          1. **For New Applications (`To be built` — Security by Design):** Operational "what is in place" questions are skipped. Based on your Chapter 1 profiling (`data_classification`, `availability_classification`, and `design_hosting`), applicable security controls are provisioned in **`to_do`** status (`in_negotiation`, pre-prioritized `P1`–`P4`) as your pre-Go-Live checklist:
+             - **Gate 1 (Design Commitment):** Triage every control into **`committed`** (with a locked target ETA), **`declined` / `deprecated`** (with written rationale → raises a Risk Scenario), or **`Not Applicable (N/A)`** (with written rationale → no risk raised).
+             - **Gate 2 (Tiered Go-Live & Promotion to Production):** Complete `P1`/`P2` controls prior to Go-Live—or attach an **approved, time-bound Security Exception** (with compensating controls and cutover date `>= ETA`) for phased rollouts (e.g., M2M/ESB consumer migration) to qualify for **Conditional Go-Live** with active ETA tracking and an interim Risk Scenario. Once Gate 2 passes, the application is promoted to **`Existing app`** (`active`) with zero data loss.
+          2. **For Existing Applications (`Existing app`):** CISO Assistant will automatically calculate likelihood and confidentiality/availability impact across applicable threat scenarios, link implemented/planned controls, and surface any compliance findings requiring remediation.
 
           > **Note:** If your application architecture, hosting model, or exposure profile changes in the future, please re-evaluate this assessment.
         annotation: >
-          Concluding splash screen expressing gratitude to the respondent and detailing subsequent compliance verification, design-phase control checklist provisioning, risk assessment, and remediation workflows.
-        implementation_groups: ["info", "new_app", "existing_app", "baseline", "custom_app", "cots_app", "saas_app", "saas_uncertified", "internet_facing", "internal_internet_exposed", "infra"]
+          Concluding splash screen expressing gratitude to the respondent and detailing subsequent compliance verification, Security by Design 2-Gate control commitment / Security Exception / Go-Live promotion workflows, risk assessment, and remediation tracking.
+        implementation_groups: ["info", "lifecycle_selection", "new_app", "existing_app", "baseline", "custom_app", "cots_app", "saas_app", "saas_uncertified", "internet_facing", "internal_internet_exposed", "infra"]
 
 # ============================================================================
 # AUDIT CONFIGURATION
@@ -3856,7 +3951,7 @@ objects:
         - urn:intuitem:risk:vulnerability:appsec:contractual_gap
       reference_controls:
         - urn:intuitem:risk:control:appsec:saas_contract
-        - urn:intuitem:risk:control:appsec:saas_resilience_and_data_portability
+        - urn:intuitem:risk:control:appsec:saas_third_party_assurance
 
     # 6. Missing application stakeholders (from newDPP)
     - urn: urn:intuitem:risk:scenario:appsec:missing_stakeholders
@@ -3912,6 +4007,25 @@ objects:
       reference_controls:
         - urn:intuitem:risk:control:appsec:enforce_mfa_and_strong_auth
         - urn:intuitem:risk:control:appsec:centralized_identity_sso
+
+    # 8b. Unauthorized access or lateral movement via unauthenticated M2M / ESB endpoints
+    - urn: urn:intuitem:risk:scenario:appsec:unauthorized_m2m_api_access
+      ref_id: unauthorized_m2m_api_access
+      name: "Unauthorized access or lateral movement via unauthenticated M2M / ESB endpoints"
+      description: >
+        Compromised internal hosts, rogue services, or unauthorized clients invoke ESB, message broker, or
+        service-to-service API endpoints without strong client authentication (or during a permissive legacy
+        migration window), enabling unauthorized data access, message injection, or lateral movement.
+      likelihood: urn:intuitem:risk:req_node:appsec:m2m_api_authentication
+      impact: urn:intuitem:risk:req_node:appsec:data_classification
+      threats:
+        - urn:intuitem:risk:threat:appsec:unauthorized_access
+        - urn:intuitem:risk:threat:appsec:data_exfiltration
+      vulnerabilities:
+        - urn:intuitem:risk:vulnerability:appsec:unauthenticated_m2m_api_access
+      reference_controls:
+        - urn:intuitem:risk:control:appsec:m2m_auth_capability
+        - urn:intuitem:risk:control:appsec:m2m_auth_enforcement
 
     # 9. Unauthorized data access via broken authorization (AppSec addition)
     - urn: urn:intuitem:risk:scenario:appsec:privilege_escalation_broken_access_control
@@ -3981,7 +4095,6 @@ objects:
         - urn:intuitem:risk:vulnerability:appsec:vulnerable_dependencies
       reference_controls:
         - urn:intuitem:risk:control:appsec:supply_chain_dependency_management
-        - urn:intuitem:risk:control:appsec:automated_devsecops_testing
 
     # 13. API abuse and denial of service (AppSec addition)
     - urn: urn:intuitem:risk:scenario:appsec:api_abuse_and_denial_of_service
@@ -4052,7 +4165,6 @@ objects:
         - urn:intuitem:risk:vulnerability:appsec:inadequate_resilience_backup
       reference_controls:
         - urn:intuitem:risk:control:appsec:backup_and_disaster_recovery
-        - urn:intuitem:risk:control:appsec:identify_availability_classification
 
     # 16. Exploitation of unpatched vulnerability (Hosted applications)
     - urn: urn:intuitem:risk:scenario:appsec:unpatched_vulnerability_exploitation
@@ -4086,7 +4198,8 @@ objects:
       vulnerabilities:
         - urn:intuitem:risk:vulnerability:appsec:untested_application_security
       reference_controls:
-        - urn:intuitem:risk:control:appsec:regular_penetration_testing
+        - urn:intuitem:risk:control:appsec:saas_contract
+        - urn:intuitem:risk:control:appsec:saas_third_party_assurance
 
     # 18. SaaS tenant isolation breach & cross-tenant data leakage (SaaS applications)
     - urn: urn:intuitem:risk:scenario:appsec:saas_tenant_isolation_breach
@@ -4104,7 +4217,6 @@ objects:
         - urn:intuitem:risk:vulnerability:appsec:weak_tenant_isolation
       reference_controls:
         - urn:intuitem:risk:control:appsec:saas_tenant_isolation_and_residency
-        - urn:intuitem:risk:control:appsec:saas_cryptographic_sovereignty
 
     # 19. SaaS vendor privilege abuse and sub-processor leakage (SaaS applications)
     - urn: urn:intuitem:risk:scenario:appsec:saas_vendor_privilege_abuse_and_subprocessor_leakage
@@ -4121,9 +4233,8 @@ objects:
       vulnerabilities:
         - urn:intuitem:risk:vulnerability:appsec:uncontrolled_vendor_access
       reference_controls:
+        - urn:intuitem:risk:control:appsec:enforce_least_privilege_rbac
         - urn:intuitem:risk:control:appsec:saas_vendor_access_governance
-        - urn:intuitem:risk:control:appsec:saas_subprocessor_and_supply_chain
-        - urn:intuitem:risk:control:appsec:saas_telemetry_and_audit_export
 
     # 20. Reliance on unverified SaaS security posture (SaaS applications)
     - urn: urn:intuitem:risk:scenario:appsec:saas_unverified_security_posture
@@ -4159,7 +4270,7 @@ objects:
         - urn:intuitem:risk:vulnerability:appsec:untested_application_security
         - urn:intuitem:risk:vulnerability:appsec:inadequate_resilience_backup
       reference_controls:
-        - urn:intuitem:risk:control:appsec:regular_penetration_testing
+        - urn:intuitem:risk:control:appsec:os_and_host_patching
         - urn:intuitem:risk:control:appsec:backup_and_disaster_recovery
 
     # 22. Compromise via unhardened or End-of-Life (EOL) COTS deployment (COTS applications)
@@ -4178,7 +4289,7 @@ objects:
         - urn:intuitem:risk:vulnerability:appsec:untested_application_security
         - urn:intuitem:risk:vulnerability:appsec:contractual_gap
       reference_controls:
-        - urn:intuitem:risk:control:appsec:regular_penetration_testing
+        - urn:intuitem:risk:control:appsec:cots_hardening_and_patching
 
     # 23. Application or storage compromise via unrestricted file upload (Custom applications)
     - urn: urn:intuitem:risk:scenario:appsec:malicious_file_upload_compromise
@@ -4209,6 +4320,7 @@ objects:
       threats:
         - urn:intuitem:risk:threat:appsec:account_takeover
         - urn:intuitem:risk:threat:appsec:unauthorized_access
+
       vulnerabilities:
         - urn:intuitem:risk:vulnerability:appsec:weak_authentication_controls
       reference_controls:
@@ -4231,8 +4343,6 @@ objects:
         - urn:intuitem:risk:vulnerability:appsec:lack_of_encryption
       reference_controls:
         - urn:intuitem:risk:control:appsec:saas_cryptographic_sovereignty
-        - urn:intuitem:risk:control:appsec:encrypt_data_in_transit
-        - urn:intuitem:risk:control:appsec:encrypt_data_at_rest
 
     # 26. Session hijacking and token replay (Custom applications)
     - urn: urn:intuitem:risk:scenario:appsec:session_hijacking_and_token_replay
@@ -4388,7 +4498,6 @@ objects:
       vulnerabilities:
         - urn:intuitem:risk:vulnerability:appsec:insufficient_security_logging
       reference_controls:
-        - urn:intuitem:risk:control:appsec:centralized_security_logging
         - urn:intuitem:risk:control:appsec:saas_telemetry_and_audit_export
 
     # 35. SaaS service disruption and catastrophic data loss (Uncertified SaaS)
@@ -4406,8 +4515,6 @@ objects:
       vulnerabilities:
         - urn:intuitem:risk:vulnerability:appsec:inadequate_resilience_backup
       reference_controls:
-        - urn:intuitem:risk:control:appsec:backup_and_disaster_recovery
-        - urn:intuitem:risk:control:appsec:identify_availability_classification
         - urn:intuitem:risk:control:appsec:saas_resilience_and_data_portability
 
     # 36. Fourth-party vendor and sub-processor supply chain breach (Uncertified SaaS)
@@ -4459,7 +4566,8 @@ objects:
       vulnerabilities:
         - urn:intuitem:risk:vulnerability:appsec:untested_application_security
       reference_controls:
-        - urn:intuitem:risk:control:appsec:encrypt_data_in_transit
+        - urn:intuitem:risk:control:appsec:saas_contract
+        - urn:intuitem:risk:control:appsec:saas_cryptographic_sovereignty
 
     # 39. SaaS tenant network perimeter breach and unauthorized egress (Uncertified SaaS)
     - urn: urn:intuitem:risk:scenario:appsec:saas_network_perimeter_breach
@@ -4476,7 +4584,8 @@ objects:
       vulnerabilities:
         - urn:intuitem:risk:vulnerability:appsec:weak_tenant_isolation
       reference_controls:
-        - urn:intuitem:risk:control:appsec:api_security_and_rate_limiting
+        - urn:intuitem:risk:control:appsec:saas_contract
+        - urn:intuitem:risk:control:appsec:saas_tenant_isolation_and_residency
 
     # 40. SaaS endpoint compromise and administrative credential theft (Uncertified SaaS)
     - urn: urn:intuitem:risk:scenario:appsec:saas_endpoint_compromise_and_theft
@@ -4490,6 +4599,7 @@ objects:
       threats:
         - urn:intuitem:risk:threat:appsec:account_takeover
         - urn:intuitem:risk:threat:appsec:unauthorized_access
+
       vulnerabilities:
         - urn:intuitem:risk:vulnerability:appsec:unverified_saas_security
       reference_controls:
@@ -4541,6 +4651,7 @@ objects:
       threats:
         - urn:intuitem:risk:threat:appsec:account_takeover
         - urn:intuitem:risk:threat:appsec:unauthorized_access
+
       vulnerabilities:
         - urn:intuitem:risk:vulnerability:appsec:unverified_saas_security
       reference_controls:
@@ -4572,7 +4683,7 @@ objects:
         or unpatched application stacks that cannot be safely upgraded or remain unpatched due to insufficient
         product and engineering maintenance capacity.
       likelihood: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence
-      impact: urn:intuitem:risk:req_node:appsec:data_classification
+      impact: urn:intuitem:risk:req_node:appsec:availability_classification
       threats:
         - urn:intuitem:risk:threat:appsec:unauthorized_access
         - urn:intuitem:risk:threat:appsec:service_disruption
@@ -4723,8 +4834,12 @@ objects:
       description: "Absence of a defined data classification level for the application assets."
       associated_controls:
         - urn:intuitem:risk:control:appsec:identify_data_classification
+        - urn:intuitem:risk:control:appsec:identify_availability_classification
+        - urn:intuitem:risk:control:appsec:stakeholder_designation
       reference_controls:
         - urn:intuitem:risk:control:appsec:identify_data_classification
+        - urn:intuitem:risk:control:appsec:identify_availability_classification
+        - urn:intuitem:risk:control:appsec:stakeholder_designation
       threats:
         - urn:intuitem:risk:threat:appsec:unauthorized_access
 
@@ -4735,9 +4850,11 @@ objects:
       associated_controls:
         - urn:intuitem:risk:control:appsec:encrypt_data_in_transit
         - urn:intuitem:risk:control:appsec:encrypt_data_at_rest
+        - urn:intuitem:risk:control:appsec:saas_cryptographic_sovereignty
       reference_controls:
         - urn:intuitem:risk:control:appsec:encrypt_data_in_transit
         - urn:intuitem:risk:control:appsec:encrypt_data_at_rest
+        - urn:intuitem:risk:control:appsec:saas_cryptographic_sovereignty
       threats:
         - urn:intuitem:risk:threat:appsec:data_exfiltration
         - urn:intuitem:risk:threat:appsec:unauthorized_access
@@ -4748,8 +4865,12 @@ objects:
       description: "Absence of identified, accountable points of contact for application, IT, and data governance."
       associated_controls:
         - urn:intuitem:risk:control:appsec:stakeholder_designation
+        - urn:intuitem:risk:control:appsec:identify_data_classification
+        - urn:intuitem:risk:control:appsec:identify_availability_classification
       reference_controls:
         - urn:intuitem:risk:control:appsec:stakeholder_designation
+        - urn:intuitem:risk:control:appsec:identify_data_classification
+        - urn:intuitem:risk:control:appsec:identify_availability_classification
       threats:
         - urn:intuitem:risk:threat:appsec:data_loss
         - urn:intuitem:risk:threat:appsec:unauthorized_access
@@ -4772,9 +4893,17 @@ objects:
       description: "Absence of binding cybersecurity, audit, or data protection clauses with external partners or SaaS providers."
       associated_controls:
         - urn:intuitem:risk:control:appsec:saas_contract
+        - urn:intuitem:risk:control:appsec:saas_third_party_assurance
+        - urn:intuitem:risk:control:appsec:saas_cryptographic_sovereignty
+        - urn:intuitem:risk:control:appsec:saas_tenant_isolation_and_residency
+        - urn:intuitem:risk:control:appsec:cots_hardening_and_patching
         - urn:intuitem:risk:control:appsec:information_exchange_contract
       reference_controls:
         - urn:intuitem:risk:control:appsec:saas_contract
+        - urn:intuitem:risk:control:appsec:saas_third_party_assurance
+        - urn:intuitem:risk:control:appsec:saas_cryptographic_sovereignty
+        - urn:intuitem:risk:control:appsec:saas_tenant_isolation_and_residency
+        - urn:intuitem:risk:control:appsec:cots_hardening_and_patching
         - urn:intuitem:risk:control:appsec:information_exchange_contract
       threats:
         - urn:intuitem:risk:threat:appsec:data_exfiltration
@@ -4804,6 +4933,20 @@ objects:
       threats:
         - urn:intuitem:risk:threat:appsec:account_takeover
         - urn:intuitem:risk:threat:appsec:unauthorized_access
+
+    - urn: urn:intuitem:risk:vulnerability:appsec:unauthenticated_m2m_api_access
+      ref_id: unauthenticated_m2m_api_access
+      name: "Unauthenticated or permissively enforced M2M / ESB endpoints"
+      description: "Inbound ESB, message broker, or service-to-service API endpoints lack strong M2M client authentication support or allow unauthenticated legacy callers without strict enforcement."
+      associated_controls:
+        - urn:intuitem:risk:control:appsec:m2m_auth_capability
+        - urn:intuitem:risk:control:appsec:m2m_auth_enforcement
+      reference_controls:
+        - urn:intuitem:risk:control:appsec:m2m_auth_capability
+        - urn:intuitem:risk:control:appsec:m2m_auth_enforcement
+      threats:
+        - urn:intuitem:risk:threat:appsec:unauthorized_access
+        - urn:intuitem:risk:threat:appsec:data_exfiltration
 
     - urn: urn:intuitem:risk:vulnerability:appsec:broken_authorization_rbac
       ref_id: broken_authorization_rbac
@@ -4862,8 +5005,10 @@ objects:
       description: "Failure to generate, protect, or monitor audit logs for security-relevant application events."
       associated_controls:
         - urn:intuitem:risk:control:appsec:centralized_security_logging
+        - urn:intuitem:risk:control:appsec:saas_telemetry_and_audit_export
       reference_controls:
         - urn:intuitem:risk:control:appsec:centralized_security_logging
+        - urn:intuitem:risk:control:appsec:saas_telemetry_and_audit_export
       threats:
         - urn:intuitem:risk:threat:appsec:undetected_intrusion
         - urn:intuitem:risk:threat:appsec:data_exfiltration
@@ -4874,8 +5019,12 @@ objects:
       description: "Absence of automated encrypted backups and untested disaster recovery procedures."
       associated_controls:
         - urn:intuitem:risk:control:appsec:backup_and_disaster_recovery
+        - urn:intuitem:risk:control:appsec:os_and_host_patching
+        - urn:intuitem:risk:control:appsec:saas_resilience_and_data_portability
       reference_controls:
         - urn:intuitem:risk:control:appsec:backup_and_disaster_recovery
+        - urn:intuitem:risk:control:appsec:os_and_host_patching
+        - urn:intuitem:risk:control:appsec:saas_resilience_and_data_portability
         - urn:intuitem:risk:control:appsec:identify_availability_classification
       threats:
         - urn:intuitem:risk:threat:appsec:data_loss
@@ -4911,8 +5060,24 @@ objects:
       description: "Absence of regular independent penetration testing and failure to remediate vulnerabilities within SLAs."
       associated_controls:
         - urn:intuitem:risk:control:appsec:regular_penetration_testing
+        - urn:intuitem:risk:control:appsec:automated_devsecops_testing
+        - urn:intuitem:risk:control:appsec:vendor_secure_sdlc_assurance
+        - urn:intuitem:risk:control:appsec:os_and_host_patching
+        - urn:intuitem:risk:control:appsec:backup_and_disaster_recovery
+        - urn:intuitem:risk:control:appsec:cots_hardening_and_patching
+        - urn:intuitem:risk:control:appsec:saas_contract
+        - urn:intuitem:risk:control:appsec:saas_third_party_assurance
+        - urn:intuitem:risk:control:appsec:saas_cryptographic_sovereignty
       reference_controls:
         - urn:intuitem:risk:control:appsec:regular_penetration_testing
+        - urn:intuitem:risk:control:appsec:automated_devsecops_testing
+        - urn:intuitem:risk:control:appsec:vendor_secure_sdlc_assurance
+        - urn:intuitem:risk:control:appsec:os_and_host_patching
+        - urn:intuitem:risk:control:appsec:backup_and_disaster_recovery
+        - urn:intuitem:risk:control:appsec:cots_hardening_and_patching
+        - urn:intuitem:risk:control:appsec:saas_contract
+        - urn:intuitem:risk:control:appsec:saas_third_party_assurance
+        - urn:intuitem:risk:control:appsec:saas_cryptographic_sovereignty
       threats:
         - urn:intuitem:risk:threat:appsec:unauthorized_access
         - urn:intuitem:risk:threat:appsec:injection_attacks
@@ -4936,9 +5101,11 @@ objects:
       name: "Flawed multi-tenant isolation and uncontrolled residency"
       description: "Inadequate logical tenant segregation or unverified cross-border data routing enabling cross-tenant data leakage or regulatory non-compliance."
       associated_controls:
+        - urn:intuitem:risk:control:appsec:saas_contract
         - urn:intuitem:risk:control:appsec:saas_tenant_isolation_and_residency
         - urn:intuitem:risk:control:appsec:saas_cryptographic_sovereignty
       reference_controls:
+        - urn:intuitem:risk:control:appsec:saas_contract
         - urn:intuitem:risk:control:appsec:saas_tenant_isolation_and_residency
         - urn:intuitem:risk:control:appsec:saas_cryptographic_sovereignty
       threats:
@@ -4950,11 +5117,13 @@ objects:
       name: "Uncontrolled vendor access, sub-processor opacity, and lock-in"
       description: "Unrestricted vendor personnel access to customer data, lack of sub-processor visibility, or absence of data exit portability."
       associated_controls:
+        - urn:intuitem:risk:control:appsec:enforce_least_privilege_rbac
         - urn:intuitem:risk:control:appsec:saas_vendor_access_governance
         - urn:intuitem:risk:control:appsec:saas_resilience_and_data_portability
         - urn:intuitem:risk:control:appsec:saas_subprocessor_and_supply_chain
         - urn:intuitem:risk:control:appsec:saas_telemetry_and_audit_export
       reference_controls:
+        - urn:intuitem:risk:control:appsec:enforce_least_privilege_rbac
         - urn:intuitem:risk:control:appsec:saas_vendor_access_governance
         - urn:intuitem:risk:control:appsec:saas_resilience_and_data_portability
         - urn:intuitem:risk:control:appsec:saas_subprocessor_and_supply_chain
@@ -5189,6 +5358,7 @@ objects:
       threats:
         - urn:intuitem:risk:threat:appsec:account_takeover
         - urn:intuitem:risk:threat:appsec:unauthorized_access
+
       is_recurrent: true
       cadence: biannually
       task:
@@ -5210,6 +5380,7 @@ objects:
       threats:
         - urn:intuitem:risk:threat:appsec:account_takeover
         - urn:intuitem:risk:threat:appsec:unauthorized_access
+
       is_recurrent: true
       cadence: annually
       task:
@@ -5217,6 +5388,55 @@ objects:
         description: "Review SAML/OIDC federation certificates, claim mappings, and deprovisioning workflows with the corporate IdP."
         frequency: "YEARLY"
         interval: 1
+
+    - urn: urn:intuitem:risk:control:appsec:m2m_auth_capability
+      ref_id: m2m_auth_capability
+      name: "Support strong Machine-to-Machine (M2M) / ESB client authentication"
+      description: "Design and enable strong machine-to-machine authentication capability (mTLS, OAuth 2.0 Client Credentials, or signed tokens) on the ESB, message broker, or API platform from Day 1."
+      annotation: >
+        Ensures the integration platform natively supports per-client cryptographic authentication, identity binding,
+        and audit logging of caller identity (including distinguishing authenticated vs. unauthenticated legacy calls
+        during a phased rollout).
+      typical_evidence: >
+        - ESB / API gateway authentication mechanism configuration (mTLS truststore, OAuth 2.0 / OIDC IdP integration, or signed token validator)
+        - Integration test evidence demonstrating authenticated M2M calls succeed and invalid credentials are rejected
+        - Security architecture specification defining supported M2M authentication protocols and credential rotation
+        - For SaaS applications where controls are defined with a contract: API technical specification and security exhibit confirming OAuth 2.0 / mTLS client authentication support
+      threats:
+        - urn:intuitem:risk:threat:appsec:unauthorized_access
+        - urn:intuitem:risk:threat:appsec:data_exfiltration
+      is_recurrent: true
+      cadence: annually
+      task:
+        name: "Annual M2M / ESB Authentication Capability and Certificate Review"
+        description: "Review supported M2M authentication protocols (mTLS, OAuth 2.0 Client Credentials), truststores, and token signing configurations."
+        frequency: "YEARLY"
+        interval: 1
+
+    - urn: urn:intuitem:risk:control:appsec:m2m_auth_enforcement
+      ref_id: m2m_auth_enforcement
+      name: "Enforce M2M / ESB client authentication across all consuming applications"
+      description: "Require strong M2M authentication from every consuming application and disable permissive/unauthenticated fallback endpoints once legacy consumers have migrated."
+      annotation: >
+        Eliminates implicit network trust on ESB and service-to-service interfaces. Where legacy consumers require
+        phased onboarding after initial Go-Live, temporary permissive mode must be governed by an approved time-bound
+        Security Exception with compensating controls (network segmentation / IP allow-listing and SIEM monitoring of
+        unauthenticated calls) and a committed cutover ETA.
+      typical_evidence: >
+        - ESB / API gateway enforcement policy showing reject-by-default for unauthenticated client requests
+        - Consumer onboarding tracker / migration schedule showing 100% authenticated client coverage (or active time-bound Security Exception with compensating network ACLs during migration)
+        - SIEM / gateway telemetry confirming zero unauthenticated production calls after cutover
+        - For SaaS applications where controls are defined with a contract: Tenant API security policy mandating authenticated API access on all integrations
+      threats:
+        - urn:intuitem:risk:threat:appsec:unauthorized_access
+        - urn:intuitem:risk:threat:appsec:data_exfiltration
+      is_recurrent: true
+      cadence: quarterly
+      task:
+        name: "Quarterly M2M / ESB Consumer Authentication Enforcement Audit"
+        description: "Verify that unauthenticated fallback endpoints remain disabled (or that any phased consumer migration stays within its approved Security Exception window) and review unauthenticated call telemetry."
+        frequency: "MONTHLY"
+        interval: 3
 
     - urn: urn:intuitem:risk:control:appsec:enforce_least_privilege_rbac
       ref_id: enforce_least_privilege_rbac
@@ -5316,14 +5536,14 @@ objects:
         Applies to bought/COTS software packages and third-party SaaS platforms developed by an external vendor rather than in-house engineering teams. Verifies vendor adherence to OWASP Top 10, ISO/IEC 27034, or NIST SSDF and regular pre-release security testing without requiring internal CI/CD SAST/DAST pipelines.
       typical_evidence: >
         - Software vendor secure SDLC whitepaper or security policy attestation
-        - Executed Master Services Agreement / Security Schedule with secure development and vulnerability testing clauses
+        - Executed SaaS / vendor contract (Master Services Agreement / Security Schedule) with secure development and vulnerability testing clauses
         - Current SOC 2 Type II report (CC6.8 / CC7.1 / CC8.1) or ISO/IEC 27001 certificate covering software development
       threats:
         - urn:intuitem:risk:threat:appsec:supply_chain_tampering
         - urn:intuitem:risk:threat:appsec:unauthorized_access
         - urn:intuitem:risk:threat:appsec:injection_attacks
       is_recurrent: true
-      cadence: annual
+      cadence: annually
       task:
         name: "Annual Vendor Secure SDLC & Attestation Review"
         description: "Review updated vendor SOC 2 Type II / ISO 27001 attestations and contractual secure development commitments."
@@ -5610,6 +5830,50 @@ objects:
         frequency: "MONTHLY"
         interval: 3
 
+    - urn: urn:intuitem:risk:control:appsec:os_and_host_patching
+      ref_id: os_and_host_patching
+      name: "Maintain automated OS / host security patching and zero-downtime architecture"
+      description: "Apply operating system, kernel, and container host security patches automatically (or on a formal SLA schedule: Critical <= 14d, High <= 30d) using zero-downtime high-availability architectures."
+      annotation: >
+        Dedicated self-hosted infrastructure patching control scoped exclusively to the 'infra' track (both Custom and COTS self-hosted deployments), eliminating false-positive penetration testing requirements on internal-only systems.
+      typical_evidence: >
+        - Automated OS / container host patch management configuration and SLA compliance reports
+        - Approved recurring maintenance schedule (if manual) adhering to Critical <= 14d and High <= 30d SLAs
+        - High-availability / rolling-update architecture confirming zero-downtime host patching
+        - For SaaS applications where controls are defined with a contract: Not applicable to multi-tenant SaaS (vendor manages underlying host OS patching under SLA)
+      threats:
+        - urn:intuitem:risk:threat:appsec:unauthorized_access
+        - urn:intuitem:risk:threat:appsec:service_disruption
+      is_recurrent: true
+      cadence: monthly
+      task:
+        name: "Monthly OS and Host Patch Compliance Review"
+        description: "Audit OS, kernel, and container host patch compliance against formal Critical/High remediation SLAs and verify zero-downtime maintenance readiness."
+        frequency: "MONTHLY"
+        interval: 1
+
+    - urn: urn:intuitem:risk:control:appsec:cots_hardening_and_patching
+      ref_id: cots_hardening_and_patching
+      name: "Harden COTS deployments, maintain vendor support, and deploy vendor patches within SLAs"
+      description: "Reset default vendor credentials, harden COTS software against vendor/CIS benchmarks, maintain active vendor security support (non-EOL), and deploy vendor security patches within formal SLAs (Critical <= 14d)."
+      annotation: >
+        Dedicated COTS deployment hardening and vendor patch management control scoped exclusively to the 'cots_app' track, preventing internet-facing penetration testing requirements from leaking onto internal COTS systems.
+      typical_evidence: >
+        - COTS hardening baseline checklist and configuration audit verifying default credentials removed and sample modules disabled
+        - Active vendor maintenance / support agreement confirming non-EOL software lifecycle
+        - Vendor security patch deployment records confirming Critical patches deployed within 14 days
+        - For SaaS applications where controls are defined with a contract: Not applicable to SaaS (governed via SaaS vulnerability remediation SLA clauses)
+      threats:
+        - urn:intuitem:risk:threat:appsec:unauthorized_access
+        - urn:intuitem:risk:threat:appsec:service_disruption
+      is_recurrent: true
+      cadence: quarterly
+      task:
+        name: "Quarterly COTS Hardening, Support Lifecycle, and Vendor Patch SLA Audit"
+        description: "Verify COTS configuration hardening, confirm active vendor support (non-EOL), and audit vendor security patch deployment SLAs."
+        frequency: "MONTHLY"
+        interval: 3
+
     - urn: urn:intuitem:risk:control:appsec:software_patchability_and_obsolescence
       ref_id: software_patchability_and_obsolescence
       name: "Maintain software patchability, patching capacity, and obsolescence lifecycle"
@@ -5694,11 +5958,11 @@ criticality_mapping:
 # Defines baseline expectations for automated relational and logic integrity tests.
 # Framework-independent test runners validate framework consistency against these specs.
 test_metadata:
-  expected_risk_scenarios_count: 46
+  expected_risk_scenarios_count: 47
   expected_threats_count: 9
-  expected_vulnerabilities_count: 20
-  expected_reference_controls_count: 29
-  expected_requirement_nodes_count: 64
+  expected_vulnerabilities_count: 21
+  expected_reference_controls_count: 34
+  expected_requirement_nodes_count: 65
   matrix_dimensions:
     likelihood_levels: 4
     impact_levels: 4

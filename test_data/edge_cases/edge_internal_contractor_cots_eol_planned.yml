@@ -1,0 +1,115 @@
+# Edge-Case Example 5: Internal Internet-Exposed COTS ERP (WFH & Outsourced Contractors via Azure App Proxy)
+# Purpose: First end-to-end profile exercising the `internal_internet_exposed` (Azure App Proxy / VPN) track
+# AND exposing the cots_deployment_hardening c_planned cliff (q2=c_planned hides q3) + regular_penetration_testing leak.
+application:
+  order: 105
+  id: edge_contractor_cots_erp_app_proxy
+  name: Edge-Contractor-COTS-ERP
+  label: "Edge-Contractor-COTS-ERP (Confidential / COTS Internal Internet-Exposed via Azure App Proxy)"
+  description: >
+    Self-hosted COTS accounting ERP accessed over the Internet by work-from-home employees and
+    outsourced accounting contractors via Microsoft Entra Application Proxy (Azure App Proxy).
+  classification: Confidential
+  hosting: Bought software
+  compliance_target: Internal Internet-Exposed Audit
+  expected_risk: Medium
+  framework_ref: appsec
+  framework_name: Application Security Assessment Framework (AppSec)
+  framework_yaml: YML/appsec.yml
+  user:
+    email: erp.ops@example-corp.com
+    first_name: Sophie
+    last_name: Accounting
+answers:
+- requirement: application_lifecycle
+  question: What is the current lifecycle stage of the application?
+  answer: Existing app
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated business contact? (Designated business owner or product sponsor accountable for business processes, functionality, and risk acceptance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated IT contact? (Technical lead or engineer responsible for maintenance, infrastructure, deployment, and operational support)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated data owner? (Data steward or governance officer responsible for information classification, access authorization, and regulatory compliance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is the information about stakeholders updated in LeanIX / CMDB? (Stakeholder assignments registered and kept current in the enterprise inventory or service catalog)
+  answer: 'Yes'
+  result: compliant
+- requirement: data_classification
+  question: What primary category of retail, commercial, or operational data is handled by the application?
+  answer: Confidential commercial, merchant, or customer data (e.g. supplier purchase costs and margins, unreleased pricing strategies, detailed inventory forecasts, customer support conversations, order & return records)
+  result: compliant
+- requirement: data_classification
+  question: What would be the estimated business, legal, or operational impact if the application's data were exposed, breached, or leaked?
+  answer: Moderate to severe harm (Loss of competitive advantage, supplier disputes, customer churn, breach of commercial contracts, or standard regulatory scrutiny)
+  result: compliant
+- requirement: data_classification
+  question: What category of personal data is processed by the application under GDPR?
+  answer: Contact data of employees
+  result: compliant
+- requirement: data_classification
+  question: What is the volume of data subjects (individuals) whose personal data is processed?
+  answer: Low volume (Fewer than 1,000 individuals / data subjects)
+  result: compliant
+- requirement: availability_classification
+  question: What is the required operational availability tier and Maximum Tolerable Downtime (MTD) for the application?
+  answer: High / Business-Critical (Outage 4-24 hours tolerable; order fulfillment, logistics, core ERP, or customer support platforms)
+  result: compliant
+- requirement: hosting
+  question: What is the delivery and hosting model of the application?
+  answer: Bought software deployed by my teams (COTS / Vendor package)
+  result: compliant
+- requirement: hosting
+  question: Who are the intended users and what is the network exposure of the application?
+  answer: Internal users (incl. work-from-home) and/or outsourced contractors (e.g. accounting, call centers) — Internet-exposed
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Application Security Baseline track (SSO federation, administrative MFA, and Role-Based Access Control [RBAC]), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Bought Software Track (COTS deployment configuration hardening, vendor maintenance/support contracts, and patch SLAs), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Infrastructure & Hosting Security Track (secrets vault management, encryption at rest/transit, SIEM logging, backup & DR, and host OS patching), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Internal Internet-Exposed Application Track (Azure App Proxy with Entra ID pre-authentication & MFA/Conditional Access, or corporate VPN / VDI for WFH users and outsourced contractors), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: internal_remote_access_proxy_vpn
+  question: Is external Internet access for remote/WFH internal users and/or outsourced contractors (e.g. accounting, call centers) restricted exclusively through Azure App Proxy (Entra ID pre-authentication + MFA/Conditional Access) or a corporate VPN / VDI, with no direct public exposure of the origin server?
+  answer: 'Yes'
+  result: compliant
+- requirement: cots_deployment_hardening
+  question: Are default vendor credentials changed, sample modules removed, and configuration hardened against vendor or CIS benchmarks?
+  answer: Remediation planned / In progress (documented in backlog, pending deployment)
+  result: partially_compliant
+- requirement: cots_deployment_hardening
+  question: Does the COTS software actively receive security patches and vulnerability updates from the vendor (under an active maintenance/support contract, not End-of-Life / EOL or End-of-Support / EOS)?
+  answer: Remediation planned / In progress (documented in backlog, pending deployment)
+  result: partially_compliant
+  observation: Vendor support renewal in procurement; q3 (30 pts) is skipped when q2=c_planned.
+expected_evaluation:
+  impact_level: 3
+  availability_impact: 3
+  scenarios_count: 3
+expected_risk_scenarios:
+- scenario: Direct unauthenticated Internet exposure of internal or contractor-accessed application
+  likelihood_requirement: internal_remote_access_proxy_vpn
+  likelihood_score: 100
+  scaled_likelihood: 1
+  scaled_impact: 3
+- scenario: Compromise via unhardened or End-of-Life (EOL) COTS deployment
+  likelihood_requirement: cots_deployment_hardening
+  likelihood_score: 35
+  scaled_likelihood: 3
+  scaled_impact: 3

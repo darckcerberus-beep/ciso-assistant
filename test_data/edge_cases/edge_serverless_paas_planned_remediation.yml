@@ -1,0 +1,129 @@
+# Edge-Case Example 3: Serverless / Managed PaaS Microservice with Planned Remediations
+# Purpose: Exposes (a) c_planned scoring cliffs on access_control_and_rbac and data_destruction,
+# (b) missing c_planned option on non_prod_data:q2, and (c) os_patching forced onto serverless PaaS.
+application:
+  order: 103
+  id: edge_serverless_paas_planned
+  name: Edge-Serverless-PaaS-Planned
+  label: "Edge-Serverless-PaaS-Planned (Confidential / Custom Internal / Serverless + Planned Gaps)"
+  description: >
+    Serverless event-driven microservice running on managed cloud functions (AWS Lambda / Azure Functions)
+    with planned RBAC, data destruction, and non-prod masking in backlog.
+  classification: Confidential
+  hosting: Custom software
+  compliance_target: Planned Remediation Audit
+  expected_risk: High
+  framework_ref: appsec
+  framework_name: Application Security Assessment Framework (AppSec)
+  framework_yaml: YML/appsec.yml
+  user:
+    email: serverless.dev@example-corp.com
+    first_name: Nadia
+    last_name: Cloud
+answers:
+- requirement: application_lifecycle
+  question: What is the current lifecycle stage of the application?
+  answer: Existing app
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated business contact? (Designated business owner or product sponsor accountable for business processes, functionality, and risk acceptance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated IT contact? (Technical lead or engineer responsible for maintenance, infrastructure, deployment, and operational support)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated data owner? (Data steward or governance officer responsible for information classification, access authorization, and regulatory compliance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is the information about stakeholders updated in LeanIX / CMDB? (Stakeholder assignments registered and kept current in the enterprise inventory or service catalog)
+  answer: 'Yes'
+  result: compliant
+- requirement: data_classification
+  question: What primary category of retail, commercial, or operational data is handled by the application?
+  answer: Confidential commercial, merchant, or customer data (e.g. supplier purchase costs and margins, unreleased pricing strategies, detailed inventory forecasts, customer support conversations, order & return records)
+  result: compliant
+- requirement: data_classification
+  question: What would be the estimated business, legal, or operational impact if the application's data were exposed, breached, or leaked?
+  answer: Moderate to severe harm (Loss of competitive advantage, supplier disputes, customer churn, breach of commercial contracts, or standard regulatory scrutiny)
+  result: compliant
+- requirement: data_classification
+  question: What category of personal data is processed by the application under GDPR?
+  answer: Contact data of employees
+  result: compliant
+- requirement: data_classification
+  question: What is the volume of data subjects (individuals) whose personal data is processed?
+  answer: Low volume (Fewer than 1,000 individuals / data subjects)
+  result: compliant
+- requirement: availability_classification
+  question: What is the required operational availability tier and Maximum Tolerable Downtime (MTD) for the application?
+  answer: Medium / Standard Business (Outage 24-72 hours tolerable; internal back-office workflows with manual workarounds)
+  result: compliant
+- requirement: hosting
+  question: What is the delivery and hosting model of the application?
+  answer: Custom software created and deployed by my teams (In-house development)
+  result: compliant
+- requirement: hosting
+  question: Who are the intended users and what is the network exposure of the application?
+  answer: Internal network / M2M systems only (no remote or Internet access)
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Application Security Baseline track (SSO federation, administrative MFA, and Role-Based Access Control [RBAC]), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Custom Software Track (code-level session management, input validation, output encoding, debug suppression, and CI/CD SAST/DAST/SCA pipelines), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Infrastructure & Hosting Security Track (secrets vault management, encryption at rest/transit, SIEM logging, backup & DR, and host OS patching), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: access_control_and_rbac
+  question: Have you defined roles and permissions for the application? (Is access controlled via granular roles (RBAC/ABAC) enforcing least privilege across all business functions and APIs?)
+  answer: Remediation planned / In progress (documented in backlog, pending deployment)
+  result: partially_compliant
+- requirement: access_control_and_rbac
+  question: Is the application integrated with the enterprise Identity Governance and Administration (IGA) solution (such as SailPoint) for centralized user lifecycle, role management, and automated provisioning/deprovisioning?
+  answer: 'No'
+  result: non_compliant
+- requirement: data_destruction
+  question: Is there a data destruction process for this application? (e.g., documented data retention schedule and end-of-life purging procedures for self-hosted systems)
+  answer: Remediation planned / In progress (documented in backlog, pending deployment)
+  result: partially_compliant
+  observation: Exposes c_planned cliff — q2 (50 pts) is skipped when q1=c_planned (25 pts), resulting in L4.
+- requirement: non_prod_data
+  question: Are real production data records, live customer databases, or personal data utilized in non-production environments? (e.g., development/staging environments or QA databases)
+  answer: Yes - Production data is copied or utilized for testing/staging
+  result: non_compliant
+- requirement: non_prod_data
+  question: "How do you protect them? (Which sanitization or protection method is applied: cryptographic hashing, pseudonymisation, data masking / anonymization, or field-level encryption prior to ingestion)"
+  answer: No, no protection
+  result: non_compliant
+  observation: Masking is planned in backlog, but non_prod_data:q2 lacks a c_planned choice.
+- requirement: non_prod_data
+  question: Do you clean the prod data after use in non-prod? (e.g., securely purging, sanitizing, or deleting production data once testing or troubleshooting activities conclude in non-production environments)
+  answer: Remediation planned / In progress (documented in backlog, pending deployment)
+  result: partially_compliant
+expected_evaluation:
+  impact_level: 3
+  availability_impact: 2
+  scenarios_count: 4
+expected_risk_scenarios:
+- scenario: Unauthorized data access via broken authorization
+  likelihood_requirement: access_control_and_rbac
+  likelihood_score: 25
+  scaled_likelihood: 4
+  scaled_impact: 3
+- scenario: Excessive retention of sensitive data
+  likelihood_requirement: data_destruction
+  likelihood_score: 25
+  scaled_likelihood: 4
+  scaled_impact: 3
+- scenario: Disclosure of production data in non-production environments
+  likelihood_requirement: non_prod_data
+  likelihood_score: 20
+  scaled_likelihood: 4
+  scaled_impact: 3

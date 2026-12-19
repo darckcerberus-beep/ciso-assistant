@@ -5,8 +5,8 @@ ref_id: vendor-due-diligence
 name: Vendor Due Diligence (VDD) - simple
 description: Simple framework for rapid due diligence review of vendors
 copyright: intuitem
-version: 5
-publication_date: '2026-09-27'
+version: 6
+publication_date: '2026-12-19'
 provider: intuitem
 packager: intuitem
 objects:
@@ -48,6 +48,8 @@ objects:
       depth: 1
       ref_id: PROF
       name: Vendor profiling and classification
+      implementation_groups:
+      - info
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:service_type
       assessable: true
       depth: 2
@@ -68,7 +70,7 @@ objects:
           choices:
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:service_type:q1:c1
             value: SaaS / Cloud Software Platform (e.g., marketplace engine, CRM, collaboration tool)
-            add_score: 100
+            add_score: 25
             compute_result: true
             select_implementation_groups:
             - saas_app
@@ -76,14 +78,14 @@ objects:
             color: '#17a2b8'
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:service_type:q1:c2
             value: Cloud Infrastructure & Hosting (IaaS/PaaS/Datacenter)
-            add_score: 100
+            add_score: 25
             compute_result: true
             select_implementation_groups:
             - cloud_infra
             color: '#17a2b8'
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:service_type:q1:c3
             value: Custom Software Development & Dedicated Engineering Team (e.g., outsourced developers, captive / ex-subsidiary)
-            add_score: 100
+            add_score: 25
             compute_result: true
             select_implementation_groups:
             - software_dev
@@ -91,20 +93,20 @@ objects:
             color: '#17a2b8'
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:service_type:q1:c4
             value: Professional, Consulting & Managed IT Services
-            add_score: 100
+            add_score: 25
             compute_result: true
             select_implementation_groups: []
             color: '#6c757d'
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:service_type:q1:c5
             value: Lightweight Website Widget / Public Integration
-            add_score: 100
+            add_score: 25
             compute_result: true
             select_implementation_groups:
             - saas_app
             color: '#33a745'
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:service_type:q1:c6
             value: Physical Logistics, Fleet & Freight Transport Services
-            add_score: 100
+            add_score: 25
             compute_result: true
             select_implementation_groups: []
             color: '#6c757d'
@@ -114,14 +116,14 @@ objects:
           choices:
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:service_type:q2:c1
             value: Yes - Incorporates AI or LLM features
-            add_score: 100
+            add_score: 25
             compute_result: true
             select_implementation_groups:
             - ai_service
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:service_type:q2:c2
             value: No - Does not use Artificial Intelligence
-            add_score: 100
+            add_score: 25
             compute_result: true
             select_implementation_groups: []
             color: '#33a745'
@@ -131,14 +133,14 @@ objects:
           choices:
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:service_type:q3:c1
             value: Yes - Relies on sub-processors or hosting subcontractors
-            add_score: 100
+            add_score: 25
             compute_result: true
             select_implementation_groups:
             - subprocessors_used
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:service_type:q3:c2
             value: No - Direct self-contained service without sub-processors
-            add_score: 100
+            add_score: 25
             compute_result: true
             select_implementation_groups: []
             color: '#33a745'
@@ -148,14 +150,14 @@ objects:
           choices:
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:service_type:q4:c1
             value: Yes - Active software development lifecycle and code updates
-            add_score: 100
+            add_score: 25
             compute_result: true
             select_implementation_groups:
             - software_dev
             color: '#17a2b8'
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:service_type:q4:c2
             value: No - Standard off-the-shelf service without custom software development
-            add_score: 100
+            add_score: 25
             compute_result: true
             select_implementation_groups: []
             color: '#6c757d'
@@ -250,6 +252,9 @@ objects:
       name: Governance and organization
       implementation_groups:
       - info
+      - confidential_vendor
+      - secret_vendor
+      - subprocessors_used
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:gov.01
       assessable: true
       depth: 2
@@ -576,6 +581,8 @@ objects:
       name: Access and identity management
       implementation_groups:
       - info
+      - confidential_vendor
+      - secret_vendor
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:iam.01
       assessable: true
       depth: 2
@@ -788,6 +795,8 @@ objects:
       implementation_groups:
       - cloud_infra
       - saas_app
+      - confidential_vendor
+      - secret_vendor
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:inf.01
       assessable: true
       depth: 2
@@ -1383,6 +1392,8 @@ objects:
       name: Incident management
       implementation_groups:
       - info
+      - confidential_vendor
+      - secret_vendor
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:inc.01
       assessable: true
       depth: 2
@@ -1512,6 +1523,7 @@ objects:
       implementation_groups:
       - cloud_infra
       - saas_app
+      - info
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:bak.01
       assessable: true
       depth: 2
@@ -1721,6 +1733,9 @@ objects:
       name: Data management and lifecycle
       implementation_groups:
       - info
+      - confidential_vendor
+      - secret_vendor
+      - saas_app
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:data.01
       assessable: true
       depth: 2
@@ -1906,6 +1921,7 @@ objects:
       name: Application security
       implementation_groups:
       - saas_app
+      - software_dev
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:app.01
       assessable: true
       depth: 2
@@ -2513,6 +2529,8 @@ objects:
       name: Service level agreements and exit management
       implementation_groups:
       - info
+      - saas_app
+      - secret_vendor
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:exit.01
       assessable: true
       depth: 2

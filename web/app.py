@@ -1154,6 +1154,12 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         include_details = str(include_details_arg).strip().lower() not in ("0", "false", "no")
         if not app_name_clean:
             return jsonify({"error": "Missing 'app_name' parameter."}), 400
+        if as_of_date:
+            from datetime import date as _date
+            try:
+                _date.fromisoformat(as_of_date[:10])
+            except ValueError:
+                return jsonify({"error": f"Invalid 'as_of_date' value '{as_of_date}'. Expected YYYY-MM-DD."}), 400
         try:
             call_kwargs: dict[str, Any] = {
                 "app_name": app_name_clean,
@@ -1166,7 +1172,9 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             res = manager.get_design_commitments(**call_kwargs)
             return jsonify(res)
         except ValueError as ve:
-            return jsonify({"error": str(ve)}), 404
+            msg = str(ve)
+            status_code = 404 if "not found" in msg.lower() else 400
+            return jsonify({"error": msg}), status_code
         except Exception as exc:
             return jsonify({"error": str(exc)}), 500
 
@@ -1194,7 +1202,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             not_applicable = bool(not_applicable)
         eta = payload.get("eta")
         if isinstance(eta, str):
-            eta = eta.strip() or None
+            eta = eta.strip()
         commitment_notes = payload.get("commitment_notes")
         if isinstance(commitment_notes, str):
             commitment_notes = commitment_notes.strip()
@@ -1210,7 +1218,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         evaluate_after = bool(payload.get("evaluate_after", True))
         sync_status = bool(payload.get("sync_status", True))
 
-        if not updates and not commitment_state and not status_val and not owner_email and not eta and observation is None and commitment_notes is None and not_applicable is None:
+        if not updates and not commitment_state and not status_val and not owner_email and eta is None and observation is None and commitment_notes is None and not_applicable is None:
             return jsonify({"error": "Provide 'updates', 'commitment_state', 'status', 'not_applicable', 'owner_email', 'eta', or a comment ('observation'/'commitment_notes')."}), 400
 
         try:
@@ -1272,6 +1280,80 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         task_id = TASK_MANAGER.create_task(f"Evaluate Design Decisions for {app_name}", _job)
         return jsonify({"task_id": task_id, "message": "Design-phase decision evaluation started."})
 
+    @app.route("/api/design-exceptions/<path:app_name>", methods=["GET"])
+    def api_design_exceptions_get(app_name: str):
+        """List all Security Exceptions associated with an application's design controls."""
+        app_name_clean = str(app_name or "").strip()
+        as_of_date = str(request.args.get("as_of_date") or "").strip() or None
+        if not app_name_clean:
+            return jsonify({"error": "Missing 'app_name' parameter."}), 400
+        if as_of_date:
+            from datetime import date as _date
+            try:
+                _date.fromisoformat(as_of_date[:10])
+            except ValueError:
+                return jsonify({"error": f"Invalid 'as_of_date' value '{as_of_date}'. Expected YYYY-MM-DD."}), 400
+        try:
+            res = manager.get_design_security_exceptions(app_name=app_name_clean, as_of_date=as_of_date)
+            return jsonify(res)
+        except ValueError as ve:
+            msg = str(ve)
+            status_code = 404 if "not found" in msg.lower() else 400
+            return jsonify({"error": msg}), status_code
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
+
+    @app.route("/api/design-exceptions", methods=["POST"])
+    def api_design_exceptions_post():
+        """Create or update/approve a time-bound Security Exception for phased Go-Live waivers."""
+        payload = request.get_json() or {}
+        app_name = str(payload.get("app_name", "")).strip()
+        if not app_name:
+            return jsonify({"error": "Missing 'app_name' parameter."}), 400
+        framework = str(payload.get("framework") or "").strip() or None
+        evaluate_after = bool(payload.get("evaluate_after", True))
+        exception_id = str(payload.get("exception_id") or "").strip() or None
+
+        try:
+            if exception_id:
+                res = manager.update_design_security_exception(
+                    app_name=app_name,
+                    exception_id=exception_id,
+                    status=payload.get("status"),
+                    expiration_date=payload.get("expiration_date"),
+                    description=payload.get("description"),
+                    observation=payload.get("observation"),
+                    severity=payload.get("severity"),
+                    evaluate_after=evaluate_after,
+                    framework_ref_or_name=framework,
+                )
+            else:
+                control_ids = payload.get("control_ids") or []
+                if isinstance(control_ids, str):
+                    control_ids = [c.strip() for c in control_ids.split(",") if c.strip()]
+                res = manager.create_design_security_exception(
+                    app_name=app_name,
+                    name=str(payload.get("name") or "").strip(),
+                    control_ids=list(control_ids),
+                    expiration_date=str(payload.get("expiration_date") or "").strip(),
+                    description=str(payload.get("description") or "").strip(),
+                    status=str(payload.get("status") or "in_review").strip(),
+                    severity=int(payload.get("severity", 2)),
+                    observation=str(payload.get("observation") or "").strip(),
+                    owner_email=str(payload.get("owner_email") or "").strip() or None,
+                    ref_id=str(payload.get("ref_id") or "").strip() or None,
+                    link=str(payload.get("link") or "").strip() or None,
+                    evaluate_after=evaluate_after,
+                    framework_ref_or_name=framework,
+                )
+            return jsonify(res)
+        except ValueError as ve:
+            msg = str(ve)
+            status_code = 404 if "not found" in msg.lower() else 400
+            return jsonify({"error": msg}), status_code
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
+
     @app.route("/api/go-live-readiness/<path:app_name>", methods=["GET"])
     def api_go_live_readiness_get(app_name: str):
         """Synchronous read-only tiered Go-Live readiness check for live UI inspection."""
@@ -1283,6 +1365,18 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         governance_mode = str(request.args.get("governance_mode") or "").strip() or None
         if not app_name_clean:
             return jsonify({"error": "Missing 'app_name' parameter."}), 400
+        if as_of_date:
+            from datetime import date as _date
+            try:
+                _date.fromisoformat(as_of_date[:10])
+            except ValueError:
+                return jsonify({"error": f"Invalid 'as_of_date' value '{as_of_date}'. Expected YYYY-MM-DD."}), 400
+        parsed_max_days: int | None = None
+        if max_days_arg is not None and str(max_days_arg).strip():
+            try:
+                parsed_max_days = int(max_days_arg)
+            except (TypeError, ValueError):
+                return jsonify({"error": f"Invalid 'conditional_max_eta_days' value '{max_days_arg}'. Expected integer."}), 400
         try:
             call_kwargs: dict[str, Any] = {
                 "app_name": app_name_clean,
@@ -1291,14 +1385,16 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             }
             if strict_arg is not None:
                 call_kwargs["strict"] = str(strict_arg).strip().lower() in ("1", "true", "yes")
-            if max_days_arg is not None and str(max_days_arg).strip():
-                call_kwargs["conditional_max_eta_days"] = int(max_days_arg)
+            if parsed_max_days is not None:
+                call_kwargs["conditional_max_eta_days"] = parsed_max_days
             if governance_mode:
                 call_kwargs["governance_mode"] = governance_mode
             res = manager.check_go_live_readiness(**call_kwargs)
             return jsonify(res)
         except ValueError as ve:
-            return jsonify({"error": str(ve)}), 404
+            msg = str(ve)
+            status_code = 404 if "not found" in msg.lower() else 400
+            return jsonify({"error": msg}), status_code
         except Exception as exc:
             return jsonify({"error": str(exc)}), 500
 
@@ -1312,11 +1408,22 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         has_strict = "strict" in payload
         strict_val = bool(payload.get("strict", False))
         has_max_days = payload.get("conditional_max_eta_days") is not None
-        max_days_val = int(payload["conditional_max_eta_days"]) if has_max_days else None
+        max_days_val: int | None = None
+        if has_max_days:
+            try:
+                max_days_val = int(payload["conditional_max_eta_days"])
+            except (TypeError, ValueError):
+                return jsonify({"error": f"Invalid 'conditional_max_eta_days' value '{payload['conditional_max_eta_days']}'. Expected integer."}), 400
         governance_mode = str(payload.get("governance_mode") or "").strip() or None
 
         if not app_name:
             return jsonify({"error": "Missing 'app_name' parameter."}), 400
+        if as_of_date:
+            from datetime import date as _date
+            try:
+                _date.fromisoformat(as_of_date[:10])
+            except ValueError:
+                return jsonify({"error": f"Invalid 'as_of_date' value '{as_of_date}'. Expected YYYY-MM-DD."}), 400
 
         def _job():
             print(f"---> Checking Go-Live readiness gate for '{app_name}'...")
@@ -1335,7 +1442,12 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             if not res.get("ready"):
                 gate_label = "BLOCKED"
             elif res.get("conditional_go_live"):
-                gate_label = "CONDITIONAL GO-LIVE (P3/P4 Deferred)"
+                cond_tags = []
+                if res.get("conditional_open_count"):
+                    cond_tags.append(f"{res['conditional_open_count']} P3/P4 deferred")
+                if res.get("exception_waived_count"):
+                    cond_tags.append(f"{res['exception_waived_count']} Exception-waived")
+                gate_label = f"CONDITIONAL GO-LIVE ({', '.join(cond_tags) or 'Deferred'})"
             else:
                 gate_label = "READY FOR GO-LIVE"
             print(f"     Gate Status:        {gate_label}")
@@ -1357,6 +1469,8 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                 print(f"     ETA Slippage Drift: {res.get('eta_slipped_count')} control(s) past committed_eta")
             if res.get("conditional_open_count"):
                 print(f"     Conditional P3/P4:  {res.get('conditional_open_count')} deferred (blocking open: {res.get('blocking_open_count', 0)})")
+            if res.get("exception_waived_count"):
+                print(f"     Exception Waived:   {res.get('exception_waived_count')} control(s) covered by approved Security Exception(s)")
             if res.get("overdue_count"):
                 print(f"     Overdue Controls:   {res.get('overdue_count')}")
             if res.get("blockers"):
@@ -1385,11 +1499,22 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         has_strict = "strict" in payload
         strict_val = bool(payload.get("strict", False))
         has_max_days = payload.get("conditional_max_eta_days") is not None
-        max_days_val = int(payload["conditional_max_eta_days"]) if has_max_days else None
+        max_days_val: int | None = None
+        if has_max_days:
+            try:
+                max_days_val = int(payload["conditional_max_eta_days"])
+            except (TypeError, ValueError):
+                return jsonify({"error": f"Invalid 'conditional_max_eta_days' value '{payload['conditional_max_eta_days']}'. Expected integer."}), 400
         governance_mode = str(payload.get("governance_mode") or "").strip() or None
 
         if not app_name:
             return jsonify({"error": "Missing 'app_name' parameter."}), 400
+        if as_of_date:
+            from datetime import date as _date
+            try:
+                _date.fromisoformat(as_of_date[:10])
+            except ValueError:
+                return jsonify({"error": f"Invalid 'as_of_date' value '{as_of_date}'. Expected YYYY-MM-DD."}), 400
 
         def _job():
             mode_str = " [DRY RUN]" if dry_run else (" [FORCE]" if force else (" [STRICT]" if (has_strict and strict_val) else ""))
@@ -1418,7 +1543,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             tag = "[DRY RUN]" if dry_run else "[OK]"
             print(f"     {tag} {res.get('message')}")
             if res.get("conditional_go_live"):
-                print("     [CONDITIONAL] Deferred P3/P4 controls remain tracked for post-launch remediation.")
+                print("     [CONDITIONAL] Deferred / Security-Exception-waived controls remain actively tracked for post-launch remediation.")
             print(f"     {tag} Selected IGs: {', '.join(res.get('selected_implementation_groups') or [])}")
             print(f"     {tag} Controls Preserved: {res.get('preserved_controls_count', 0)}")
             for act in res.get("actions") or []:

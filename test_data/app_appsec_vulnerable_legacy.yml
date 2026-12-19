@@ -1,364 +1,313 @@
-# ==============================================================================
-# Application: App-AppSec-Vulnerable-Legacy
-# Profile: Legacy Monolithic ERP System (Internal / On-Prem / High Risk)
-# ==============================================================================
-# This profile represents a legacy monolithic application built in 2008, hosted
-# on-premises on an internal network (activating info, baseline, custom_app, and
-# infra) with significant technical debt and minimal security controls.
-# Demonstrates critical vulnerability exposure across authentication, authorization,
-# data storage, dependency management, OS patching, and lack of logging or DR.
-# ==============================================================================
-
 application:
   order: 14
-  id: "app_appsec_vulnerable_legacy"
-  name: "App-AppSec-Vulnerable-Legacy"
-  label: "App-AppSec-Vulnerable-Legacy (Internal / On-Prem / 0% Compliant / High Risk)"
-  description: "Legacy monolithic application; minimal AppSec controls; high risk profile; remediation planning required."
-  classification: "Internal"
-  hosting: "In-house"
-  compliance_target: "25%"
-  expected_risk: "High"
-  framework_ref: "appsec"
-  framework_name: "Application Security Assessment Framework (AppSec)"
-  framework_yaml: "YML/appsec.yml"
+  id: app_appsec_vulnerable_legacy
+  name: App-AppSec-Vulnerable-Legacy
+  label: App-AppSec-Vulnerable-Legacy (Internal / On-Prem / 0% Compliant / High Risk)
+  description: Legacy monolithic application; minimal AppSec controls; high risk profile; remediation
+    planning required.
+  classification: Internal
+  hosting: In-house
+  compliance_target: 25%
+  expected_risk: High
+  framework_ref: appsec
+  framework_name: Application Security Assessment Framework (AppSec)
+  framework_yaml: YML/appsec.yml
   user:
-    email: "robert.legacy@example-erp.com"
-    first_name: "Robert"
-    last_name: "LegacyAdmin"
+    email: robert.legacy@example-erp.com
+    first_name: Robert
+    last_name: LegacyAdmin
   tprm:
     criticality: 2
     maturity: 1
     trust: 1
-    conclusion: "blocker"
-
+    conclusion: blocker
 answers:
-  # ============================================================================
-  # CHAPTER 1: APPLICATION INFORMATION & GOVERNANCE (IG: info)
-  # ============================================================================
-
-  - requirement: "application_description"
-    question: "What is the primary functional domain and business purpose of the application?"
-    answer: "Internal Operations & Enterprise Management (ERP, CRM, HR, finance, supply chain, intranet)"
-    result: "compliant"
-    observation: "Legacy monolithic internal operations application scheduled for modernization and refactoring."
-
-  - requirement: "application_description"
-    question: "Who are the primary intended users or consumers of the application?"
-    answer: "Internal workforce (employees, internal contractors)"
-    result: "compliant"
-    observation: "Legacy internal operations personnel accessing on-premise application."
-
-  - requirement: "stakeholder_identification"
-    question: "Is there a designated business contact? (Designated business owner or product sponsor accountable for business processes, functionality, and risk acceptance)"
-    answer: "No"
-    result: "non_compliant"
-    observation: "Business sponsor retired in 2021; no replacement business owner officially assigned."
-
-  - requirement: "stakeholder_identification"
-    question: "Is there a designated IT contact? (Technical lead or engineer responsible for maintenance, infrastructure, deployment, and operational support)"
-    answer: "Yes"
-    result: "compliant"
-    observation: "Robert Chen (Infrastructure Admin) maintains the on-premises virtual machine."
-
-  - requirement: "stakeholder_identification"
-    question: "Is there a designated data owner? (Data steward or governance officer responsible for information classification, access authorization, and regulatory compliance)"
-    answer: "No"
-    result: "non_compliant"
-    observation: "No formal data steward or governance charter for internal ERP records."
-
-  - requirement: "stakeholder_identification"
-    question: "Is the information about stakeholders updated in LeanIX / CMDB? (Stakeholder assignments registered and kept current in the enterprise inventory or service catalog)"
-    answer: "No"
-    result: "non_compliant"
-    observation: "CMDB entry stale since 2019; no automated synchronization exists."
-
-  - requirement: "data_classification"
-    question: "What primary category of retail, commercial, or operational data is handled by the application?"
-    answer: "Internal retail operations & logistics records (e.g. routine warehouse SOPs, staff training materials, aggregated order-volume dashboards, non-sensitive sales metrics)"
-    result: "compliant"
-    observation: "Internal retail operations and routine warehouse logistics records."
-
-  - requirement: "data_classification"
-    question: "What would be the estimated business, legal, or operational impact if the application's data were exposed, breached, or leaked?"
-    answer: "Minor operational friction (Internal workforce confusion or procedural inconvenience; no external financial, customer, or regulatory impact)"
-    result: "compliant"
-    observation: "Exposure causes minor internal operational friction without external customer or financial harm."
-  - requirement: "data_classification"
-    question: "What category of personal data is processed by the application under GDPR?"
-    answer: "Contact data of employees"
-    result: "compliant"
-    observation: "Processes internal staff contact details (names, internal extensions, office locations)."
-
-  - requirement: "data_classification"
-    question: "What is the volume of data subjects (individuals) whose personal data is processed?"
-    answer: "Low volume (Fewer than 1,000 individuals / data subjects)"
-    result: "compliant"
-    observation: "Internal system scoped to legacy operational facility staff (< 500 employees)."
-
-  - requirement: "hosting"
-    question: "What is the delivery and hosting model of the application?"
-    answer: "Custom software created and deployed by my teams (In-house development)"
-    result: "compliant"
-    observation: "Hosted on legacy VMware ESXi cluster in corporate on-premises datacenter."
-
-  - requirement: "hosting"
-    question: "What is the network exposure of the application?"
-    answer: "Internal / Restricted Network only"
-    result: "compliant"
-    observation: "Accessible only via corporate intranet and legacy LAN subnets."
-
-  - requirement: "hosting"
-    question: "Can you answer the Application Security Baseline track (SSO federation, administrative MFA, and Role-Based Access Control [RBAC]), or does somebody else have to?"
-    answer: "I can answer this track"
-    result: "compliant"
-    observation: "Initial respondent can answer enterprise SSO and baseline IAM controls."
-
-  - requirement: "hosting"
-    question: "Can you answer the Custom Software Track (code-level session management, input validation, output encoding, debug suppression, and CI/CD SAST/DAST/SCA pipelines), or does somebody else have to?"
-    answer: "I can answer this track"
-    result: "compliant"
-    observation: "Initial respondent is application development lead for internal operations software."
-
-  - requirement: "hosting"
-    question: "Can you answer the Infrastructure & Hosting Security Track (secrets vault management, encryption at rest/transit, SIEM logging, backup & DR, and host OS patching), or does somebody else have to?"
-    answer: "I can answer this track"
-    result: "compliant"
-    observation: "Application owner and infrastructure custodian can answer self-hosted infrastructure and OS security controls."
-
-  # ============================================================================
-  # CHAPTER 2: IDENTITY, AUTHENTICATION & ACCESS CONTROL (IGs: baseline, custom_app)
-  # ============================================================================
-
-  - requirement: "authentication_and_mfa"
-    question: "How do users authenticate to the application?"
-    answer: "Direct / Local application authentication only (Username & Password)"
-    result: "non_compliant"
-    observation: "Uses standalone local database with legacy unsalted MD5 password hashes."
-
-  - requirement: "authentication_and_mfa"
-    question: "If direct or hybrid authentication is used, are strong password policies and brute-force lockout protections implemented for local accounts?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "Permits short 6-character passwords with no rate limiting or lockout protection."
-
-  - requirement: "authentication_and_mfa"
-    question: "If direct or hybrid authentication is used, is Multi-Factor Authentication (MFA) enforced for all administrative, privileged, and break-glass access?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "Single-factor password authentication only; no MFA enforcement on admin portal."
-
-  - requirement: "access_control_and_rbac"
-    question: "Have you defined roles and permissions for the application? (Is access controlled via granular roles (RBAC/ABAC) enforcing least privilege across all business functions and APIs?)"
-    answer: "No"
-    result: "non_compliant"
-    observation: "Shared admin credentials used across operations team; coarse all-or-nothing permissions."
-
-  - requirement: "access_control_and_rbac"
-    question: "Is the application integrated with the enterprise Identity Governance and Administration (IGA) solution (such as SailPoint) for centralized user lifecycle, role management, and automated provisioning/deprovisioning?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "Standalone legacy application is completely unmanaged by enterprise IGA / SailPoint."
-
-  - requirement: "session_management"
-    question: "Are session identifiers and API bearer tokens cryptographically secure, protected in transit/storage (e.g. HttpOnly, Secure, SameSite cookie flags or secure token storage), and invalidated upon logout, expiration, or inactivity?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "Sequential session identifiers transmitted over unencrypted HTTP without HttpOnly flag."
-
-  # ============================================================================
-  # CHAPTER 3: APPLICATION VULNERABILITY DEFENSE & CODE HYGIENE (IG: custom_app)
-  # ============================================================================
-
-  - requirement: "owasp_top_10_defenses"
-    question: "Are server-side input validation and parameterized queries/ORMs enforced to prevent injection flaws (SQLi, command injection, SSRF)?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "No formal secure coding guidelines enforced; application suffers from dynamic SQL concatenation."
-
-  - requirement: "owasp_top_10_defenses"
-    question: "Are context-aware output encoding, security headers (CSP), and generic production error handlers enforced to prevent XSS and stack-trace leakage?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "Application suffers from unencoded template rendering and verbose debug errors leaking stack traces."
-
-  - requirement: "file_upload_security"
-    question: "Can files be uploaded to the application? (e.g., user attachments, documents, images, media, or data imports)"
-    answer: "Yes"
-    result: "compliant"
-    observation: "Legacy web form allows file attachments to be uploaded by internal users."
-
-  - requirement: "file_upload_security"
-    question: "Are uploaded files validated via server-side magic byte inspection, assigned randomized filenames (UUIDs), and stripped of path traversal characters?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "Uploaded files accepted without magic-byte inspection; original filenames preserved directly in web root."
-
-  - requirement: "file_upload_security"
-    question: "Are uploaded files scanned for malware and stored exclusively in dedicated, non-executable private object storage (e.g. private S3 with presigned URLs)?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "No malware scanning pipeline on uploaded files."
-
-  # ============================================================================
-  # CHAPTER 4: CRYPTOGRAPHY & SECRETS MANAGEMENT (IG: infra)
-  # ============================================================================
-
-  - requirement: "secrets_management"
-    question: "Are application credentials, API keys, and cryptographic secrets stored exclusively in a dedicated secrets manager rather than in code or configuration files?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "Database credentials and service account passwords hardcoded in cleartext in web.config."
-
-  - requirement: "data_in_transit"
-    question: "Is data encrypted during transit across external and internal network boundaries? (Specify protocols, algorithms and methods: e.g., TLS 1.2 / TLS 1.3 with AES-GCM or ChaCha20, HTTPS with HSTS, mTLS for service APIs, SSHv2, or IPsec)"
-    answer: "No"
-    result: "non_compliant"
-    observation: "Plaintext HTTP 1.1 used across all internal user sessions and unencrypted email exports."
-
-  - requirement: "data_at_rest"
-    question: "Is data encrypted at rest? (Specify algorithms and key management: e.g., AES-256 / AES-GCM across databases, object storage, file systems, disk volumes, and backups with centralized KMS, HSM, or TDE)"
-    answer: "No"
-    result: "non_compliant"
-    observation: "SQL Server 2008 R2 database files and backups stored unencrypted on local disk."
-
-  # ============================================================================
-  # CHAPTER 5: SECURE SDLC & DEVSECOPS (IG: custom_app)
-  # ============================================================================
-
-  - requirement: "automated_security_testing"
-    question: "Is automated Static Application Security Testing (SAST) integrated into the CI/CD pipeline with blocking quality gates?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "No CI/CD pipeline exists; code manually deployed via FTP directly to production."
-
-  - requirement: "automated_security_testing"
-    question: "Is Dynamic Application Security Testing (DAST) or API security scanning performed automatically prior to release?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "No automated or manual DAST testing performed before releases."
-
-  - requirement: "supply_chain_and_dependencies"
-    question: "Is Software Composition Analysis (SCA) automated in the CI/CD pipeline to detect known vulnerabilities in open-source dependencies?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "End-of-life third-party libraries (jQuery 1.4, log4net 1.2) containing known CVEs."
-
-  - requirement: "supply_chain_and_dependencies"
-    question: "Is an accurate Software Bill of Materials (SBOM) maintained and audited for all released application artifacts?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "No inventory or SBOM of third-party dependencies maintained."
-
-  - requirement: "code_review_and_ci_cd_integrity"
-    question: "Are mandatory peer code reviews enforced prior to merging changes into deployment branches?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "No peer code reviews conducted; lone developer modifies production files directly."
-
-  - requirement: "code_review_and_ci_cd_integrity"
-    question: "Do repository branch protection rules block direct commits, force-pushes, and failing CI status checks on deployment branches?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "No repository branch protection rules in place; direct commits to production."
-
-  # ============================================================================
-  # CHAPTER 7: DATA EXCHANGE & NON-PRODUCTION DATA PROTECTION (IG: custom_app)
-  # ============================================================================
-
-  - requirement: "data_exchange"
-    question: "Does the application exchange data externally? (e.g., B2B transfers, automated API integrations, webhooks, or network communications with external partners, third-party vendors, or external services; Note: this excludes B2C interactions, as customers do not receive data the same way B2B partners do)"
-    answer: "Yes"
-    result: "compliant"
-    observation: "Data exported to external maintenance contractors via unencrypted email attachments."
-
-  - requirement: "data_exchange"
-    question: "Is there a data exchange contract with the appropriate confidentiality clauses? (e.g., formal Data Processing Agreement / DPA, Data Transfer Agreement / DTA, or NDA)"
-    answer: "No"
-    result: "non_compliant"
-    observation: "No confidentiality agreements or Data Processing Agreements in place."
-
-  - requirement: "non_prod_data"
-    question: "Are real production data records, live customer databases, or personal data utilized in non-production environments? (e.g., development/staging environments or QA databases)"
-    answer: "Yes - Production data is copied or utilized for testing/staging"
-    result: "non_compliant"
-    observation: "Direct production database clones restored to test server without sanitization."
-
-  - requirement: "non_prod_data"
-    question: "How do you protect them? (Which sanitization or protection method is applied: cryptographic hashing, pseudonymisation, data masking / anonymization, or field-level encryption prior to ingestion)"
-    answer: "No, no protection"
-    result: "non_compliant"
-    observation: "No masking, hashing, or pseudonymization applied to staging database."
-
-  - requirement: "non_prod_data"
-    question: "Do you clean the prod data after use in non-prod? (e.g., securely purging, sanitizing, or deleting production data once testing or troubleshooting activities conclude in non-production environments)"
-    answer: "No"
-    result: "non_compliant"
-    observation: "Production clones retained indefinitely on staging server."
-
-  - requirement: "data_destruction"
-    question: "Is there a data destruction process for this application? (e.g., documented data retention schedule and end-of-life purging procedures for self-hosted systems)"
-    answer: "No"
-    result: "non_compliant"
-    observation: "No data retention limits or disposal procedures defined; records accumulated indefinitely since 2008."
-
-  # ============================================================================
-  # CHAPTER 8: SECURITY LOGGING & MONITORING (IG: infra)
-  # ============================================================================
-
-  - requirement: "security_event_logging"
-    question: "Does the application log key security events (failed logins, privilege escalation, administrative changes, access to sensitive assets)?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "No application security audit trail; failed authentication attempts are not logged."
-
-  - requirement: "security_event_logging"
-    question: "Are sensitive data fields (passwords, payment cards, tokens, PII) systematically sanitized/masked from log outputs?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "Basic error log writes cleartext passwords to text file when login exceptions occur."
-
-  - requirement: "centralized_monitoring_and_alerting"
-    question: "Are application logs forwarded in near-real-time to a central SIEM/SOC platform with alerting rules for suspicious activities?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "No central logging or SIEM forwarding; logs remain isolated on local disk."
-
-  # ============================================================================
-  # CHAPTER 9: OPERATIONAL RESILIENCE & PATCHING (IG: infra)
-  # ============================================================================
-
-  - requirement: "backup_and_disaster_recovery"
-    question: "Are automated and encrypted backups maintained for application state and databases?"
-    answer: "No"
-    result: "non_compliant"
-    observation: "Manual ad-hoc backups to unencrypted shared NAS; restoration never tested."
-
-  - requirement: "os_patching"
-    question: "Are operating system (OS) security patches, kernel updates, and host/container security updates applied automatically within formal SLAs? (e.g. Critical <= 14 days, High <= 30 days)"
-    answer: "No - OS patching is not automatic"
-    result: "non_compliant"
-    observation: "Windows Server 2008 R2 host has automatic updates disabled."
-
-  - requirement: "os_patching"
-    question: "If OS patching is not automatic, is there a formal patching schedule compliant with requirements? (e.g. documented recurring maintenance windows adhering to Critical <= 14 days, High <= 30 days)"
-    answer: "No"
-    result: "non_compliant"
-    observation: "No recurring OS patching schedule exists; host has not been patched in over 18 months."
-
-  - requirement: "os_patching"
-    question: "Does the application and infrastructure architecture allow no-downtime patching from a business perspective? (e.g., high-availability clusters, rolling updates, or blue-green deployments preventing business downtime during maintenance)"
-    answer: "No"
-    result: "non_compliant"
-    observation: "Single-instance monolithic VM requires full business outage for any reboot or maintenance."
-
-# ==============================================================================
-# Expected Risk Scenarios & Evaluation (AppSec Framework)
-# ==============================================================================
-# Internal In-House Application (IGs: info, baseline, custom_app, infra) -> 15 in-scope scenarios.
-# Impact Level: 2 (Internal). Likelihoods: 4 (Very Likely, 0-25% compliance), except stakeholder_identification (Likelihood 3 / Low Risk due to designated IT contact).
-# Grid[3][1] (Likelihood 4, Impact 2) = 2 (Medium Risk, Level 3) -> Priority 2 (High)
-# ==============================================================================
+- requirement: application_lifecycle
+  question: What is the current lifecycle stage of the application?
+  answer: Existing app
+  result: compliant
+  observation: Legacy monolithic internal operations application scheduled for modernization and refactoring.
+- requirement: stakeholder_identification
+  question: Is there a designated business contact? (Designated business owner or product sponsor accountable
+    for business processes, functionality, and risk acceptance)
+  answer: 'No'
+  result: non_compliant
+  observation: Business sponsor retired in 2021; no replacement business owner officially assigned.
+- requirement: stakeholder_identification
+  question: Is there a designated IT contact? (Technical lead or engineer responsible for maintenance,
+    infrastructure, deployment, and operational support)
+  answer: 'Yes'
+  result: compliant
+  observation: Robert Chen (Infrastructure Admin) maintains the on-premises virtual machine.
+- requirement: stakeholder_identification
+  question: Is there a designated data owner? (Data steward or governance officer responsible for information
+    classification, access authorization, and regulatory compliance)
+  answer: 'No'
+  result: non_compliant
+  observation: No formal data steward or governance charter for internal ERP records.
+- requirement: stakeholder_identification
+  question: Is the information about stakeholders updated in LeanIX / CMDB? (Stakeholder assignments registered
+    and kept current in the enterprise inventory or service catalog)
+  answer: 'No'
+  result: non_compliant
+  observation: CMDB entry stale since 2019; no automated synchronization exists.
+- requirement: data_classification
+  question: What primary category of retail, commercial, or operational data is handled by the application?
+  answer: Internal retail operations & logistics records (e.g. routine warehouse SOPs, staff training
+    materials, aggregated order-volume dashboards, non-sensitive sales metrics)
+  result: compliant
+  observation: Internal retail operations and routine warehouse logistics records.
+- requirement: data_classification
+  question: What would be the estimated business, legal, or operational impact if the application's data
+    were exposed, breached, or leaked?
+  answer: Minor operational friction (Internal workforce confusion or procedural inconvenience; no external
+    financial, customer, or regulatory impact)
+  result: compliant
+  observation: Exposure causes minor internal operational friction without external customer or financial
+    harm.
+- requirement: data_classification
+  question: What category of personal data is processed by the application under GDPR?
+  answer: Contact data of employees
+  result: compliant
+  observation: Processes internal staff contact details (names, internal extensions, office locations).
+- requirement: data_classification
+  question: What is the volume of data subjects (individuals) whose personal data is processed?
+  answer: Low volume (Fewer than 1,000 individuals / data subjects)
+  result: compliant
+  observation: Internal system scoped to legacy operational facility staff (< 500 employees).
+- requirement: hosting
+  question: What is the delivery and hosting model of the application?
+  answer: Custom software created and deployed by my teams (In-house development)
+  result: compliant
+  observation: Hosted on legacy VMware ESXi cluster in corporate on-premises datacenter.
+- requirement: hosting
+  question: What is the network exposure of the application?
+  answer: Internal / Restricted Network only
+  result: compliant
+  observation: Accessible only via corporate intranet and legacy LAN subnets.
+- requirement: hosting
+  question: Can you answer the Application Security Baseline track (SSO federation, administrative MFA,
+    and Role-Based Access Control [RBAC]), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+  observation: Initial respondent can answer enterprise SSO and baseline IAM controls.
+- requirement: hosting
+  question: Can you answer the Custom Software Track (code-level session management, input validation,
+    output encoding, debug suppression, and CI/CD SAST/DAST/SCA pipelines), or does somebody else have
+    to?
+  answer: I can answer this track
+  result: compliant
+  observation: Initial respondent is application development lead for internal operations software.
+- requirement: hosting
+  question: Can you answer the Infrastructure & Hosting Security Track (secrets vault management, encryption
+    at rest/transit, SIEM logging, backup & DR, and host OS patching), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+  observation: Application owner and infrastructure custodian can answer self-hosted infrastructure and
+    OS security controls.
+- requirement: authentication_and_mfa
+  question: How do users authenticate to the application?
+  answer: Direct / Local application authentication only (Username & Password)
+  result: non_compliant
+  observation: Uses standalone local database with legacy unsalted MD5 password hashes.
+- requirement: authentication_and_mfa
+  question: If direct or hybrid authentication is used, are strong password policies and brute-force lockout
+    protections implemented for local accounts?
+  answer: 'No'
+  result: non_compliant
+  observation: Permits short 6-character passwords with no rate limiting or lockout protection.
+- requirement: authentication_and_mfa
+  question: If direct or hybrid authentication is used, is Multi-Factor Authentication (MFA) enforced
+    for all administrative, privileged, and break-glass access?
+  answer: 'No'
+  result: non_compliant
+  observation: Single-factor password authentication only; no MFA enforcement on admin portal.
+- requirement: access_control_and_rbac
+  question: Have you defined roles and permissions for the application? (Is access controlled via granular
+    roles (RBAC/ABAC) enforcing least privilege across all business functions and APIs?)
+  answer: 'No'
+  result: non_compliant
+  observation: Shared admin credentials used across operations team; coarse all-or-nothing permissions.
+- requirement: access_control_and_rbac
+  question: Is the application integrated with the enterprise Identity Governance and Administration (IGA)
+    solution (such as SailPoint) for centralized user lifecycle, role management, and automated provisioning/deprovisioning?
+  answer: 'No'
+  result: non_compliant
+  observation: Standalone legacy application is completely unmanaged by enterprise IGA / SailPoint.
+- requirement: session_management
+  question: Are session identifiers and API bearer tokens cryptographically secure, protected in transit/storage
+    (e.g. HttpOnly, Secure, SameSite cookie flags or secure token storage), and invalidated upon logout,
+    expiration, or inactivity?
+  answer: 'No'
+  result: non_compliant
+  observation: Sequential session identifiers transmitted over unencrypted HTTP without HttpOnly flag.
+- requirement: owasp_top_10_defenses
+  question: Are server-side input validation and parameterized queries/ORMs enforced to prevent injection
+    flaws (SQLi, command injection, SSRF)?
+  answer: 'No'
+  result: non_compliant
+  observation: No formal secure coding guidelines enforced; application suffers from dynamic SQL concatenation.
+- requirement: owasp_top_10_defenses
+  question: Are context-aware output encoding, security headers (CSP), and generic production error handlers
+    enforced to prevent XSS and stack-trace leakage?
+  answer: 'No'
+  result: non_compliant
+  observation: Application suffers from unencoded template rendering and verbose debug errors leaking
+    stack traces.
+- requirement: file_upload_security
+  question: Can files be uploaded to the application? (e.g., user attachments, documents, images, media,
+    or data imports)
+  answer: 'Yes'
+  result: compliant
+  observation: Legacy web form allows file attachments to be uploaded by internal users.
+- requirement: file_upload_security
+  question: Are uploaded files validated via server-side magic byte inspection, assigned randomized filenames
+    (UUIDs), and stripped of path traversal characters?
+  answer: 'No'
+  result: non_compliant
+  observation: Uploaded files accepted without magic-byte inspection; original filenames preserved directly
+    in web root.
+- requirement: file_upload_security
+  question: Are uploaded files scanned for malware and stored exclusively in dedicated, non-executable
+    private object storage (e.g. private S3 with presigned URLs)?
+  answer: 'No'
+  result: non_compliant
+  observation: No malware scanning pipeline on uploaded files.
+- requirement: secrets_management
+  question: Are application credentials, API keys, and cryptographic secrets stored exclusively in a dedicated
+    secrets manager rather than in code or configuration files?
+  answer: 'No'
+  result: non_compliant
+  observation: Database credentials and service account passwords hardcoded in cleartext in web.config.
+- requirement: data_in_transit
+  question: 'Is data encrypted during transit across external and internal network boundaries? (Specify
+    protocols, algorithms and methods: e.g., TLS 1.2 / TLS 1.3 with AES-GCM or ChaCha20, HTTPS with HSTS,
+    mTLS for service APIs, SSHv2, or IPsec)'
+  answer: 'No'
+  result: non_compliant
+  observation: Plaintext HTTP 1.1 used across all internal user sessions and unencrypted email exports.
+- requirement: data_at_rest
+  question: 'Is data encrypted at rest? (Specify algorithms and key management: e.g., AES-256 / AES-GCM
+    across databases, object storage, file systems, disk volumes, and backups with centralized KMS, HSM,
+    or TDE)'
+  answer: 'No'
+  result: non_compliant
+  observation: SQL Server 2008 R2 database files and backups stored unencrypted on local disk.
+- requirement: automated_security_testing
+  question: Is automated Static Application Security Testing (SAST) integrated into the CI/CD pipeline
+    with blocking quality gates?
+  answer: 'No'
+  result: non_compliant
+  observation: No CI/CD pipeline exists; code manually deployed via FTP directly to production.
+- requirement: automated_security_testing
+  question: Is Dynamic Application Security Testing (DAST) or API security scanning performed automatically
+    prior to release?
+  answer: 'No'
+  result: non_compliant
+  observation: No automated or manual DAST testing performed before releases.
+- requirement: supply_chain_and_dependencies
+  question: Is Software Composition Analysis (SCA) automated in the CI/CD pipeline to detect known vulnerabilities
+    in open-source dependencies?
+  answer: 'No'
+  result: non_compliant
+  observation: End-of-life third-party libraries (jQuery 1.4, log4net 1.2) containing known CVEs.
+- requirement: supply_chain_and_dependencies
+  question: Is an accurate Software Bill of Materials (SBOM) maintained and audited for all released application
+    artifacts?
+  answer: 'No'
+  result: non_compliant
+  observation: No inventory or SBOM of third-party dependencies maintained.
+- requirement: code_review_and_ci_cd_integrity
+  question: Are mandatory peer code reviews enforced prior to merging changes into deployment branches?
+  answer: 'No'
+  result: non_compliant
+  observation: No peer code reviews conducted; lone developer modifies production files directly.
+- requirement: code_review_and_ci_cd_integrity
+  question: Do repository branch protection rules block direct commits, force-pushes, and failing CI status
+    checks on deployment branches?
+  answer: 'No'
+  result: non_compliant
+  observation: No repository branch protection rules in place; direct commits to production.
+- requirement: data_exchange
+  question: 'Does the application exchange data externally? (e.g., B2B transfers, automated API integrations,
+    webhooks, or network communications with external partners, third-party vendors, or external services;
+    Note: this excludes B2C interactions, as customers do not receive data the same way B2B partners do)'
+  answer: 'Yes'
+  result: compliant
+  observation: Data exported to external maintenance contractors via unencrypted email attachments.
+- requirement: data_exchange
+  question: Is there a data exchange contract with the appropriate confidentiality clauses? (e.g., formal
+    Data Processing Agreement / DPA, Data Transfer Agreement / DTA, or NDA)
+  answer: 'No'
+  result: non_compliant
+  observation: No confidentiality agreements or Data Processing Agreements in place.
+- requirement: non_prod_data
+  question: Are real production data records, live customer databases, or personal data utilized in non-production
+    environments? (e.g., development/staging environments or QA databases)
+  answer: Yes - Production data is copied or utilized for testing/staging
+  result: non_compliant
+  observation: Direct production database clones restored to test server without sanitization.
+- requirement: non_prod_data
+  question: 'How do you protect them? (Which sanitization or protection method is applied: cryptographic
+    hashing, pseudonymisation, data masking / anonymization, or field-level encryption prior to ingestion)'
+  answer: No, no protection
+  result: non_compliant
+  observation: No masking, hashing, or pseudonymization applied to staging database.
+- requirement: non_prod_data
+  question: Do you clean the prod data after use in non-prod? (e.g., securely purging, sanitizing, or
+    deleting production data once testing or troubleshooting activities conclude in non-production environments)
+  answer: 'No'
+  result: non_compliant
+  observation: Production clones retained indefinitely on staging server.
+- requirement: data_destruction
+  question: Is there a data destruction process for this application? (e.g., documented data retention
+    schedule and end-of-life purging procedures for self-hosted systems)
+  answer: 'No'
+  result: non_compliant
+  observation: No data retention limits or disposal procedures defined; records accumulated indefinitely
+    since 2008.
+- requirement: security_event_logging
+  question: Does the application log key security events (failed logins, privilege escalation, administrative
+    changes, access to sensitive assets)?
+  answer: 'No'
+  result: non_compliant
+  observation: No application security audit trail; failed authentication attempts are not logged.
+- requirement: security_event_logging
+  question: Are sensitive data fields (passwords, payment cards, tokens, PII) systematically sanitized/masked
+    from log outputs?
+  answer: 'No'
+  result: non_compliant
+  observation: Basic error log writes cleartext passwords to text file when login exceptions occur.
+- requirement: centralized_monitoring_and_alerting
+  question: Are application logs forwarded in near-real-time to a central SIEM/SOC platform with alerting
+    rules for suspicious activities?
+  answer: 'No'
+  result: non_compliant
+  observation: No central logging or SIEM forwarding; logs remain isolated on local disk.
+- requirement: backup_and_disaster_recovery
+  question: Are automated and encrypted backups maintained for application state and databases?
+  answer: 'No'
+  result: non_compliant
+  observation: Manual ad-hoc backups to unencrypted shared NAS; restoration never tested.
+- requirement: os_patching
+  question: Are operating system (OS) security patches, kernel updates, and host/container security updates
+    applied automatically within formal SLAs? (e.g. Critical <= 14 days, High <= 30 days)
+  answer: No - OS patching is not automatic
+  result: non_compliant
+  observation: Windows Server 2008 R2 host has automatic updates disabled.
+- requirement: os_patching
+  question: If OS patching is not automatic, is there a formal patching schedule compliant with requirements?
+    (e.g. documented recurring maintenance windows adhering to Critical <= 14 days, High <= 30 days)
+  answer: 'No'
+  result: non_compliant
+  observation: No recurring OS patching schedule exists; host has not been patched in over 18 months.
+- requirement: os_patching
+  question: Does the application and infrastructure architecture allow no-downtime patching from a business
+    perspective? (e.g., high-availability clusters, rolling updates, or blue-green deployments preventing
+    business downtime during maintenance)
+  answer: 'No'
+  result: non_compliant
+  observation: Single-instance monolithic VM requires full business outage for any reboot or maintenance.
 expected_evaluation:
   impact_level: 2
   confidentiality_impact: 2

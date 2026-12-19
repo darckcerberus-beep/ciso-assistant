@@ -1,0 +1,113 @@
+# Edge-Case Example 4: Uncertified SaaS Integration Hub / iPaaS (M2M + Contract In Negotiation)
+# Purpose: Exposes (a) 5 self-hosted controls leaking into Uncertified SaaS checklists (including
+# Cloudflare WAF & Pentest!), (b) Scenario vs RequirementNode control mismatches on saas_audit_and_compliance,
+# saas_confidentiality_and_data_protection, and saas_entitlements_and_privileges, (c) missing c_planned
+# on saas_audit_and_compliance:q2, and (d) SaaS iPaaS exclusion from m2m_api_authentication.
+application:
+  order: 104
+  id: edge_saas_uncertified_ipaas
+  name: Edge-SaaS-Uncertified-iPaaS
+  label: "Edge-SaaS-Uncertified-iPaaS (Confidential / Uncertified SaaS iPaaS / Contract In Negotiation)"
+  description: >
+    Third-party cloud integration platform (iPaaS) without ISO 27001 / SOC 2 certification,
+    orchestrating M2M webhooks and API flows while security clauses are under negotiation.
+  classification: Confidential
+  hosting: SaaS
+  compliance_target: SaaS Audit Edge Case
+  expected_risk: High
+  framework_ref: appsec
+  framework_name: Application Security Assessment Framework (AppSec)
+  framework_yaml: YML/appsec.yml
+  user:
+    email: ipaas.owner@example-corp.com
+    first_name: Julien
+    last_name: Vendor
+answers:
+- requirement: application_lifecycle
+  question: What is the current lifecycle stage of the application?
+  answer: Existing app
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated business contact? (Designated business owner or product sponsor accountable for business processes, functionality, and risk acceptance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated IT contact? (Technical lead or engineer responsible for maintenance, infrastructure, deployment, and operational support)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated data owner? (Data steward or governance officer responsible for information classification, access authorization, and regulatory compliance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is the information about stakeholders updated in LeanIX / CMDB? (Stakeholder assignments registered and kept current in the enterprise inventory or service catalog)
+  answer: 'Yes'
+  result: compliant
+- requirement: data_classification
+  question: What primary category of retail, commercial, or operational data is handled by the application?
+  answer: Confidential commercial, merchant, or customer data (e.g. supplier purchase costs and margins, unreleased pricing strategies, detailed inventory forecasts, customer support conversations, order & return records)
+  result: compliant
+- requirement: data_classification
+  question: What would be the estimated business, legal, or operational impact if the application's data were exposed, breached, or leaked?
+  answer: Moderate to severe harm (Loss of competitive advantage, supplier disputes, customer churn, breach of commercial contracts, or standard regulatory scrutiny)
+  result: compliant
+- requirement: data_classification
+  question: What category of personal data is processed by the application under GDPR?
+  answer: No personal data
+  result: compliant
+- requirement: availability_classification
+  question: What is the required operational availability tier and Maximum Tolerable Downtime (MTD) for the application?
+  answer: High / Business-Critical (Outage 4-24 hours tolerable; order fulfillment, logistics, core ERP, or customer support platforms)
+  result: compliant
+- requirement: hosting
+  question: What is the delivery and hosting model of the application?
+  answer: SaaS (Third-party software hosted and operated by a vendor)
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Application Security Baseline track (SSO federation, administrative MFA, and Role-Based Access Control [RBAC]), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: hosting
+  question: Can you answer the SaaS Application Track (Master SaaS Agreement, confidentiality & encryption clauses, tenant admin MFA, EU data residency, GDPR DPA, audit rights, and PCI DSS scope), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: saas_contract_compliance
+  question: Is there a signed SaaS contract and binding Security Schedule? (e.g., legally executed Master Services Agreement / MSA and Security Exhibit with the provider)
+  answer: In negotiation / Remediation planned (tracked with vendor, target ETA)
+  result: partially_compliant
+- requirement: saas_contract_compliance
+  question: Is the SaaS vendor ISO/IEC 27001 or SOC 2 Type II certified?
+  answer: No - The SaaS vendor is not ISO/IEC 27001 or SOC 2 Type II certified
+  result: non_compliant
+- requirement: saas_contract_compliance
+  question: "Can you answer the Uncertified SaaS Vendor Track (detailed vendor security assessment: ISMS, awareness, workstation/mobile security, network/environment isolation, secure SDLC, vulnerability SLAs, physical security, BCP/DRP, and subcontractors), or does somebody else have to?"
+  answer: I can answer this track
+  result: compliant
+- requirement: saas_audit_and_compliance
+  question: Does the contract legally grant the client (or an authorized independent third party) the right to audit the provider and obtain compliance evidence to verify adherence to contractual security obligations?
+  answer: In negotiation / Remediation planned (tracked with vendor, target ETA)
+  result: partially_compliant
+- requirement: saas_audit_and_compliance
+  question: How is independent penetration testing governed and performed on the SaaS platform?
+  answer: They refuse (the SaaS vendor refuses penetration testing rights and does not provide independent third-party pentest attestations)
+  result: non_compliant
+  observation: Pentest clause is actually in negotiation, but saas_audit_and_compliance:q2 lacks a c_planned / In Negotiation choice.
+- requirement: saas_network_security
+  question: Does the contract require the provider to enforce a formal network security policy with strict ingress/egress filtering, anti-DDoS and WAF protections (e.g. Cloudflare, or competitor services such as AWS WAF & Shield, Google Cloud Armor, Azure WAF, Akamai, Fastly, Imperva), secure Wi-Fi, and protected remote access (VPN/ZTNA)?
+  answer: 'Yes'
+  result: compliant
+expected_evaluation:
+  impact_level: 3
+  availability_impact: 3
+  scenarios_count: 4
+expected_risk_scenarios:
+- scenario: SaaS provider data leakage
+  likelihood_requirement: saas_contract_compliance
+  likelihood_score: 50
+  scaled_likelihood: 3
+  scaled_impact: 3
+- scenario: Reliance on unverified SaaS security posture
+  likelihood_requirement: saas_audit_and_compliance
+  likelihood_score: 25
+  scaled_likelihood: 4
+  scaled_impact: 3

@@ -3472,8 +3472,12 @@
         const totalControls = Number(data.total_controls || 0);
         if (data.ready && data.conditional_go_live) {
           const condCount = Number(data.conditional_open_count || 0);
+          const waivedCount = Number(data.exception_waived_count || 0);
+          const parts = [];
+          if (condCount > 0) parts.push(`${condCount} P3/P4 deferred`);
+          if (waivedCount > 0) parts.push(`${waivedCount} exception-waived`);
           badge.className = "px-2.5 py-1 rounded-full text-xs font-bold border bg-amber-500/15 text-amber-300 border-amber-500/40";
-          badge.innerText = `CONDITIONAL GO-LIVE (${condCount} P3/P4 deferred)`;
+          badge.innerText = `CONDITIONAL GO-LIVE (${parts.join(", ") || "deferred"})`;
         } else if (data.ready) {
           badge.className = "px-2.5 py-1 rounded-full text-xs font-bold border bg-emerald-500/15 text-emerald-300 border-emerald-500/30";
           badge.innerText = "READY FOR GO-LIVE";
@@ -3816,6 +3820,14 @@
         const baseText = c.committed_eta ? `<div class="text-[10px] text-slate-400">Locked: ${escapeHtml(c.committed_eta)}</div>` : "";
         const slipBadge = c.eta_slipped ? `<span class="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-orange-500/20 text-orange-300 border border-orange-500/30">SLIPPED</span>` : "";
         const reopenBadge = c.commitment_reopen_count > 0 ? `<span class="inline-block ml-1 px-1.5 py-0.5 rounded text-[9px] font-semibold bg-purple-500/20 text-purple-300 border border-purple-500/30">Reopened x${c.commitment_reopen_count}</span>` : "";
+        const ctrlExcs = Array.isArray(c.security_exceptions) ? c.security_exceptions : [];
+        const activeExc = ctrlExcs.find(ex => ex && ex.is_active_waiver);
+        const pendingExc = !activeExc ? ctrlExcs.find(ex => ex && ex.is_pending) : null;
+        const excBadge = activeExc
+          ? `<div class="mt-1"><span title="${escapeHtml(activeExc.name || 'Approved Security Exception')} (expires ${escapeHtml(activeExc.expiration_date || 'N/A')})" class="inline-block px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40">Exception Waiver (exp ${escapeHtml(activeExc.expiration_date || 'N/A')})</span></div>`
+          : (pendingExc
+            ? `<div class="mt-1"><span title="${escapeHtml(pendingExc.name || 'Pending Security Exception')}" class="inline-block px-1.5 py-0.5 rounded text-[9px] font-semibold bg-slate-700/70 text-amber-200 border border-amber-500/30">Exception Pending (${escapeHtml(pendingExc.status || 'in_review')})</span></div>`
+            : "");
         const notesText = escapeHtml(c.commitment_notes || c.observation || "");
         const committedBy = c.committed_by ? `<div class="text-[10px] text-slate-500">Committed by: ${escapeHtml(c.committed_by)}</div>` : "";
         const ownerList = (c.owners || []).filter(Boolean).join(", ");
@@ -3825,11 +3837,14 @@
         const stateCellHtml = c.is_not_applicable
           ? `${naBadge}<div class="text-[10px] text-slate-400 mt-0.5">No risk raised</div>`
           : (mode === "solo_status"
-            ? `${_renderStatusBadge(c.status)}${c.eta ? `<div class="text-[10px] text-emerald-400/80 mt-0.5">ETA agreed</div>` : (c.status !== "active" && !c.is_declined ? `<div class="text-[10px] text-amber-400/80 mt-0.5">Needs ETA</div>` : "")}`
-            : `${_renderCommitmentBadge(c.commitment_state)}${mode === "solo_hybrid" ? `<div class="mt-1">${_renderStatusBadge(c.status)}</div>` : ""}${committedBy}`);
+            ? `${_renderStatusBadge(c.status)}${c.eta ? `<div class="text-[10px] text-emerald-400/80 mt-0.5">ETA agreed</div>` : (c.status !== "active" && !c.is_declined ? `<div class="text-[10px] text-amber-400/80 mt-0.5">Needs ETA</div>` : "")}${excBadge}`
+            : `${_renderCommitmentBadge(c.commitment_state)}${mode === "solo_hybrid" ? `<div class="mt-1">${_renderStatusBadge(c.status)}</div>` : ""}${excBadge}${committedBy}`);
 
         let actionsHtml = `<button type="button" onclick="quickAssignSbdOwner('${cidEsc}')" title="Assign accountable owner email" class="px-2 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 border border-indigo-500/30 text-[10px] font-medium transition">Owner</button>`;
         actionsHtml += ` <button type="button" onclick="quickEditSbdComment('${cidEsc}')" title="Add or edit comment/observation" class="px-2 py-1 rounded bg-slate-700/50 hover:bg-slate-600/70 text-slate-200 border border-slate-600/50 text-[10px] font-medium transition">Note</button>`;
+        if (c.status !== "active" && !c.is_declined && !c.is_not_applicable) {
+          actionsHtml += ` <button type="button" onclick="quickCreateSbdException('${cidEsc}')" title="Create a time-bound Security Exception waiver for phased rollout (allows Conditional Go-Live on P1/P2 while keeping ETA tracking)" class="px-2 py-1 rounded bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/30 text-[10px] font-medium transition">Waive</button>`;
+        }
         if (mode === "two_user") {
           actionsHtml += `
             ${c.commitment_state !== "committed" || c.is_not_applicable ? `<button type="button" onclick="quickUpdateSbdCommitment('${cidEsc}', 'committed')" class="px-2 py-1 rounded bg-cyan-600/20 hover:bg-cyan-600/40 text-cyan-300 border border-cyan-500/30 text-[10px] font-medium transition">Commit</button>` : ""}
@@ -3950,6 +3965,52 @@
         app_name: appName,
         updates: [{ control_id: controlId, not_applicable: true, observation: reason.trim() }],
       });
+    }
+
+    async function quickCreateSbdException(controlId) {
+      const appName = _getSbdAppName();
+      if (!appName) return;
+      const controls = (CURRENT_SBD_COMMITMENTS && CURRENT_SBD_COMMITMENTS.controls) || [];
+      const ctrl = controls.find(c => c.id === controlId);
+      const defaultName = `Phased Rollout Exception: ${(ctrl && ctrl.name) || controlId}`;
+      const excName = prompt("Security Exception title:", defaultName);
+      if (excName === null || !excName.trim()) return;
+      const defaultExp = (ctrl && ctrl.eta) || "";
+      const expDate = prompt("Security Exception expiration date (YYYY-MM-DD, must be >= control ETA):", defaultExp);
+      if (expDate === null || !expDate.trim()) return;
+      const reason = prompt("Compensating controls & phased migration rationale (required):", "Compensating network segmentation / IP allow-listing & SIEM monitoring of unauthenticated calls during phased consumer migration.");
+      if (reason === null || !reason.trim()) {
+        alert("Written rationale and compensating controls are required.");
+        return;
+      }
+      const statusChoice = prompt("Exception status ('in_review' or 'approved'):", "approved");
+      if (statusChoice === null) return;
+      const statusNorm = (statusChoice || "in_review").trim().toLowerCase();
+      _showSbdCommitmentErrors([]);
+      try {
+        const res = await fetch("/api/design-exceptions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            app_name: appName,
+            name: excName.trim(),
+            control_ids: [controlId],
+            expiration_date: expDate.trim(),
+            description: reason.trim(),
+            status: statusNorm,
+            severity: 2,
+            evaluate_after: true,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          _showSbdCommitmentErrors([{ name: "Security Exception", error: data.error || "Failed to create Security Exception." }]);
+          return;
+        }
+        await loadSbdReadiness();
+      } catch (err) {
+        _showSbdCommitmentErrors([{ name: "Security Exception", error: "Network error while creating Security Exception." }]);
+      }
     }
 
     function _applyOptionalSbdComment(upd, commentText) {

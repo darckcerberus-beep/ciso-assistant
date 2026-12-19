@@ -1957,7 +1957,12 @@ def check_go_live_readiness_ui(
         if not res["ready"]:
             gate_label = "BLOCKED"
         elif res.get("conditional_go_live"):
-            gate_label = "CONDITIONAL GO-LIVE (P3/P4 Deferred)"
+            cond_tags = []
+            if res.get("conditional_open_count"):
+                cond_tags.append(f"{res['conditional_open_count']} P3/P4 deferred")
+            if res.get("exception_waived_count"):
+                cond_tags.append(f"{res['exception_waived_count']} Security-Exception waived")
+            gate_label = f"CONDITIONAL GO-LIVE ({', '.join(cond_tags) or 'Deferred'})"
         else:
             gate_label = "READY FOR GO-LIVE"
         print(f"     Gate Status:          {gate_label}")
@@ -1965,8 +1970,18 @@ def check_go_live_readiness_ui(
         if res.get("asset_lifecycle_stage"):
             print(f"     Asset Lifecycle:      {res['asset_lifecycle_stage']}")
         open_detail = ""
-        if res.get("open_count") and (res.get("blocking_open_count") is not None or res.get("conditional_open_count")):
-            open_detail = f" [{res.get('blocking_open_count', 0)} blocking, {res.get('conditional_open_count', 0)} conditional P3/P4]"
+        if res.get("open_count") and (
+            res.get("blocking_open_count") is not None
+            or res.get("conditional_open_count")
+            or res.get("exception_waived_count")
+        ):
+            parts = [
+                f"{res.get('blocking_open_count', 0)} blocking",
+                f"{res.get('conditional_open_count', 0)} conditional P3/P4",
+            ]
+            if res.get("exception_waived_count"):
+                parts.append(f"{res.get('exception_waived_count', 0)} exception-waived")
+            open_detail = f" [{', '.join(parts)}]"
         print(
             f"     Control Completion:   {res['completion_pct']}% "
             f"({res['active_count']} active / {res['open_count']} open{open_detail} / {res['declined_count']} declined)"
@@ -2043,13 +2058,80 @@ def promote_to_production_ui(
         if res.get("forced"):
             print("     [WARN] Promotion was forced despite open Go-Live blockers.")
         elif res.get("conditional_go_live"):
-            print("     [WARN] Conditional Go-Live: deferred P3/P4 controls must be completed within their target ETAs.")
+            print("     [WARN] Conditional Go-Live: deferred/waived controls remain actively tracked and must be completed within their target ETAs / Security Exception windows.")
         print(f"     {status_tag} Selected IGs:        {', '.join(res.get('selected_implementation_groups') or [])}")
         print(f"     {status_tag} Controls Preserved:  {res.get('preserved_controls_count', 0)}")
         for act in res.get("actions") or []:
             print(f"          - {act}")
     except Exception as e:
         print(f"[ERROR] Failed to promote {app_name} to production: {e}")
+
+
+def list_design_security_exceptions_ui(manager: ExamplesManager, app_name: str):
+    """Display all Security Exceptions associated with an application's design controls."""
+    ok, msg = manager.test_connection()
+    if not ok:
+        print(f"\n[ERROR] API Connection Failed: {msg}")
+        return
+    print(f"\n---> Listing Security Exceptions for {app_name}...")
+    try:
+        res = manager.get_design_security_exceptions(app_name)
+        print(
+            f"     Total: {res['total']} | Active Waivers: {res['active_waivers_count']} | "
+            f"Pending: {res['pending_count']} | Expired: {res['expired_count']}"
+        )
+        for exc in res.get("security_exceptions") or []:
+            tag = "ACTIVE WAIVER" if exc.get("is_active_waiver") else str(exc.get("status", "")).upper()
+            ctrls = ", ".join(exc.get("applied_control_names") or exc.get("applied_controls") or [])
+            print(
+                f"     - [{tag}] {exc.get('name')} (id={exc.get('id')}, expires={exc.get('expiration_date') or 'N/A'})"
+            )
+            if ctrls:
+                print(f"         Controls: {ctrls}")
+            if exc.get("justification"):
+                print(f"         Rationale: {exc['justification']}")
+    except Exception as e:
+        print(f"[ERROR] Failed to list Security Exceptions for {app_name}: {e}")
+
+
+def create_design_security_exception_ui(
+    manager: ExamplesManager,
+    app_name: str,
+    control_ids: list[str],
+    name: str,
+    expiration_date: str,
+    description: str,
+    status: str = "in_review",
+    severity: int = 2,
+    owner_email: str | None = None,
+    framework_ref_or_name: str | None = None,
+):
+    """Create a time-bound Security Exception waiving open design controls for phased rollout."""
+    ok, msg = manager.test_connection()
+    if not ok:
+        print(f"\n[ERROR] API Connection Failed: {msg}")
+        return
+    print(f"\n---> Creating Security Exception '{name}' for {app_name} (status={status}, expires={expiration_date})...")
+    try:
+        res = manager.create_design_security_exception(
+            app_name=app_name,
+            name=name,
+            control_ids=control_ids,
+            expiration_date=expiration_date,
+            description=description,
+            status=status,
+            severity=severity,
+            owner_email=owner_email,
+            evaluate_after=True,
+            framework_ref_or_name=framework_ref_or_name,
+        )
+        exc = res.get("security_exception") or {}
+        print(f"     [OK] Security Exception created (id={exc.get('id')}, status={exc.get('status')}, expires={exc.get('expiration_date')})")
+        ev = res.get("evaluation") or {}
+        if ev.get("waived_scenarios"):
+            print(f"     [OK] Interim Risk Scenario(s) updated: {', '.join(ev['waived_scenarios'])}")
+    except Exception as e:
+        print(f"[ERROR] Failed to create Security Exception for {app_name}: {e}")
 
 
 def interactive_menu(manager: ExamplesManager):
@@ -2728,6 +2810,44 @@ def main():
         metavar="DAYS",
         help="Maximum days ahead an open P3/P4 control ETA may be to qualify for Conditional Go-Live (default: 90).",
     )
+    parser.add_argument(
+        "--list-exceptions",
+        metavar="APP_NAME",
+        help="List all Security Exceptions linked to an application's design controls.",
+    )
+    parser.add_argument(
+        "--create-exception",
+        metavar="APP_NAME",
+        help="Create a time-bound Security Exception waiving open control(s) (e.g., phased ESB auth rollout) for Conditional Go-Live.",
+    )
+    parser.add_argument(
+        "--exception-name",
+        metavar="NAME",
+        help="Title of the Security Exception created with --create-exception.",
+    )
+    parser.add_argument(
+        "--exception-expiry",
+        metavar="YYYY-MM-DD",
+        help="Mandatory expiration date (YYYY-MM-DD) for the Security Exception created with --create-exception.",
+    )
+    parser.add_argument(
+        "--exception-reason",
+        metavar="TEXT",
+        help="Written rationale and compensating controls for the Security Exception created with --create-exception.",
+    )
+    parser.add_argument(
+        "--exception-status",
+        choices=["draft", "in_review", "approved"],
+        default="in_review",
+        help="Initial status of the Security Exception created with --create-exception (default: in_review).",
+    )
+    parser.add_argument(
+        "--exception-severity",
+        type=int,
+        choices=[0, 1, 2, 3, 4],
+        default=2,
+        help="Severity level (0=Info .. 4=Critical) for the Security Exception (default: 2=Medium).",
+    )
     args = parser.parse_args()
 
     if args.log_level:
@@ -2915,6 +3035,28 @@ def main():
         evaluate_design_phase_controls_ui(
             manager,
             app_name=args.evaluate_design,
+            framework_ref_or_name=args.framework,
+        )
+        return
+
+    if args.list_exceptions:
+        list_design_security_exceptions_ui(manager, app_name=args.list_exceptions)
+        return
+
+    if args.create_exception:
+        parsed_ctrl_ids = [
+            c.strip() for c in str(getattr(args, "control_ids", "") or "").split(",") if c.strip()
+        ]
+        create_design_security_exception_ui(
+            manager,
+            app_name=args.create_exception,
+            control_ids=parsed_ctrl_ids,
+            name=args.exception_name or f"Phased Rollout Waiver for {args.create_exception}",
+            expiration_date=args.exception_expiry or "",
+            description=args.exception_reason or "",
+            status=args.exception_status,
+            severity=args.exception_severity,
+            owner_email=getattr(args, "owner", None) or getattr(args, "user", None),
             framework_ref_or_name=args.framework,
         )
         return

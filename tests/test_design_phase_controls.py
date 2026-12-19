@@ -1089,11 +1089,15 @@ class TestGoLiveGateAndPromoteToProduction(unittest.TestCase):
         self.assertTrue(desc_kwargs.get("merge"))
         self.assertIn("Promoted from 'To be built' to 'Existing app'", desc_kwargs.get("observation", ""))
 
-        # 2. design_hosting q1/q2 carried over to hosting q1/q2
+        # 2. design_hosting q1/q2 carried over to hosting q1/q2 + conditional track triggers when activate_tracks=True
         ra_hosting.update_answers.assert_called_once_with(
             {
                 "urn:intuitem:risk:req_node:appsec:hosting:q1": "urn:intuitem:risk:req_node:appsec:hosting:q1:c1",
                 "urn:intuitem:risk:req_node:appsec:hosting:q2": "urn:intuitem:risk:req_node:appsec:hosting:q2:c2",
+                "urn:intuitem:risk:req_node:appsec:hosting:q4": "urn:intuitem:risk:req_node:appsec:hosting:q4:c1",
+                "urn:intuitem:risk:req_node:appsec:hosting:q5": "urn:intuitem:risk:req_node:appsec:hosting:q5:c1",
+                "urn:intuitem:risk:req_node:appsec:hosting:q7": "urn:intuitem:risk:req_node:appsec:hosting:q7:c1",
+                "urn:intuitem:risk:req_node:appsec:hosting:q8": "urn:intuitem:risk:req_node:appsec:hosting:q8:c1",
             },
             merge=True,
         )
@@ -2943,7 +2947,7 @@ class TestThreeSbdGovernanceModes(unittest.TestCase):
         upd_kw = ac_dict_existing.update_commitment.call_args.kwargs
         self.assertEqual(upd_kw["control_id"], "ac-existing-dc")
         self.assertEqual(upd_kw["status"], "active")
-        self.assertEqual(upd_kw["commitment_state"], "--")
+        self.assertIsNone(upd_kw.get("commitment_state"))
         dc_item = next(c for c in res_upg["controls"] if c["id"] == "ac-existing-dc")
         self.assertEqual(dc_item["status"], "active")
         self.assertEqual(dc_item["action"], "auto_completed")

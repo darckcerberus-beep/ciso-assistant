@@ -734,13 +734,13 @@ class ComplianceAssessmentDict:
 
                 # Categorize linked applied controls into active ("existing"), planned ("to_do"/"in_progress"/"on_hold"), and declined ("deprecated")
                 controls_by_status = applied_control_dict.get_control_ids_by_status_for_requirement_assessments(
-                    requirement_assessment_ids
+                    requirement_assessment_ids,
+                    requirement_assessments=requirement_assessments,
                 )
-                is_design_declined = (
-                    bool(controls_by_status.get("deprecated"))
-                    and not controls_by_status.get("existing")
-                    and not controls_by_status.get("planned")
-                )
+                deprecated_ctrls = list(controls_by_status.get("deprecated") or [])
+                existing_ctrls = list(controls_by_status.get("existing") or [])
+                planned_ctrls = list(controls_by_status.get("planned") or [])
+                is_design_declined = bool(deprecated_ctrls)
 
                 likelihood_answered = (
                     likelihood_assessment is not None
@@ -782,13 +782,22 @@ class ComplianceAssessmentDict:
                 if impact is None and is_design_declined:
                     impact = 2
 
+                declined_override_likelihood: int | None = None
                 if likelihood_answered:
                     likelihood = requirement_assessment_dict.get_score_from_compliance_assessment_id_and_urn(
                         ca.get_id(), risk_scenario.get('likelihood', ''), refresh=False
                     )
                 elif is_design_declined:
-                    # Declined ('deprecated') control -> maximum risk likelihood (score=0 -> scaled_likelihood=4)
-                    likelihood = 0
+                    # Full decline (100% deprecated) -> L4; partial decline -> L3 (>=50%) or L2 (<50%),
+                    # matching ExamplesManager.evaluate_design_phase_controls().
+                    applicable_count = len(deprecated_ctrls) + len(existing_ctrls) + len(planned_ctrls)
+                    declined_ratio = (len(deprecated_ctrls) / applicable_count) if applicable_count > 0 else 1.0
+                    if declined_ratio >= 1.0:
+                        declined_override_likelihood = 4
+                        likelihood = 0
+                    else:
+                        declined_override_likelihood = 3 if declined_ratio >= 0.5 else 2
+                        likelihood = 50 if declined_override_likelihood == 3 else 75
                 else:
                     likelihood = None
                 asset_ids = ca.get_asset_id_list()
@@ -810,8 +819,11 @@ class ComplianceAssessmentDict:
 
                     # Likelihood scaling: inverse relationship (higher compliance score -> lower risk likelihood)
                     utils.log(f"Risk scenario likelihood value: {likelihood}")
-                    score = max(0, min(100, int(likelihood)))
-                    scaled_likelihood = min(4, max(1, 4 - ((score - 1) // 25)))
+                    if declined_override_likelihood is not None:
+                        scaled_likelihood = declined_override_likelihood
+                    else:
+                        score = max(0, min(100, int(likelihood)))
+                        scaled_likelihood = min(4, max(1, 4 - ((score - 1) // 25)))
                     utils.log(f"Scaled likelihood: {scaled_likelihood}")
 
                     vuln_ids = []

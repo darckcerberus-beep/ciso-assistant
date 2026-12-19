@@ -764,13 +764,11 @@ class TestYamlIntegrity(unittest.TestCase):
         self.assertIn(external_choice_urn, q2_choices)
         self.assertIn(internal_exposed_choice_urn, q2_choices)
 
-        # All 3 network exposure choices receive full 100 points
-        self.assertEqual(q2_choices[internal_choice_urn]["add_score"], 100)
-        self.assertTrue(q2_choices[internal_choice_urn]["compute_result"])
-        self.assertEqual(q2_choices[external_choice_urn]["add_score"], 100)
-        self.assertTrue(q2_choices[external_choice_urn]["compute_result"])
-        self.assertEqual(q2_choices[internal_exposed_choice_urn]["add_score"], 100)
-        self.assertTrue(q2_choices[internal_exposed_choice_urn]["compute_result"])
+        # q2 is a multiple_choice scoping question (no add_score, so selecting multiple exposure modes never overshoots 100)
+        self.assertEqual(q2_hosting.get("type"), "multiple_choice")
+        self.assertNotIn("add_score", q2_choices[internal_choice_urn])
+        self.assertNotIn("add_score", q2_choices[external_choice_urn])
+        self.assertNotIn("add_score", q2_choices[internal_exposed_choice_urn])
         # q2 choices don't directly select implementation groups; q8:c1 and q8b:c1 do
         self.assertNotIn("select_implementation_groups", q2_choices[external_choice_urn])
         self.assertNotIn("select_implementation_groups", q2_choices[internal_exposed_choice_urn])
@@ -1143,7 +1141,14 @@ class TestYamlIntegrity(unittest.TestCase):
         for ref_id in chapter1_reqs:
             node = appsec_fw["req_nodes"].get(f"urn:intuitem:risk:req_node:appsec:{ref_id}")
             self.assertIsNotNone(node, f"Chapter 1 profiling node {ref_id} missing in appsec")
-            self.assertEqual(node.get("implementation_groups"), ["info"], f"{ref_id} must be scoped to ['info']")
+            if ref_id == "info":
+                self.assertEqual(
+                    node.get("implementation_groups"),
+                    ["info", "lifecycle_selection", "new_app", "existing_app"],
+                    "info parent chapter must cover all Chapter 1 child IGs",
+                )
+            else:
+                self.assertEqual(node.get("implementation_groups"), ["info"], f"{ref_id} must be scoped to ['info']")
 
         design_hosting_node = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:design_hosting")
         self.assertIsNotNone(design_hosting_node, "design_hosting node missing in appsec")
@@ -1165,10 +1170,10 @@ class TestYamlIntegrity(unittest.TestCase):
         self.assertIn("existing_app", thanks_groups)
         self.assertIn("baseline", thanks_groups)
 
-        # Universal IAM requirements are grouped under the baseline track
+        # Universal IAM requirements are grouped under the baseline track; M2M/ESB auth adds custom_app & cots_app
         iam_ch = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:iam_chapter")
         self.assertIsNotNone(iam_ch)
-        self.assertEqual(iam_ch.get("implementation_groups"), ["baseline", "custom_app"])
+        self.assertEqual(iam_ch.get("implementation_groups"), ["baseline", "custom_app", "cots_app"])
 
         for ref_id in ["authentication_and_mfa", "access_control_and_rbac"]:
             node = appsec_fw["req_nodes"].get(f"urn:intuitem:risk:req_node:appsec:{ref_id}")
@@ -1372,27 +1377,32 @@ class TestYamlIntegrity(unittest.TestCase):
         q1_yes = next(c for c in q1.get("choices", []) if c.get("value") == "Yes")
         self.assertEqual(q1_yes.get("add_score"), 50)
 
-        # 4. SaaS q2 includes the 3 contractual pentesting governance choices:
-        # - allowed to pentest
-        # - SaaS vendor does the pentest
-        # - they refuse
+        # 4. SaaS q2 includes the 4 contractual pentesting governance choices:
+        # - allowed to pentest (50)
+        # - SaaS vendor does the pentest (50)
+        # - in negotiation / remediation planned (25)
+        # - they refuse (0)
         q2 = saas_audit_node.get("questions", {}).get("urn:intuitem:risk:req_node:appsec:saas_audit_and_compliance:q2")
         self.assertIsNotNone(q2)
         choices = q2.get("choices", [])
-        self.assertEqual(len(choices), 3, "Expected 3 choices in SaaS pentest governance question")
+        self.assertEqual(len(choices), 4, "Expected 4 choices (including c_planned) in SaaS pentest governance question")
 
         allowed_choice = next((c for c in choices if "allowed to pentest" in c.get("value", "").lower()), None)
         vendor_choice = next((c for c in choices if "vendor does the pentest" in c.get("value", "").lower()), None)
+        planned_choice = next((c for c in choices if c.get("urn", "").endswith(":c_planned")), None)
         refuse_choice = next((c for c in choices if "refuse" in c.get("value", "").lower()), None)
 
         self.assertIsNotNone(allowed_choice, "Choice 'allowed to pentest' missing")
         self.assertIsNotNone(vendor_choice, "Choice 'SaaS vendor does the pentest' missing")
+        self.assertIsNotNone(planned_choice, "Choice 'c_planned' missing")
         self.assertIsNotNone(refuse_choice, "Choice 'they refuse' missing")
 
         self.assertEqual(allowed_choice.get("add_score"), 50)
         self.assertTrue(allowed_choice.get("compute_result"))
         self.assertEqual(vendor_choice.get("add_score"), 50)
         self.assertTrue(vendor_choice.get("compute_result"))
+        self.assertEqual(planned_choice.get("add_score"), 25)
+        self.assertTrue(planned_choice.get("compute_result"))
         self.assertEqual(refuse_choice.get("add_score"), 0)
         self.assertFalse(refuse_choice.get("compute_result"))
 
@@ -1463,9 +1473,10 @@ class TestYamlIntegrity(unittest.TestCase):
             "prolonged_outage_data_loss",
             "os_and_host_unpatched_vulnerability",
             "saas_service_disruption_and_data_loss",
+            "obsolete_or_unpatchable_software_exploitation",
         }
         scenarios = {s["ref_id"]: s for s in appsec_fw["scenarios"].values()}
-        self.assertEqual(len(scenarios), 46)
+        self.assertEqual(len(scenarios), 47)
         for sc_ref, sc in scenarios.items():
             expected_impact = avail_urn if sc_ref in avail_scenario_refs else "urn:intuitem:risk:req_node:appsec:data_classification"
             self.assertEqual(
@@ -1611,11 +1622,18 @@ class TestYamlIntegrity(unittest.TestCase):
         for ref_id in chapter1_nodes:
             node = appsec_fw["req_nodes"].get(f"urn:intuitem:risk:req_node:appsec:{ref_id}")
             self.assertIsNotNone(node, f"Node {ref_id} missing in appsec")
-            self.assertEqual(
-                node.get("implementation_groups"),
-                ["info"],
-                f"Node {ref_id} in appsec must be scoped to ['info']",
-            )
+            if ref_id == "info":
+                self.assertEqual(
+                    node.get("implementation_groups"),
+                    ["info", "lifecycle_selection", "new_app", "existing_app"],
+                    "Node info in appsec must cover all Chapter 1 child IGs",
+                )
+            else:
+                self.assertEqual(
+                    node.get("implementation_groups"),
+                    ["info"],
+                    f"Node {ref_id} in appsec must be scoped to ['info']",
+                )
 
         design_hosting = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:design_hosting")
         self.assertIsNotNone(design_hosting, "Node design_hosting missing in appsec")
@@ -1772,12 +1790,12 @@ class TestYamlIntegrity(unittest.TestCase):
         # network_exposure is no longer a standalone node
         self.assertNotIn("urn:intuitem:risk:req_node:appsec:network_exposure", appsec_fw["req_nodes"])
 
-        # 4. Total requirement nodes (64) and scenarios (46)
-        self.assertEqual(len(appsec_fw["req_nodes"]), 64)
-        self.assertEqual(len(appsec_fw["scenarios"]), 46)
+        # 4. Total requirement nodes (65) and scenarios (47)
+        self.assertEqual(len(appsec_fw["req_nodes"]), 65)
+        self.assertEqual(len(appsec_fw["scenarios"]), 47)
         self.assertEqual(len(appsec_fw["threats"]), 9)
-        self.assertEqual(len(appsec_fw["vulns"]), 20)
-        self.assertEqual(len(appsec_fw["ref_ctrls"]), 30)
+        self.assertEqual(len(appsec_fw["vulns"]), 21)
+        self.assertEqual(len(appsec_fw["ref_ctrls"]), 34)
 
         # 5. Universal IAM nodes are grouped under the 'baseline' track
         for ref_id in ["authentication_and_mfa", "access_control_and_rbac"]:
@@ -1976,11 +1994,14 @@ class TestYamlIntegrity(unittest.TestCase):
             )
             self.assertEqual(
                 dep_cots.get("answers"),
-                [f"urn:intuitem:risk:req_node:{fw_ref}:cots_deployment_hardening:q2:c1"],
-                f"cots_deployment_hardening:q3 must depend on choice c1 in {fw_ref}",
+                [
+                    f"urn:intuitem:risk:req_node:{fw_ref}:cots_deployment_hardening:q2:c1",
+                    f"urn:intuitem:risk:req_node:{fw_ref}:cots_deployment_hardening:q2:c_planned",
+                ],
+                f"cots_deployment_hardening:q3 must depend on choices c1 or c_planned in {fw_ref}",
             )
 
-            # 2. access_control_and_rbac: q3 depends on q1 == c1 (roles and permissions defined)
+            # 2. access_control_and_rbac: q3 depends on q1 in [c1, c_planned]
             rbac_node = fw["req_nodes"].get(f"urn:intuitem:risk:req_node:{fw_ref}:access_control_and_rbac")
             self.assertIsNotNone(rbac_node, f"access_control_and_rbac missing in {fw_ref}")
             rbac_qs = rbac_node.get("questions", {})
@@ -1998,8 +2019,11 @@ class TestYamlIntegrity(unittest.TestCase):
             )
             self.assertEqual(
                 dep_rbac.get("answers"),
-                [f"urn:intuitem:risk:req_node:{fw_ref}:access_control_and_rbac:q1:c1"],
-                f"access_control_and_rbac:q3 must depend on choice c1 in {fw_ref}",
+                [
+                    f"urn:intuitem:risk:req_node:{fw_ref}:access_control_and_rbac:q1:c1",
+                    f"urn:intuitem:risk:req_node:{fw_ref}:access_control_and_rbac:q1:c_planned",
+                ],
+                f"access_control_and_rbac:q3 must depend on choices c1 or c_planned in {fw_ref}",
             )
 
     def test_appsec_gdpr_profiling_and_saas_questions(self):
@@ -2156,9 +2180,12 @@ class TestYamlIntegrity(unittest.TestCase):
             self.assertIsNotNone(q2_np, f"non_prod_data:q2 missing in {fw_ref}")
             self.assertIsNotNone(q3_np, f"non_prod_data:q3 missing in {fw_ref}")
 
-            # q2 protective choices (c2-c5: Hashing, Pseudonymisation, Encryption, Masking) award 60
+            # q2 protective choices (c2-c5: Hashing, Pseudonymisation, Encryption, Masking) award 60; c_planned awards 30
             for choice in q2_np["choices"][1:]:
-                self.assertEqual(choice["add_score"], 60, f"non_prod_data:q2 {choice['value']} must award 60 pts")
+                if choice["urn"].endswith(":c_planned"):
+                    self.assertEqual(choice["add_score"], 30, "non_prod_data:q2 c_planned must award 30 pts")
+                else:
+                    self.assertEqual(choice["add_score"], 60, f"non_prod_data:q2 {choice['value']} must award 60 pts")
                 self.assertTrue(choice["compute_result"])
             self.assertEqual(q2_np["choices"][0]["add_score"], 0)
 
@@ -2202,8 +2229,11 @@ class TestYamlIntegrity(unittest.TestCase):
             dep_dd = q2_dd.get("depends_on", {})
             self.assertEqual(
                 dep_dd.get("answers"),
-                [f"urn:intuitem:risk:req_node:{fw_ref}:data_destruction:q1:c1"],
-                f"data_destruction:q2 must depend on choice c1 in {fw_ref}",
+                [
+                    f"urn:intuitem:risk:req_node:{fw_ref}:data_destruction:q1:c1",
+                    f"urn:intuitem:risk:req_node:{fw_ref}:data_destruction:q1:c_planned",
+                ],
+                f"data_destruction:q2 must depend on choices c1 or c_planned in {fw_ref}",
             )
 
             # 4. security_event_logging:q2 wording covers application, diagnostic, and error logs
@@ -2279,7 +2309,10 @@ class TestYamlIntegrity(unittest.TestCase):
             self.assertEqual(bdr_q2["choices"][0]["add_score"], 50)
             self.assertEqual(
                 bdr_q2.get("depends_on", {}).get("answers"),
-                [f"urn:intuitem:risk:req_node:{fw_ref}:backup_and_disaster_recovery:q1:c1"],
+                [
+                    f"urn:intuitem:risk:req_node:{fw_ref}:backup_and_disaster_recovery:q1:c1",
+                    f"urn:intuitem:risk:req_node:{fw_ref}:backup_and_disaster_recovery:q1:c_planned",
+                ],
             )
 
             # 4. owasp_top_10_defenses: 2 questions (50 + 50 pts)
@@ -2332,7 +2365,7 @@ class TestYamlIntegrity(unittest.TestCase):
             self.assertIsNotNone(fw, f"Framework {fw_ref} missing")
 
             scenarios = fw["scenarios"]
-            self.assertEqual(len(scenarios), 46, f"Framework {fw_ref} must have 46 risk scenarios")
+            self.assertEqual(len(scenarios), 47, f"Framework {fw_ref} must have 47 risk scenarios")
 
             # Collect all likelihood target nodes
             linked_req_urns = {s.get("likelihood") for s in scenarios.values() if s.get("likelihood")}
@@ -2347,7 +2380,7 @@ class TestYamlIntegrity(unittest.TestCase):
                 )
             }
 
-            self.assertEqual(len(assessable_sec_nodes), 46, f"Expected 46 assessable security nodes in {fw_ref}")
+            self.assertEqual(len(assessable_sec_nodes), 47, f"Expected 47 assessable security nodes in {fw_ref}")
 
             unlinked_nodes = [
                 ref_id for ref_id in assessable_sec_nodes
@@ -2412,7 +2445,7 @@ class TestYamlIntegrity(unittest.TestCase):
         scenario = appsec_fw["scenarios"].get(sc_urn)
         self.assertIsNotNone(scenario)
         self.assertEqual(scenario.get("likelihood"), node_urn)
-        self.assertEqual(scenario.get("impact"), "urn:intuitem:risk:req_node:appsec:data_classification")
+        self.assertEqual(scenario.get("impact"), "urn:intuitem:risk:req_node:appsec:availability_classification")
         self.assertIn("urn:intuitem:risk:vulnerability:appsec:software_obsolescence_and_unpatchability", scenario.get("vulnerabilities", []))
         self.assertIn("urn:intuitem:risk:control:appsec:software_patchability_and_obsolescence", scenario.get("reference_controls", []))
 
@@ -2509,6 +2542,59 @@ class TestYamlIntegrity(unittest.TestCase):
                 node_urn,
                 f"Availability-driven scenario {sc_urn} must reference {node_urn} as impact",
             )
+
+    def test_appsec_m2m_api_authentication_and_phased_enforcement(self):
+        """Verify dedicated M2M/ESB authentication node, capability vs. enforcement split controls, and phased rollout scoring."""
+        appsec_fw = next((fw for fw in self.frameworks if fw["ref_id"] == "appsec"), None)
+        self.assertIsNotNone(appsec_fw, "AppSec framework missing")
+
+        node_urn = "urn:intuitem:risk:req_node:appsec:m2m_api_authentication"
+        node = appsec_fw["req_nodes"].get(node_urn)
+        self.assertIsNotNone(node, "m2m_api_authentication node missing")
+        self.assertEqual(node.get("parent_urn"), "urn:intuitem:risk:req_node:appsec:iam_chapter")
+        self.assertEqual(node.get("implementation_groups"), ["custom_app", "cots_app"])
+        self.assertEqual(
+            node.get("reference_controls"),
+            [
+                "urn:intuitem:risk:control:appsec:m2m_auth_capability",
+                "urn:intuitem:risk:control:appsec:m2m_auth_enforcement",
+            ],
+        )
+
+        qs = node.get("questions", {})
+        q1 = qs.get(f"{node_urn}:q1")
+        q2 = qs.get(f"{node_urn}:q2")
+        q3 = qs.get(f"{node_urn}:q3")
+        self.assertIsNotNone(q1)
+        self.assertIsNotNone(q2)
+        self.assertIsNotNone(q3)
+
+        # Gating q1: No M2M -> 100 pts; Yes M2M -> 0 pts (unlocks q2 & q3)
+        self.assertEqual(q1["choices"][0]["add_score"], 100)
+        self.assertEqual(q1["choices"][1]["add_score"], 0)
+        self.assertEqual(q2["depends_on"]["answers"], [f"{node_urn}:q1:c2"])
+        self.assertEqual(q3["depends_on"]["answers"], [f"{node_urn}:q1:c2"])
+
+        # Capability (40/20/0) + Enforcement (60/30/0) -> full = 100, phased permissive ESB = 70
+        self.assertEqual([c["add_score"] for c in q2["choices"]], [40, 20, 0])
+        self.assertEqual([c["add_score"] for c in q3["choices"]], [60, 30, 0])
+        self.assertEqual(q2["choices"][0]["add_score"] + q3["choices"][0]["add_score"], 100)
+        self.assertEqual(q2["choices"][0]["add_score"] + q3["choices"][1]["add_score"], 70)
+        self.assertIn("phased migration", q3["choices"][1]["value"].lower())
+
+        # Split reference controls, vulnerability & scenario all linked cleanly
+        sc = appsec_fw["scenarios"].get("urn:intuitem:risk:scenario:appsec:unauthorized_m2m_api_access")
+        self.assertIsNotNone(sc)
+        self.assertEqual(sc.get("likelihood"), node_urn)
+        self.assertEqual(sc.get("impact"), "urn:intuitem:risk:req_node:appsec:data_classification")
+        self.assertIn("urn:intuitem:risk:vulnerability:appsec:unauthenticated_m2m_api_access", sc.get("vulnerabilities", []))
+        self.assertEqual(
+            sc.get("reference_controls"),
+            [
+                "urn:intuitem:risk:control:appsec:m2m_auth_capability",
+                "urn:intuitem:risk:control:appsec:m2m_auth_enforcement",
+            ],
+        )
 
 if __name__ == "__main__":
     unittest.main()

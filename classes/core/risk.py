@@ -103,7 +103,7 @@ class RiskAssessmentDict:
             dict: Raw API JSON dictionary of the existing or newly created risk assessment.
         """
         for ra in self.risk_assessments.values():
-            if ra.get_name() == name:
+            if ra.get_name() == name or (perimeter and ra.get_perimeter_id() == perimeter):
                 return ra.get_json()
 
         payload = {
@@ -324,7 +324,7 @@ class RiskScenarioDict:
                 self.risk_scenarios.pop(scenario.get_id(), None)
                 utils.log(f"Deleted no-longer-applicable risk scenario: {name}")
             return response
-        return True
+        return False
 
     def delete_scenarios_for_risk_assessment(self, risk_assessment_id):
         """Delete all risk scenarios belonging to a specific risk assessment."""
