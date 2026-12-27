@@ -33,6 +33,7 @@ Usage:
 """
 
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -232,6 +233,7 @@ def create_examples_ui(
     ok, msg = manager.test_connection()
     if not ok:
         print(f"\n[ERROR] API Connection Failed: {msg}")
+        return
     if framework_ref_or_name:
         matching_fw = manager.find_target_framework(framework_ref_or_name)
         if not matching_fw:
@@ -329,6 +331,8 @@ def create_audit_demo_ui(
     domain_name: str | None = None,
     implementation_groups: list[str] | None = None,
     control_owner_email: str | None = None,
+    risk_approver_email: str | None = None,
+    risk_approver_role: str = "ciso",
 ):
     """Create an application and assign its compliance assessment to a user (interactive audit demo)."""
     ok, msg = manager.test_connection()
@@ -411,6 +415,20 @@ def create_audit_demo_ui(
             return
         if owner_input and "@" in owner_input:
             control_owner_email = owner_input.lower()
+
+    # 2c. Optional Risk Approver / CISO Email (only prompt during interactive demo)
+    if risk_approver_email is None and is_interactive_demo:
+        try:
+            approver_input = input(
+                "Enter Risk Approver / CISO email to grant approval rights in CISO Assistant [optional, Enter to skip] (or 'c' to cancel): "
+            ).strip()
+        except (StopIteration, EOFError):
+            approver_input = ""
+        if approver_input.lower() in ("c", "cancel"):
+            print("Operation canceled.")
+            return
+        if approver_input and "@" in approver_input:
+            risk_approver_email = approver_input.lower()
 
     # 3. Check if user already exists
     user_dict = manager._init_data().get("user_dict")
@@ -515,6 +533,9 @@ def create_audit_demo_ui(
             audit_call_kwargs["implementation_groups"] = implementation_groups
         if control_owner_email is not None:
             audit_call_kwargs["control_owner_email"] = control_owner_email
+        if risk_approver_email is not None:
+            audit_call_kwargs["risk_approver_email"] = risk_approver_email
+            audit_call_kwargs["risk_approver_role"] = risk_approver_role
         res = manager.create_application_for_audit(**audit_call_kwargs)
         print("\n" + "=" * 80)
         print("          AUDIT DEMONSTRATION APPLICATION READY")
@@ -533,6 +554,12 @@ def create_audit_demo_ui(
                 "Same as Respondent" if res["control_owner_email"] == res["user_email"] else "Existing User Reused"
             )
             print(f" Control Owner:            {res['control_owner_email']} ({co_status})")
+        if res.get("risk_approver_email"):
+            ra_added = ", ".join(res.get("risk_approver_added_groups") or []) or "already granted"
+            print(
+                f" Risk Approver / CISO:     {res['risk_approver_email']} "
+                f"(role={res.get('risk_approver_role')}, groups={ra_added})"
+            )
         print(f" TPRM External Entity:     {res['entity_id']}")
         print(f" TPRM Entity Assessment:   {res['entity_assessment_name']} (ID: {res['entity_assessment_id']})")
         print(f" Compliance Assessment:    {res['compliance_assessment_name']} (ID: {res['compliance_assessment_id']})")
@@ -1070,7 +1097,12 @@ def remove_examples_ui(manager: ExamplesManager, target="all", auto_confirm=Fals
             print(f"[ERROR] Failed to remove {target_name}: {e}")
 
 
-def backup_ui(manager: ExamplesManager, backup_type: str = "snapshot", notes: str | None = None):
+def backup_ui(
+    manager: ExamplesManager,
+    backup_type: str = "snapshot",
+    notes: str | None = None,
+    framework: str | None = None,
+):
     """Create a backup (database dump, workspace snapshot, or framework answers snapshot)."""
     ok, msg = manager.test_connection()
     if not ok:
@@ -1094,7 +1126,7 @@ def backup_ui(manager: ExamplesManager, backup_type: str = "snapshot", notes: st
             print("\n[ERROR] Failed to create database dump.")
     elif backup_type in ("framework", "framework_snapshot"):
         print("Exporting framework version & questionnaire answers snapshot...")
-        snapshot_path = manager.create_framework_snapshot(notes=notes)
+        snapshot_path = manager.create_framework_snapshot(framework_id_or_ref=framework, notes=notes)
         stat = manager.inspect_backup(snapshot_path)
         print("\n[SUCCESS] Framework answers snapshot successfully created!")
         print(f" File:      {stat['path']}")
@@ -1998,6 +2030,15 @@ def check_go_live_readiness_ui(
         if res["overdue_count"]:
             print(f"     Overdue Controls:     {res['overdue_count']} (as of {res['as_of_date']})")
         print(f"     Risk Scenarios:       {len(res['accepted_risk_scenarios'])} treated/accepted, {len(res['unaccepted_risk_scenarios'])} open")
+        ra_list = res.get("risk_acceptances") or []
+        if ra_list:
+            ra_active = sum(1 for a in ra_list if a.get("is_active_acceptance"))
+            ra_pending = sum(1 for a in ra_list if a.get("is_pending"))
+            ra_expired = sum(1 for a in ra_list if a.get("is_accepted") and a.get("is_expired"))
+            print(
+                f"     Risk Acceptances:     {len(ra_list)} total "
+                f"(active={ra_active}, pending={ra_pending}, expired={ra_expired})"
+            )
 
         if res["blockers"]:
             print("\n     [BLOCKERS]")
@@ -2132,6 +2173,165 @@ def create_design_security_exception_ui(
             print(f"     [OK] Interim Risk Scenario(s) updated: {', '.join(ev['waived_scenarios'])}")
     except Exception as e:
         print(f"[ERROR] Failed to create Security Exception for {app_name}: {e}")
+
+
+def list_risk_acceptances_ui(manager: ExamplesManager, app_name: str = "all"):
+    """Display Risk Acceptances (application-scoped or workspace-wide)."""
+    ok, msg = manager.test_connection()
+    if not ok:
+        print(f"\n[ERROR] API Connection Failed: {msg}")
+        return
+    scope = app_name if (app_name and app_name.lower() != "all") else "all applications"
+    print(f"\n---> Listing Risk Acceptances for {scope}...")
+    try:
+        res = manager.get_risk_acceptances(app_name=app_name)
+        print(
+            f"     Total: {res['total']} | Active: {res['active_count']} | "
+            f"Pending: {res['pending_count']} | Expired: {res['expired_count']} | "
+            f"Rejected/Revoked: {res['closed_count']} | Open Scenarios: {res['open_scenarios_count']}"
+        )
+        for acc in res.get("risk_acceptances") or []:
+            tag = "ACTIVE" if acc.get("is_active_acceptance") else str(acc.get("state", "")).upper()
+            if acc.get("is_accepted") and acc.get("is_expired"):
+                tag = "EXPIRED"
+            scenarios = ", ".join(acc.get("risk_scenario_names") or acc.get("risk_scenarios") or [])
+            print(
+                f"     - [{tag}] {acc.get('name')} "
+                f"(id={acc.get('id')}, state={acc.get('state')}, expires={acc.get('expiry_date') or 'N/A'}, "
+                f"approver={acc.get('approver') or 'Unassigned'})"
+            )
+            if scenarios:
+                print(f"         Scenarios: {scenarios}")
+            if acc.get("justification"):
+                print(f"         Justification: {acc['justification']}")
+    except Exception as e:
+        print(f"[ERROR] Failed to list Risk Acceptances for {scope}: {e}")
+
+
+def create_risk_acceptance_ui(
+    manager: ExamplesManager,
+    app_name: str,
+    name: str = "",
+    scenario_ids: list[str] | None = None,
+    approver_email: str | None = None,
+    expiry_date: str | None = None,
+    justification: str = "",
+    description: str = "",
+    submit: bool = False,
+    auto_accept: bool = False,
+    grant_approver_role: bool = True,
+    approver_role_profile: str = "approver",
+):
+    """Create (and optionally submit/accept) a Risk Acceptance for an application's Risk Scenarios."""
+    ok, msg = manager.test_connection()
+    if not ok:
+        print(f"\n[ERROR] API Connection Failed: {msg}")
+        return
+    print(f"\n---> Creating Risk Acceptance for {app_name}...")
+    try:
+        res = manager.create_risk_acceptance(
+            app_name=app_name,
+            name=name,
+            scenario_ids=scenario_ids,
+            approver_email=approver_email,
+            expiry_date=expiry_date,
+            justification=justification,
+            description=description,
+            submit=submit,
+            auto_accept=auto_accept,
+            grant_approver_role=grant_approver_role,
+            approver_role_profile=approver_role_profile,
+        )
+        acc = res.get("risk_acceptance") or {}
+        print(
+            f"     [OK] Risk Acceptance created: '{acc.get('name')}' "
+            f"(id={acc.get('id')}, state={acc.get('state')}, expires={acc.get('expiry_date') or 'N/A'})"
+        )
+        if res.get("approver_role_granted"):
+            print(f"     [OK] Granted CISO Assistant '{approver_role_profile}' approval permissions to '{approver_email}'.")
+        targeted = res.get("targeted_scenarios") or []
+        if targeted:
+            print(f"     [OK] Linked Risk Scenario(s): {', '.join(s.get('name') or s.get('id') for s in targeted)}")
+    except Exception as e:
+        print(f"[ERROR] Failed to create Risk Acceptance for {app_name}: {e}")
+
+
+def grant_risk_approver_ui(
+    manager: ExamplesManager,
+    user_email: str,
+    domain_name: str | None = None,
+    role_profile: str = "ciso",
+):
+    """Grant CISO or Domain Approver permissions to a user in CISO Assistant."""
+    ok, msg = manager.test_connection()
+    if not ok:
+        print(f"\n[ERROR] API Connection Failed: {msg}")
+        return
+    print(f"\n---> Provisioning Risk Approver / CISO role ('{role_profile}') for '{user_email}'...")
+    try:
+        res = manager.provision_risk_approver(
+            user_email=user_email,
+            domain_name=domain_name,
+            role_profile=role_profile,
+        )
+        added = ", ".join(res.get("added_groups") or []) or "already assigned"
+        print(
+            f"     [OK] User:   {res.get('user_email')} (ID={res.get('user_id')}, created={res.get('user_created')})"
+        )
+        print(f"     [OK] Domain: {res.get('domain_name')} | Role Profile: {res.get('role_profile')}")
+        print(f"     [OK] Groups: {added} | Can Approve Risks: {res.get('can_approve')}")
+    except Exception as e:
+        print(f"[ERROR] Failed to grant Risk Approver / CISO role for '{user_email}': {e}")
+
+
+def list_risk_approvers_ui(
+    manager: ExamplesManager,
+    domain_name: str | None = None,
+):
+    """Display eligible Risk Acceptance approvers for a domain."""
+    ok, msg = manager.test_connection()
+    if not ok:
+        print(f"\n[ERROR] API Connection Failed: {msg}")
+        return
+    try:
+        res = manager.get_domain_approvers(domain_name=domain_name)
+        print(f"\n---> Risk Acceptance Approvers in domain '{res.get('domain_name')}' (folder={res.get('folder_id')}):")
+        eligible = res.get("eligible_approvers") or []
+        if not eligible:
+            print("     (No eligible approvers found)")
+        else:
+            for a in eligible:
+                tag = "Admin" if a.get("is_admin") else "Approver"
+                print(f"     - {a.get('email')} [{tag}] (id={a.get('id')})")
+    except Exception as e:
+        print(f"[ERROR] Failed to list Risk Approvers: {e}")
+
+
+def risk_acceptance_action_ui(
+    manager: ExamplesManager,
+    acceptance_id: str,
+    action: str,
+):
+    """Execute a workflow transition (submit, accept, reject, revoke, draft) or delete a Risk Acceptance."""
+    ok, msg = manager.test_connection()
+    if not ok:
+        print(f"\n[ERROR] API Connection Failed: {msg}")
+        return
+    norm_action = str(action or "").strip().lower()
+    print(f"\n---> Executing '{norm_action}' on Risk Acceptance '{acceptance_id}'...")
+    try:
+        if norm_action == "delete":
+            manager.delete_risk_acceptance(acceptance_id=acceptance_id)
+            print(f"     [OK] Risk Acceptance '{acceptance_id}' deleted.")
+        else:
+            res = manager.transition_risk_acceptance(acceptance_id=acceptance_id, action=norm_action)
+            acc = res.get("risk_acceptance") or {}
+            print(
+                f"     [OK] Risk Acceptance '{acc.get('name') or acceptance_id}' "
+                f"transitioned via '{norm_action}' -> state='{acc.get('state')}'."
+            )
+    except Exception as e:
+        print(f"[ERROR] Failed to execute '{norm_action}' on Risk Acceptance '{acceptance_id}': {e}")
 
 
 def interactive_menu(manager: ExamplesManager):
@@ -2310,7 +2510,7 @@ def interactive_menu(manager: ExamplesManager):
                         pass
             from web import create_app
             url = "http://127.0.0.1:5000"
-            print(f"\nLaunching CISO Assistant Web UI at {url} ...")
+            print(f"\nLaunching CISO Assistant Web UI at {url} (and via Caddy at https://localhost:8443/orchestrator/) ...")
             print("Press Ctrl+C in this terminal to stop the Web UI and return to the menu.\n")
             try:
                 webbrowser.open(url)
@@ -2318,7 +2518,7 @@ def interactive_menu(manager: ExamplesManager):
                 pass
             try:
                 w_app = create_app()
-                w_app.run(host="127.0.0.1", port=5000, debug=False)
+                w_app.run(host="0.0.0.0", port=5000, debug=False)
             except KeyboardInterrupt:
                 print("\nWeb UI server stopped.")
         elif choice == "12":
@@ -2699,9 +2899,9 @@ def main():
     )
     parser.add_argument(
         "--web-host",
-        default="127.0.0.1",
+        default="0.0.0.0",
         metavar="HOST",
-        help="Host interface to bind the Web UI to (default: 127.0.0.1).",
+        help="Host interface to bind the Web UI to (default: 0.0.0.0).",
     )
     parser.add_argument(
         "--web-port",
@@ -2714,6 +2914,16 @@ def main():
         "--web-open",
         action="store_true",
         help="Automatically open the Web UI in the default browser upon launch.",
+    )
+    parser.add_argument(
+        "--web-auth-mode",
+        choices=["auto", "session", "api_key"],
+        default=os.getenv("ORCHESTRATOR_AUTH_MODE", "auto"),
+        help=(
+            "Web UI authentication mode: 'auto' (default: per-user CISO Assistant session when proxied, "
+            "loopback API key fallback), 'session' (strict per-user session for local & Entra ID SSO), "
+            "or 'api_key' (legacy static API key)."
+        ),
     )
     parser.add_argument(
         "--provision-nis2",
@@ -2848,6 +3058,100 @@ def main():
         default=2,
         help="Severity level (0=Info .. 4=Critical) for the Security Exception (default: 2=Medium).",
     )
+    parser.add_argument(
+        "--list-risk-acceptances",
+        metavar="APP_NAME",
+        help="List formal Risk Acceptances for an application (or 'all' for workspace-wide).",
+    )
+    parser.add_argument(
+        "--create-risk-acceptance",
+        metavar="APP_NAME",
+        help="Create a formal Risk Acceptance for open or specified Risk Scenario(s) of an application.",
+    )
+    parser.add_argument(
+        "--ra-name",
+        metavar="NAME",
+        help="Title of the Risk Acceptance created with --create-risk-acceptance.",
+    )
+    parser.add_argument(
+        "--ra-scenarios",
+        metavar="IDS_OR_NAMES",
+        help="Comma-separated Risk Scenario UUIDs/names to accept (default: 'open' for all unaccepted scenarios).",
+    )
+    parser.add_argument(
+        "--ra-approver",
+        metavar="EMAIL_OR_UUID",
+        help="Approver email, full name, or User UUID for --create-risk-acceptance.",
+    )
+    parser.add_argument(
+        "--ra-approver-role",
+        choices=["approver", "ciso", "global_ciso"],
+        default="approver",
+        help="Role profile to grant to --ra-approver if not yet authorized: 'approver' (<Domain> - Approver), 'ciso' (<Domain> - Domain manager + Approver), or 'global_ciso' (Global Analyst + Global Approver).",
+    )
+    parser.add_argument(
+        "--no-grant-approver-role",
+        action="store_true",
+        help="Do not automatically grant CISO Assistant Approver permissions when creating a Risk Acceptance (strict RBAC).",
+    )
+    parser.add_argument(
+        "--risk-approver",
+        "--ciso",
+        dest="risk_approver",
+        metavar="EMAIL",
+        help="Optional Risk Approver / CISO email to provision with approval permissions during --create-audit.",
+    )
+    parser.add_argument(
+        "--risk-approver-role",
+        choices=["ciso", "approver", "global_ciso"],
+        default="ciso",
+        help="Role profile granted to --risk-approver / --grant-risk-approver: 'ciso' (Domain manager + Approver, default), 'approver' (Domain Approver only), or 'global_ciso' (Global Analyst + Global Approver).",
+    )
+    parser.add_argument(
+        "--grant-risk-approver",
+        metavar="EMAIL",
+        help="Create (if missing) a user and grant them CISO / Risk Approver permissions in CISO Assistant for --domain (or default folder).",
+    )
+    parser.add_argument(
+        "--list-risk-approvers",
+        action="store_true",
+        help="List users eligible to approve Risk Acceptances in --domain (or default folder).",
+    )
+    parser.add_argument(
+        "--ra-expiry",
+        metavar="YYYY-MM-DD",
+        help="Optional expiration date (YYYY-MM-DD) for --create-risk-acceptance.",
+    )
+    parser.add_argument(
+        "--ra-justification",
+        metavar="TEXT",
+        help="Written business justification (max 500 chars) for --create-risk-acceptance.",
+    )
+    parser.add_argument(
+        "--ra-description",
+        metavar="TEXT",
+        help="Optional detailed description for --create-risk-acceptance.",
+    )
+    parser.add_argument(
+        "--ra-submit",
+        action="store_true",
+        help="Immediately submit the Risk Acceptance for approver review upon creation.",
+    )
+    parser.add_argument(
+        "--ra-accept",
+        action="store_true",
+        help="Immediately submit and accept the Risk Acceptance upon creation (requires approver permissions).",
+    )
+    parser.add_argument(
+        "--risk-acceptance-action",
+        metavar="ACCEPTANCE_ID",
+        help="Execute a lifecycle action on an existing Risk Acceptance UUID (requires --ra-action).",
+    )
+    parser.add_argument(
+        "--ra-action",
+        choices=["submit", "accept", "reject", "revoke", "draft", "delete"],
+        help="Workflow action to perform with --risk-acceptance-action.",
+    )
     args = parser.parse_args()
 
     if args.log_level:
@@ -2856,10 +3160,13 @@ def main():
     if args.web:
         from web import create_app
         import webbrowser
-        url = f"http://{args.web_host}:{args.web_port}"
+        browser_host = "127.0.0.1" if args.web_host in ("0.0.0.0", "::") else args.web_host
+        url = f"http://{browser_host}:{args.web_port}"
         print("\n" + "=" * 80)
         print("           CISO ASSISTANT - WEB UI & ORCHESTRATION CONSOLE")
-        print(f" Listening on: {url}")
+        print(f" Listening on: {url} (bound to {args.web_host}:{args.web_port})")
+        print(f" Auth mode:    {args.web_auth_mode} (per-user CISO Assistant session: local & Entra ID SSO)")
+        print(" Via Caddy:    https://localhost:8443/orchestrator/")
         print(" Press Ctrl+C to terminate the web server")
         print("=" * 80 + "\n")
         if args.web_open:
@@ -2875,7 +3182,7 @@ def main():
             if args.governance_mode or args.domain
             else None
         )
-        web_app = create_app(manager=web_mgr)
+        web_app = create_app({"AUTH_MODE": args.web_auth_mode}, manager=web_mgr)
         web_app.run(host=args.web_host, port=args.web_port, debug=False)
         return
 
@@ -2951,7 +3258,7 @@ def main():
         return
 
     if args.backup:
-        backup_ui(manager, backup_type=args.backup, notes=args.notes)
+        backup_ui(manager, backup_type=args.backup, notes=args.notes, framework=args.framework)
         return
 
     if args.restore:
@@ -2986,10 +3293,26 @@ def main():
             audit_call_kwargs["implementation_groups"] = ig_list
         if args.control_owner:
             audit_call_kwargs["control_owner_email"] = args.control_owner
+        if args.risk_approver:
+            audit_call_kwargs["risk_approver_email"] = args.risk_approver
+            audit_call_kwargs["risk_approver_role"] = args.risk_approver_role
         create_audit_demo_ui(
             manager,
             **audit_call_kwargs,
         )
+        return
+
+    if args.grant_risk_approver:
+        grant_risk_approver_ui(
+            manager,
+            user_email=args.grant_risk_approver,
+            domain_name=args.domain,
+            role_profile=args.risk_approver_role,
+        )
+        return
+
+    if args.list_risk_approvers:
+        list_risk_approvers_ui(manager, domain_name=args.domain)
         return
 
     if args.generate_risks:
@@ -3056,8 +3379,43 @@ def main():
             description=args.exception_reason or "",
             status=args.exception_status,
             severity=args.exception_severity,
-            owner_email=getattr(args, "owner", None) or getattr(args, "user", None),
+            owner_email=getattr(args, "control_owner", None) or getattr(args, "owner", None) or getattr(args, "user", None),
             framework_ref_or_name=args.framework,
+        )
+        return
+
+    if args.list_risk_acceptances:
+        list_risk_acceptances_ui(manager, app_name=args.list_risk_acceptances)
+        return
+
+    if args.create_risk_acceptance:
+        parsed_scenarios = [
+            s.strip() for s in str(getattr(args, "ra_scenarios", "") or "").split(",") if s.strip()
+        ]
+        create_risk_acceptance_ui(
+            manager,
+            app_name=args.create_risk_acceptance,
+            name=args.ra_name or "",
+            scenario_ids=parsed_scenarios or None,
+            approver_email=args.ra_approver or getattr(args, "control_owner", None) or getattr(args, "owner", None) or getattr(args, "user", None),
+            expiry_date=args.ra_expiry,
+            justification=args.ra_justification or "",
+            description=args.ra_description or "",
+            submit=bool(args.ra_submit),
+            auto_accept=bool(args.ra_accept),
+            grant_approver_role=not bool(args.no_grant_approver_role),
+            approver_role_profile=args.ra_approver_role,
+        )
+        return
+
+    if args.risk_acceptance_action:
+        if not args.ra_action:
+            print("[ERROR] --risk-acceptance-action requires --ra-action (submit|accept|reject|revoke|draft|delete).")
+            return
+        risk_acceptance_action_ui(
+            manager,
+            acceptance_id=args.risk_acceptance_action,
+            action=args.ra_action,
         )
         return
 

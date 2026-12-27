@@ -149,9 +149,9 @@ class ComplianceAssessment:
         )
         if isinstance(res, dict) and not res.get("error"):
             self.compliance_assessment_json = res
-        elif isinstance(res, dict) and res.get("id"):
+        elif isinstance(res, dict) and res.get("id") and not res.get("error"):
             self.compliance_assessment_json = res
-        else:
+        elif res is True:
             self.compliance_assessment_json['selected_implementation_groups'] = resolved_refs
         return self.compliance_assessment_json
 
@@ -587,8 +587,9 @@ class ComplianceAssessmentDict:
                     conf_map = criticality_mapping.get("confidentiality", {})
                     qty_map = criticality_mapping.get("quantity_multiplier", {})
                     has_conf_answer = any(
-                        str(ans) in conf_map or str(ans) in qty_map
+                        str(v) in conf_map or str(v) in qty_map
                         for ans in answers.values()
+                        for v in (ans if isinstance(ans, (list, tuple)) else [ans])
                     )
                     if has_conf_answer:
                         final_conf, _ = derive_confidentiality_impact(answers, conf_map, qty_map)
@@ -600,10 +601,12 @@ class ComplianceAssessmentDict:
                     for criteria_question in ("integrity", "availability"):
                         criteria_mapping_crit = criticality_mapping.get(criteria_question, {})
                         for question, answer in answers.items():
-                            if answer in criteria_mapping_crit:
-                                for asset_id in asset_ids:
-                                    utils.log(f"Updating {criteria_question} for asset ID: {asset_id} to {criteria_mapping_crit[answer]}")
-                                    asset_dict.update_asset_criticality(asset_id, criteria_question, criteria_mapping_crit[answer])
+                            ans_vals = answer if isinstance(answer, (list, tuple)) else [answer]
+                            for single_ans in ans_vals:
+                                if isinstance(single_ans, (str, int, float)) and single_ans in criteria_mapping_crit:
+                                    for asset_id in asset_ids:
+                                        utils.log(f"Updating {criteria_question} for asset ID: {asset_id} to {criteria_mapping_crit[single_ans]}")
+                                        asset_dict.update_asset_criticality(asset_id, criteria_question, criteria_mapping_crit[single_ans])
 
     def create_missing_applied_controls(self, applied_control_dict, perimeter_dict, reference_control_dict):
         """Delegate applied-control creation to requirement assessments."""
@@ -779,6 +782,8 @@ class ComplianceAssessmentDict:
                     impact = requirement_assessment_dict.get_score_from_compliance_assessment_id_and_urn(
                         ca.get_id(), risk_scenario.get('impact', ''), refresh=False
                     )
+                    if impact is None and impact_assessment is not None:
+                        impact = impact_assessment.get_score()
                 if impact is None and is_design_declined:
                     impact = 2
 
@@ -787,6 +792,8 @@ class ComplianceAssessmentDict:
                     likelihood = requirement_assessment_dict.get_score_from_compliance_assessment_id_and_urn(
                         ca.get_id(), risk_scenario.get('likelihood', ''), refresh=False
                     )
+                    if likelihood is None and likelihood_assessment is not None:
+                        likelihood = likelihood_assessment.get_score()
                 elif is_design_declined:
                     # Full decline (100% deprecated) -> L4; partial decline -> L3 (>=50%) or L2 (<50%),
                     # matching ExamplesManager.evaluate_design_phase_controls().
@@ -812,17 +819,34 @@ class ComplianceAssessmentDict:
                     if ca_asset_obj:
                         ca_asset_name = ca_asset_obj.get_name()
 
-                if likelihood is not None and impact is not None:
-                    utils.log(f"Risk scenario impact value: {impact}")
-                    scaled_impact = max(1, int(impact))
+                parsed_impact = None
+                if impact not in (None, ""):
+                    try:
+                        parsed_impact = float(impact)
+                    except (TypeError, ValueError):
+                        parsed_impact = None
+                parsed_likelihood = None
+                if likelihood not in (None, ""):
+                    try:
+                        parsed_likelihood = float(likelihood)
+                    except (TypeError, ValueError):
+                        parsed_likelihood = None
+
+                if parsed_likelihood is not None and parsed_impact is not None:
+                    utils.log(f"Risk scenario impact value: {parsed_impact}")
+                    if parsed_impact > 4:
+                        # Scale 0-100 fallback score into 1-4 risk matrix impact range
+                        scaled_impact = min(4, max(1, int((parsed_impact - 1) // 25) + 1))
+                    else:
+                        scaled_impact = min(4, max(1, int(round(parsed_impact))))
                     utils.log(f"Scaled impact: {scaled_impact}")
 
                     # Likelihood scaling: inverse relationship (higher compliance score -> lower risk likelihood)
-                    utils.log(f"Risk scenario likelihood value: {likelihood}")
+                    utils.log(f"Risk scenario likelihood value: {parsed_likelihood}")
                     if declined_override_likelihood is not None:
                         scaled_likelihood = declined_override_likelihood
                     else:
-                        score = max(0, min(100, int(likelihood)))
+                        score = max(0, min(100, int(round(parsed_likelihood))))
                         scaled_likelihood = min(4, max(1, 4 - ((score - 1) // 25)))
                     utils.log(f"Scaled likelihood: {scaled_likelihood}")
 
@@ -1031,12 +1055,41 @@ class ComplianceAssessmentDict:
                     return True
         return False
 
+    _CHOICE_SCORE_CACHE: dict[str, int | float] | None = None
+
+    @classmethod
+    def _get_choice_score_map(cls) -> dict[str, int | float]:
+        """Lazily load lowercase choice URN -> add_score mapping from local YML frameworks."""
+        if cls._CHOICE_SCORE_CACHE is not None:
+            return cls._CHOICE_SCORE_CACHE
+        score_map: dict[str, int | float] = {}
+        yml_dir = Path(__file__).resolve().parent.parent.parent / "YML"
+        if yml_dir.exists():
+            for yml_path in sorted(yml_dir.glob("*.y*ml")):
+                try:
+                    data = utils.load_yaml_file(str(yml_path))
+                    nodes = (data.get("objects") or {}).get("framework", {}).get("requirement_nodes") or []
+                    for rn in nodes:
+                        qs = rn.get("questions") or {}
+                        q_iter = qs.values() if isinstance(qs, dict) else qs
+                        for q in q_iter:
+                            if not isinstance(q, dict):
+                                continue
+                            for ch in q.get("choices") or []:
+                                if isinstance(ch, dict) and ch.get("urn") and ch.get("add_score") is not None:
+                                    score_map[str(ch["urn"]).strip().lower()] = ch["add_score"]
+                except Exception:
+                    continue
+        cls._CHOICE_SCORE_CACHE = score_map
+        return score_map
+
     @staticmethod
     def _is_planned_only_gap(ra, score: float | None, result: str) -> bool:
         """Return True if a pre-production requirement's gap comes solely from 'Designed / Planned' answers.
 
         Returns False (so an Audit Finding IS generated) when the requirement is explicitly
-        non_compliant, has a 0% score, has any rejected ('No' / ':c2') answer, or has no
+        non_compliant, has a 0% score, has any zero-score/rejected answer (verified via choice
+        scoring metadata rather than blindly assuming ':c2' is non-compliant), or has no
         identifiable planned choice answers.
         """
         if result == "non_compliant" or (score is not None and score <= 0.0):
@@ -1045,6 +1098,16 @@ class ComplianceAssessmentDict:
         answers = ra.get_answers() if hasattr(ra, "get_answers") else None
         if not isinstance(answers, dict) or not answers:
             return False
+
+        choice_scores = ComplianceAssessmentDict._get_choice_score_map()
+        # Also inspect choices embedded directly on the RA if present
+        ra_questions = ra.get_questions() if hasattr(ra, "get_questions") else {}
+        if isinstance(ra_questions, dict):
+            for q in ra_questions.values():
+                if isinstance(q, dict):
+                    for ch in q.get("choices") or []:
+                        if isinstance(ch, dict) and ch.get("urn") and ch.get("add_score") is not None:
+                            choice_scores[str(ch["urn"]).strip().lower()] = ch["add_score"]
 
         planned_phrases = (
             "planned for go-live",
@@ -1071,8 +1134,19 @@ class ComplianceAssessmentDict:
                 if is_planned_choice:
                     has_planned = True
                     continue
-                # Any explicit rejection ("No" or standard :c2 on Yes/Planned/No questions) is a real blocker
-                if v_str == "no" or v_str.startswith("no -") or v_str.endswith(":c2"):
+                # If we know the choice's exact score from framework metadata, rely on it!
+                if v_str in choice_scores:
+                    if choice_scores[v_str] <= 0:
+                        return False
+                    continue
+                # Fallback heuristic for mock/unmapped values without choice metadata
+                if (
+                    v_str == "no"
+                    or v_str.startswith("no -")
+                    or v_str.startswith("no,")
+                    or "refuse" in v_str
+                    or v_str.endswith(":c2")
+                ):
                     return False
 
         return has_planned
@@ -1131,11 +1205,18 @@ class ComplianceAssessmentDict:
                             req_to_vulns_map[rn["ref_id"]] = vulns
 
         summaries = []
-        target_cas = (
-            [self.compliance_assessments[compliance_assessment_id]]
-            if compliance_assessment_id and compliance_assessment_id in self.compliance_assessments
-            else list(self.compliance_assessments.values())
-        )
+        if compliance_assessment_id:
+            if compliance_assessment_id not in self.compliance_assessments:
+                self.reload()
+            if compliance_assessment_id not in self.compliance_assessments:
+                utils.log(
+                    f"Compliance assessment '{compliance_assessment_id}' not found; skipping findings creation.",
+                    level=logging.WARNING,
+                )
+                return summaries
+            target_cas = [self.compliance_assessments[compliance_assessment_id]]
+        else:
+            target_cas = list(self.compliance_assessments.values())
 
         for ca in target_cas:
             ca_id = ca.get_id()
@@ -1237,7 +1318,18 @@ class ComplianceAssessmentDict:
                     if asset_obj:
                         asset_name = asset_obj.get_name()
                         sec_obj = asset_obj.get_security_objectives() if hasattr(asset_obj, "get_security_objectives") else {}
-                        conf = sec_obj.get("confidentiality") if isinstance(sec_obj, dict) else None
+                        conf = None
+                        if isinstance(sec_obj, dict):
+                            if "objectives" in sec_obj and isinstance(sec_obj["objectives"], dict):
+                                c_obj = sec_obj["objectives"].get("confidentiality")
+                                conf = c_obj.get("value") if isinstance(c_obj, dict) else c_obj
+                            else:
+                                conf = sec_obj.get("confidentiality")
+                        elif isinstance(sec_obj, list):
+                            for item in sec_obj:
+                                if isinstance(item, dict) and "confidentiality" in item:
+                                    conf = item["confidentiality"]
+                                    break
                         if conf in (3, 4, "3", "4", "secret", "critical"):
                             is_high_sensitivity = True
 

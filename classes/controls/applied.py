@@ -381,7 +381,8 @@ class AppliedControlDict:
         - Risk level 1 (Low)      -> Priority 4 (Low)
         """
         if isinstance(risk_level, dict):
-            risk_level = risk_level.get("id", risk_level.get("value"))
+            raw_id = risk_level.get("id")
+            risk_level = raw_id if raw_id is not None else risk_level.get("value")
         try:
             risk_level = int(risk_level)
         except (TypeError, ValueError):
@@ -405,7 +406,7 @@ class AppliedControlDict:
         framework_file=None,
     ):
         """Return priority from the current level of the scenario associated with a requirement."""
-        from ..core.framework import LibraryFile
+        from ..core.framework import FrameworkFile, LibraryFile
 
         compliance_assessment = None
         if compliance_assessment_dict:
@@ -983,7 +984,7 @@ class AppliedControlDict:
                     payload["observation"] = str(commitment_notes).strip()
             elif norm_state == "fulfilled":
                 payload["status"] = "active"
-            elif norm_state in ("in_negotiation", "committed") and cur_status in ("deprecated", "--", ""):
+            elif norm_state in ("--", "in_negotiation", "committed") and cur_status in ("deprecated", "--", ""):
                 payload["status"] = "to_do"
 
         response = utils.get_return(

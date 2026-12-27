@@ -43,15 +43,26 @@ def _extract_id_list(raw: Any) -> list[str]:
 
 
 def _parse_iso_date(raw: Any) -> date | None:
-    """Parse an ISO date or datetime string into a ``datetime.date``, or None."""
+    """Parse an ISO date or datetime string into a UTC ``datetime.date``, or None."""
     if not raw:
         return None
     if isinstance(raw, date) and not isinstance(raw, datetime):
         return raw
     if isinstance(raw, datetime):
+        if raw.tzinfo is not None:
+            return raw.astimezone(timezone.utc).date()
         return raw.date()
+    raw_str = str(raw).strip()
+    if "T" in raw_str or " " in raw_str:
+        try:
+            dt = datetime.fromisoformat(raw_str.replace("Z", "+00:00"))
+            if dt.tzinfo is not None:
+                return dt.astimezone(timezone.utc).date()
+            return dt.date()
+        except ValueError:
+            pass
     try:
-        return date.fromisoformat(str(raw).strip()[:10])
+        return date.fromisoformat(raw_str[:10])
     except ValueError:
         return None
 
@@ -153,8 +164,11 @@ class SecurityException:
         return self.get_status() in CLOSED_EXCEPTION_STATUSES
 
     def is_expired(self, as_of_date: str | date | None = None) -> bool:
-        if self.get_status() == "expired":
+        status = self.get_status()
+        if status == "expired":
             return True
+        if status in {"resolved", "rejected", "deprecated"}:
+            return False
         exp = self.get_expiration_date_obj()
         if exp is None:
             return False
@@ -176,10 +190,12 @@ class SecurityException:
         control_id: str,
         requirement_assessment_ids: list[str] | set[str] | None = None,
     ) -> bool:
-        """Return True if this SecurityException directly targets the control or one of its RequirementAssessments."""
+        """Return True if this SecurityException directly targets the control, or (when no
+        specific applied_controls are listed) targets one of its RequirementAssessments."""
         cid = str(control_id or "").strip()
-        if cid and cid in self.get_applied_control_ids():
-            return True
+        explicit_controls = self.get_applied_control_ids()
+        if explicit_controls:
+            return bool(cid and cid in explicit_controls)
         if requirement_assessment_ids:
             exc_ra_ids = set(self.get_requirement_assessment_ids())
             if exc_ra_ids and any(str(rid) in exc_ra_ids for rid in requirement_assessment_ids if rid):
@@ -219,7 +235,7 @@ class SecurityExceptionDict:
             raw_items = exceptions_list
         else:
             try:
-                raw_items = utils.get_all_results("/api/security-exceptions/") or []
+                raw_items = utils.get_all_results("/api/security-exceptions/", force_reload=True) or []
             except Exception as exc:
                 utils.log(
                     f"Could not load security exceptions from /api/security-exceptions/: {exc}",

@@ -66,11 +66,27 @@
       </div>
 
       <!-- Live Connection & Instance Status -->
-      <div class="flex items-center space-x-4">
+      <div class="flex items-center space-x-3">
+        <!-- Authenticated User Badge (Per-User CISO Assistant Session: Local or Entra ID SSO) -->
+        <div id="user-auth-badge" class="flex items-center space-x-2 px-3 py-1.5 rounded-full bg-slate-800/80 border border-indigo-500/30 text-xs" title="Orchestrator actions execute with your CISO Assistant account permissions">
+          <i data-lucide="user-check" class="w-3.5 h-3.5 text-indigo-400"></i>
+          <span id="auth-user-name" class="text-slate-200 font-medium max-w-[160px] truncate">{{ current_user.display_name if current_user else 'Local API Key' }}</span>
+          <span id="auth-provider-pill" class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[10px] font-semibold">
+            {% if current_user and current_user.auth_source != 'api_key' %}{{ 'Entra ID SSO' if current_user.is_sso else 'CISO Session' }}{% else %}API Key{% endif %}
+          </span>
+          <span id="auth-role-pill" class="hidden sm:inline px-1.5 py-0.5 rounded text-[10px] font-semibold {% if not current_user or current_user.is_admin %}bg-emerald-500/20 text-emerald-300 border border-emerald-500/30{% else %}bg-amber-500/20 text-amber-300 border border-amber-500/30{% endif %}">
+            {{ 'Admin' if (not current_user or current_user.is_admin) else 'Scoped RBAC' }}
+          </span>
+          <button id="auth-logout-btn" onclick="handleSignOut()" class="{% if not current_user or current_user.auth_source == 'api_key' %}hidden {% endif %}ml-1 p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 transition" title="Sign out of CISO Assistant">
+            <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+        <form id="ciso-logout-form" method="POST" action="{{ logout_url | default('/logout') }}" class="hidden"></form>
+
         <div id="connection-badge" class="flex items-center space-x-2 px-3 py-1.5 rounded-full bg-slate-800/80 border border-slate-700/60 text-xs">
           <span id="conn-indicator" class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
           <span id="conn-text" class="text-slate-300 font-medium">Connecting...</span>
-          <span id="conn-url" class="text-slate-500 hidden sm:inline border-l border-slate-700 pl-2 font-mono text-[11px]">{{ base_url }}</span>
+          <span id="conn-url" class="text-slate-500 hidden lg:inline border-l border-slate-700 pl-2 font-mono text-[11px]">{{ base_url }}</span>
         </div>
 
         <!-- Terminal Console Toggle -->
@@ -661,6 +677,75 @@
               <tr><td colspan="6" class="px-4 py-6 text-center text-slate-500">Loading commitments...</td></tr>
             </tbody>
           </table>
+        </div>
+      </div>
+
+      <!-- Formal Risk Acceptances & Risk Scenarios Panel -->
+      <div id="sbd-risk-acceptance-panel" class="hidden bg-surface-900 border border-slate-800 rounded-xl p-5 shadow-lg space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div>
+            <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+              <i data-lucide="file-check-2" class="w-4 h-4 text-violet-400"></i>
+              <span>Risk Scenarios &amp; Formal Risk Acceptances</span>
+            </h3>
+            <p class="text-[11px] text-slate-400 mt-0.5">
+              Track raised Risk Scenarios and manage native CISO Assistant <code class="text-violet-300">RiskAcceptance</code> workflows (<code>created</code> → <code>submitted</code> → <code>accepted</code> / <code>rejected</code> / <code>revoked</code>) directly before Go-Live.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="sbd-ra-grant-approver-btn" type="button" onclick="openGrantApproverModal()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-xs flex items-center space-x-1.5 transition">
+              <i data-lucide="user-check" class="w-3.5 h-3.5 text-emerald-400"></i>
+              <span>Grant Approver / CISO Role</span>
+            </button>
+            <button id="sbd-ra-accept-open-btn" type="button" onclick="quickCreateRiskAcceptance(null)" class="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-medium text-xs flex items-center space-x-1.5 transition shadow-sm">
+              <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+              <span>Request Acceptance (Open Scenarios)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Authorized Risk Approvers Summary Strip -->
+        <div id="sbd-ra-approvers-bar" class="flex flex-wrap items-center gap-2 px-3 py-2 rounded-lg bg-surface-950/60 border border-slate-800/80 text-[11px] text-slate-400">
+          <span class="font-semibold text-slate-300">Authorized Risk Approvers in Domain:</span>
+          <div id="sbd-ra-approvers-badges" class="flex flex-wrap items-center gap-1.5"></div>
+        </div>
+
+        <div id="sbd-ra-error-box" class="hidden p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200"></div>
+
+        <!-- Risk Scenarios sub-table -->
+        <div class="space-y-2">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Application Risk Scenarios</div>
+          <div class="overflow-x-auto border border-slate-800 rounded-lg">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-surface-950/80 text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="px-3 py-2">Scenario</th>
+                  <th class="px-3 py-2">Treatment</th>
+                  <th class="px-3 py-2">Acceptance Status</th>
+                  <th class="px-3 py-2 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody id="sbd-ra-scenarios-tbody" class="divide-y divide-slate-800/80 text-slate-200"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Risk Acceptances sub-table -->
+        <div class="space-y-2">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Formal Risk Acceptances</div>
+          <div class="overflow-x-auto border border-slate-800 rounded-lg">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-surface-950/80 text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="px-3 py-2">Acceptance Title &amp; Justification</th>
+                  <th class="px-3 py-2">State</th>
+                  <th class="px-3 py-2">Approver / Expiry</th>
+                  <th class="px-3 py-2 text-right">Workflow Actions</th>
+                </tr>
+              </thead>
+              <tbody id="sbd-ra-list-tbody" class="divide-y divide-slate-800/80 text-slate-200"></tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -1543,6 +1628,24 @@
         </div>
         <p class="text-[11px] text-slate-500 -mt-2">Unregistered emails are created automatically as assignable actors (names populated by SSO on login).</p>
 
+        <!-- Risk Approver / CISO Provisioning (Optional) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-surface-800/40 border border-slate-700/60 rounded-lg">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Risk Approver / CISO Email <span class="text-slate-500 font-normal">(Optional)</span></label>
+            <input type="email" id="audit-risk-approver-email" placeholder="e.g. ciso@gmail.com" class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition">
+            <p class="text-[11px] text-slate-500 mt-1">Person authorized to accept risks (and optionally fill everything) in CISO Assistant.</p>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">CISO Assistant Role Profile</label>
+            <select id="audit-risk-approver-role" class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-brand-500 transition">
+              <option value="ciso" selected>CISO — Domain Manager + Approver (Fill Everything &amp; Accept Risks)</option>
+              <option value="approver">Domain Approver Only (Accept / Reject Risks)</option>
+              <option value="global_ciso">Global CISO — Global Analyst + Global Approver (All Domains)</option>
+            </select>
+            <p class="text-[11px] text-slate-500 mt-1">Automatically grants the selected CISO Assistant UserGroup(s) instead of only Respondent + Reader.</p>
+          </div>
+        </div>
+
         <!-- Framework Selection -->
         <div>
           <div class="flex items-center justify-between mb-1.5">
@@ -1615,6 +1718,7 @@
             <div>Domain: <span id="res-domain-name" class="text-white font-semibold">-</span></div>
             <div>Respondent: <span id="res-user-email" class="text-white font-semibold">-</span></div>
             <div>Control Owner: <span id="res-control-owner-email" class="text-white font-semibold">-</span></div>
+            <div id="res-risk-approver-row" class="hidden sm:col-span-2">Risk Approver / CISO: <span id="res-risk-approver-email" class="text-emerald-300 font-semibold">-</span></div>
             <div>Perimeter ID: <span id="res-perimeter-id" class="text-white">-</span></div>
             <div>Assessment: <span id="res-assessment-name" class="text-white">-</span></div>
           </div>
@@ -1631,6 +1735,116 @@
       </div>
     </div>
   </div>
+
+  <!-- Create Formal Risk Acceptance Modal -->
+  <div id="create-risk-acceptance-modal" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-surface-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div class="flex items-center space-x-2.5">
+          <div class="w-8 h-8 rounded-lg bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-violet-300">
+            <i data-lucide="shield-check" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-white">Request Formal Risk Acceptance</h3>
+            <p id="ra-modal-subtitle" class="text-[11px] text-slate-400">Assign an approver and submit in CISO Assistant.</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal('create-risk-acceptance-modal')" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <form id="create-risk-acceptance-form" onsubmit="submitCreateRiskAcceptanceModal(event)" class="space-y-3.5">
+        <input type="hidden" id="ra-modal-scenario-id" value="">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Risk Acceptance Title</label>
+          <input type="text" id="ra-modal-title" required maxlength="200" class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-violet-500">
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Who Will Accept the Risk <span class="text-slate-500 font-normal">(Approver Email)</span></label>
+            <input type="email" id="ra-modal-approver-email" list="ra-approver-suggestions" placeholder="e.g. ciso@gmail.com (optional)" class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-violet-500">
+            <p class="text-[10px] text-slate-500 mt-1">Leave blank to keep unassigned.</p>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">CISO Assistant Permission Grant</label>
+            <select id="ra-modal-approver-role" class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-violet-500">
+              <option value="approver" selected>Grant Domain Approver Only (if missing)</option>
+              <option value="strict">Do Not Modify Permissions (Strict RBAC)</option>
+              <option value="ciso">Grant CISO Role (Domain Manager + Approver)</option>
+              <option value="global_ciso">Grant Global CISO (Analyst + Approver)</option>
+            </select>
+            <p class="text-[10px] text-slate-500 mt-1">Ensures the selected person can accept this risk in CISO Assistant.</p>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Expiration Date <span class="text-slate-500 font-normal">(Optional)</span></label>
+          <input type="date" id="ra-modal-expiry" class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-violet-500">
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Business Justification <span class="text-slate-500 font-normal">(max 500 chars)</span></label>
+          <textarea id="ra-modal-justification" rows="3" maxlength="500" placeholder="Compensating controls, residual risk rationale, or phased remediation plan..." class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"></textarea>
+        </div>
+
+        <label class="flex items-center space-x-2 text-xs text-slate-300 cursor-pointer select-none">
+          <input type="checkbox" id="ra-modal-submit-now" checked class="rounded bg-surface-800 border-slate-600 text-violet-500 focus:ring-violet-500">
+          <span>Submit immediately for approver review (uncheck to save as draft <code>created</code>)</span>
+        </label>
+
+        <div id="ra-modal-error" class="hidden p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200"></div>
+
+        <div class="pt-3 border-t border-slate-800 flex items-center justify-end space-x-2.5">
+          <button type="button" onclick="closeModal('create-risk-acceptance-modal')" class="px-4 py-2 rounded-lg bg-surface-800 hover:bg-slate-700 text-slate-300 text-xs font-medium">Cancel</button>
+          <button type="submit" id="ra-modal-submit-btn" class="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition shadow-sm">Create Risk Acceptance</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Grant Risk Approver / CISO Role Modal -->
+  <div id="grant-approver-modal" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-surface-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div class="flex items-center space-x-2.5">
+          <div class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-300">
+            <i data-lucide="user-check" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-white">Grant Risk Approver / CISO Role</h3>
+            <p class="text-[11px] text-slate-400">Authorize a user to fill assessments and accept risks in CISO Assistant.</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal('grant-approver-modal')" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <form id="grant-approver-form" onsubmit="submitGrantApproverModal(event)" class="space-y-3.5">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">User Email</label>
+          <input type="email" id="grant-approver-email" list="ra-approver-suggestions" required placeholder="e.g. ciso@gmail.com" class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500">
+          <p class="text-[10px] text-slate-500 mt-1">Creates the account automatically if it does not yet exist in CISO Assistant.</p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">CISO Assistant Role Profile</label>
+          <select id="grant-approver-role" class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-emerald-500">
+            <option value="ciso" selected>CISO — Domain Manager + Approver (Fill Everything &amp; Accept Risks)</option>
+            <option value="approver">Domain Approver Only (Accept / Reject Risks)</option>
+            <option value="global_ciso">Global CISO — Global Analyst + Global Approver (All Domains)</option>
+          </select>
+        </div>
+
+        <div id="grant-approver-error" class="hidden p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200"></div>
+
+        <div class="pt-3 border-t border-slate-800 flex items-center justify-end space-x-2.5">
+          <button type="button" onclick="closeModal('grant-approver-modal')" class="px-4 py-2 rounded-lg bg-surface-800 hover:bg-slate-700 text-slate-300 text-xs font-medium">Cancel</button>
+          <button type="submit" id="grant-approver-submit-btn" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition shadow-sm">Grant Role in CISO Assistant</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <datalist id="ra-approver-suggestions"></datalist>
 
   <!-- Generic Confirmation Modal -->
   <div id="confirm-modal" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4">
@@ -1656,6 +1870,105 @@
   <!-- JavaScript Frontend Controller                                            -->
   <!-- ========================================================================= -->
   <script>
+    // Reverse-proxy base path (e.g. "/orchestrator" behind Caddy, "" when accessed directly)
+    const API_PREFIX = {{ api_prefix | default('') | tojson }};
+    const AUTH_MODE = {{ auth_mode | default('auto') | tojson }};
+    const LOGIN_URL = {{ login_url | default('/login') | tojson }};
+    const LOGOUT_URL = {{ logout_url | default('/logout') | tojson }};
+    let CURRENT_USER = {{ current_user | default(none) | tojson }};
+    let _authRedirectInProgress = false;
+
+    function apiUrl(path) {
+      if (!path) return API_PREFIX || "/";
+      if (/^https?:\/\//i.test(path)) return path;
+      const normalized = path.startsWith("/") ? path : `/${path}`;
+      if (API_PREFIX && (normalized === API_PREFIX || normalized.startsWith(`${API_PREFIX}/`))) {
+        return normalized;
+      }
+      return `${API_PREFIX}${normalized}`;
+    }
+
+    // Intercept 401 session-expired responses globally across all orchestrator API calls
+    const _nativeFetch = window.fetch.bind(window);
+    window.fetch = async function(input, init) {
+      const response = await _nativeFetch(input, init);
+      if (response.status === 401 && !_authRedirectInProgress) {
+        try {
+          const clone = response.clone();
+          const data = await clone.json();
+          if (data && data.auth_required) {
+            _authRedirectInProgress = true;
+            if (typeof showToast === "function") {
+              showToast("Session expired — redirecting to CISO Assistant sign-in...", "warning");
+            }
+            const targetLogin = data.login_url || LOGIN_URL;
+            setTimeout(() => { window.location.href = targetLogin; }, 400);
+          }
+        } catch (_) {
+          // Non-JSON 401 response; let caller handle
+        }
+      }
+      return response;
+    };
+
+    function updateUserAuthUI(user) {
+      if (!user) return;
+      CURRENT_USER = user;
+      const nameEl = document.getElementById("auth-user-name");
+      const provEl = document.getElementById("auth-provider-pill");
+      const roleEl = document.getElementById("auth-role-pill");
+      const logoutBtn = document.getElementById("auth-logout-btn");
+
+      if (nameEl) {
+        nameEl.innerText = user.display_name || user.email || "Authenticated User";
+        nameEl.title = user.email || user.display_name || "";
+      }
+      if (provEl) {
+        if (user.auth_source === "api_key") {
+          provEl.innerText = "API Key";
+          provEl.className = "px-1.5 py-0.5 rounded bg-slate-700/80 text-slate-300 border border-slate-600 text-[10px] font-semibold";
+        } else if (user.is_sso) {
+          provEl.innerText = "Entra ID SSO";
+          provEl.className = "px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[10px] font-semibold";
+        } else {
+          provEl.innerText = "CISO Session";
+          provEl.className = "px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[10px] font-semibold";
+        }
+      }
+      if (roleEl) {
+        if (user.is_admin) {
+          roleEl.innerText = "Admin";
+          roleEl.className = "hidden sm:inline px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-semibold";
+        } else {
+          roleEl.innerText = "Scoped RBAC";
+          roleEl.className = "hidden sm:inline px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-semibold";
+        }
+      }
+      if (logoutBtn) {
+        logoutBtn.classList.toggle("hidden", user.auth_source === "api_key");
+      }
+
+      // Hide admin-only Disaster Recovery & Backups tab for non-admin CISO Assistant users
+      const backupsTabBtn = document.getElementById("tab-btn-backups");
+      if (backupsTabBtn) {
+        backupsTabBtn.classList.toggle("hidden", !user.is_admin);
+      }
+    }
+
+    async function handleSignOut() {
+      try {
+        await _nativeFetch(apiUrl("/api/auth/logout"), { method: "POST" });
+      } catch (_) {
+        // Proceed with CISO Assistant logout regardless
+      }
+      const form = document.getElementById("ciso-logout-form");
+      if (form && API_PREFIX) {
+        form.submit();
+      } else {
+        window.location.href = LOGIN_URL;
+      }
+    }
+
     // Global State
     let APP_STATE = {
       connected: false,
@@ -1676,6 +1989,7 @@
     // Initialize UI on load
     document.addEventListener("DOMContentLoaded", () => {
       lucide.createIcons();
+      if (CURRENT_USER) updateUserAuthUI(CURRENT_USER);
       initSbdGovernanceMode();
       refreshAll();
       loadOfflineSimCatalog();
@@ -1715,7 +2029,8 @@
       if (btn) btn.classList.add("animate-spin");
 
       try {
-        const res = await fetch("/api/status");
+        const res = await fetch(apiUrl(notify ? "/api/status?refresh=1" : "/api/status"));
+        if (res.status === 401) return;
         const data = await res.json();
         APP_STATE.connected = data.connected;
         APP_STATE.applications = data.applications || [];
@@ -1726,6 +2041,7 @@
         APP_STATE.domains = data.domains || [];
         APP_STATE.summary = data.summary || {};
 
+        if (data.current_user) updateUserAuthUI(data.current_user);
         updateConnectionUI(data);
         renderKpis(data.summary);
         renderApplicationsTable(data.applications);
@@ -2541,10 +2857,14 @@
       }
 
       const controlOwnerEmail = (document.getElementById("audit-control-owner-email")?.value || "").trim();
+      const riskApproverEmail = (document.getElementById("audit-risk-approver-email")?.value || "").trim();
+      const riskApproverRole = (document.getElementById("audit-risk-approver-role")?.value || "ciso").trim();
       const payload = {
         app_name: document.getElementById("audit-app-name").value.trim(),
         user_email: document.getElementById("audit-user-email").value.trim(),
         control_owner_email: controlOwnerEmail || null,
+        risk_approver_email: riskApproverEmail || null,
+        risk_approver_role: riskApproverEmail ? riskApproverRole : null,
         is_third_party: false,
         framework: selectedFw,
         domain: selectedDomain || null,
@@ -2565,8 +2885,20 @@
           document.getElementById("res-user-email").innerText = payload.user_email;
           const coEl = document.getElementById("res-control-owner-email");
           if (coEl) coEl.innerText = res?.data?.control_owner_email || res?.control_owner_email || payload.control_owner_email || payload.user_email;
+          const raRow = document.getElementById("res-risk-approver-row");
+          const raEl = document.getElementById("res-risk-approver-email");
+          const resolvedRaEmail = res?.data?.risk_approver_email || res?.risk_approver_email || payload.risk_approver_email;
+          const resolvedRaRole = res?.data?.risk_approver_role || res?.risk_approver_role || payload.risk_approver_role;
+          if (raRow && raEl) {
+            if (resolvedRaEmail) {
+              raEl.innerText = `${resolvedRaEmail} (${resolvedRaRole || "ciso"})`;
+              raRow.classList.remove("hidden");
+            } else {
+              raRow.classList.add("hidden");
+            }
+          }
           document.getElementById("res-perimeter-id").innerText = res?.data?.perimeter_id || res?.perimeter_id || "Created";
-          document.getElementById("res-assessment-name").innerText = res?.data?.compliance_assessment_name || "Assigned";
+          document.getElementById("res-assessment-name").innerText = res?.data?.compliance_assessment_name || res?.compliance_assessment_name || "Assigned";
           document.getElementById("res-open-link").href = "{{ base_url }}";
           document.getElementById("audit-result-card").classList.remove("hidden");
           showToast("Application & audit successfully created!", "success");
@@ -2744,7 +3076,7 @@
           user_email: userEmail,
           start,
         };
-        const res = await fetch(`/api/audits/${encodeURIComponent(CURRENT_MANAGE_GROUPS_APP)}/assign-implementation-groups`, {
+        const res = await fetch(apiUrl(`/api/audits/${encodeURIComponent(CURRENT_MANAGE_GROUPS_APP)}/assign-implementation-groups`), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
@@ -2795,7 +3127,7 @@
       openModal("manage-groups-modal");
 
       try {
-        const res = await fetch(`/api/audits/${encodeURIComponent(appName)}/implementation-groups`);
+        const res = await fetch(apiUrl(`/api/audits/${encodeURIComponent(appName)}/implementation-groups`));
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Failed to load audit implementation groups");
         CURRENT_AUDIT_DATA = data;
@@ -3179,7 +3511,7 @@
           assignments,
           start,
         };
-        const res = await fetch(`/api/audits/${encodeURIComponent(CURRENT_MANAGE_GROUPS_APP)}/assign-implementation-groups`, {
+        const res = await fetch(apiUrl(`/api/audits/${encodeURIComponent(CURRENT_MANAGE_GROUPS_APP)}/assign-implementation-groups`), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
@@ -3210,7 +3542,7 @@
       if (repBtn) repBtn.disabled = true;
 
       try {
-        const res = await fetch(`/api/audits/${encodeURIComponent(CURRENT_MANAGE_GROUPS_APP)}/implementation-groups`, {
+        const res = await fetch(apiUrl(`/api/audits/${encodeURIComponent(CURRENT_MANAGE_GROUPS_APP)}/implementation-groups`), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ groups, mode }),
@@ -3453,7 +3785,7 @@
       }
       try {
         const modeParam = encodeURIComponent(CURRENT_SBD_GOVERNANCE_MODE || "two_user");
-        const res = await fetch(`/api/go-live-readiness/${encodeURIComponent(appName)}?governance_mode=${modeParam}`);
+        const res = await fetch(apiUrl(`/api/go-live-readiness/${encodeURIComponent(appName)}?governance_mode=${modeParam}`));
         const data = await res.json();
         if (!res.ok) {
           CURRENT_SBD_READINESS = { _not_deployed: true, error: data.error };
@@ -3578,6 +3910,7 @@
           const cp = document.getElementById("sbd-commitment-panel");
           if (cp) cp.classList.add("hidden");
         }
+        renderSbdRiskAcceptancePanel(data);
         lucide.createIcons();
       } catch (err) {
         if (badge) {
@@ -3636,13 +3969,13 @@
         if (saved && SBD_MODE_UI_META[saved]) {
           CURRENT_SBD_GOVERNANCE_MODE = saved;
           applySbdGovernanceModeUi();
-          await fetch("/api/sbd-governance-mode", {
+          await fetch(apiUrl("/api/sbd-governance-mode"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ governance_mode: saved }),
           });
         } else {
-          const res = await fetch("/api/sbd-governance-mode");
+          const res = await fetch(apiUrl("/api/sbd-governance-mode"));
           if (res.ok) {
             const data = await res.json();
             if (data.governance_mode && SBD_MODE_UI_META[data.governance_mode]) {
@@ -3662,7 +3995,7 @@
       try { localStorage.setItem("sbd_governance_mode", mode); } catch (e) {}
       applySbdGovernanceModeUi();
       try {
-        await fetch("/api/sbd-governance-mode", {
+        await fetch(apiUrl("/api/sbd-governance-mode"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ governance_mode: mode }),
@@ -3725,7 +4058,7 @@
       if (statusMsg) statusMsg.innerText = "Syncing controls...";
       try {
         const modeParam = encodeURIComponent(CURRENT_SBD_GOVERNANCE_MODE || "two_user");
-        const res = await fetch(`/api/design-commitments/${encodeURIComponent(appName)}?governance_mode=${modeParam}`);
+        const res = await fetch(apiUrl(`/api/design-commitments/${encodeURIComponent(appName)}?governance_mode=${modeParam}`));
         const data = await res.json();
         if (!res.ok) {
           CURRENT_SBD_COMMITMENTS = null;
@@ -3929,7 +4262,7 @@
       _showSbdCommitmentErrors([]);
       const bodyPayload = { governance_mode: CURRENT_SBD_GOVERNANCE_MODE || "two_user", ...payload };
       try {
-        const res = await fetch("/api/design-commitments", {
+        const res = await fetch(apiUrl("/api/design-commitments"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(bodyPayload),
@@ -3988,7 +4321,7 @@
       const statusNorm = (statusChoice || "in_review").trim().toLowerCase();
       _showSbdCommitmentErrors([]);
       try {
-        const res = await fetch("/api/design-exceptions", {
+        const res = await fetch(apiUrl("/api/design-exceptions"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -4010,6 +4343,383 @@
         await loadSbdReadiness();
       } catch (err) {
         _showSbdCommitmentErrors([{ name: "Security Exception", error: "Network error while creating Security Exception." }]);
+      }
+    }
+
+    function _showSbdRiskAcceptanceError(msg) {
+      const box = document.getElementById("sbd-ra-error-box");
+      if (!box) return;
+      if (!msg) {
+        box.classList.add("hidden");
+        box.innerText = "";
+        return;
+      }
+      box.classList.remove("hidden");
+      box.innerText = msg;
+    }
+
+    let CURRENT_SBD_ELIGIBLE_APPROVERS = [];
+    let CURRENT_DOMAIN_ALL_USERS = [];
+
+    function _renderApproverBadgesAndDatalist() {
+      const badgesEl = document.getElementById("sbd-ra-approvers-badges");
+      if (badgesEl) {
+        if (!CURRENT_SBD_ELIGIBLE_APPROVERS.length) {
+          badgesEl.innerHTML = `<span class="text-amber-300">None yet — click "Grant Approver / CISO Role" to authorize a CISO or Risk Owner.</span>`;
+        } else {
+          badgesEl.innerHTML = CURRENT_SBD_ELIGIBLE_APPROVERS.map(a => {
+            const email = escapeHtml(a.email || a.id || "");
+            const tag = a.is_admin ? "Admin" : "Approver";
+            return `<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px]">${email} <span class="ml-1 text-emerald-400/70">(${tag})</span></span>`;
+          }).join("");
+        }
+      }
+      const dl = document.getElementById("ra-approver-suggestions");
+      if (dl) {
+        const seen = new Set();
+        const opts = [];
+        for (const a of (CURRENT_SBD_ELIGIBLE_APPROVERS || [])) {
+          if (a && a.email && !seen.has(a.email.toLowerCase())) {
+            seen.add(a.email.toLowerCase());
+            opts.push(`<option value="${escapeHtml(a.email)}">${escapeHtml(a.email)} (Authorized Approver)</option>`);
+          }
+        }
+        for (const u of (CURRENT_DOMAIN_ALL_USERS || [])) {
+          if (u && u.email && !seen.has(u.email.toLowerCase())) {
+            seen.add(u.email.toLowerCase());
+            opts.push(`<option value="${escapeHtml(u.email)}">${escapeHtml(u.email)}</option>`);
+          }
+        }
+        dl.innerHTML = opts.join("");
+      }
+    }
+
+    async function _refreshDomainApproverSuggestions(appName) {
+      try {
+        const qs = appName ? `?app_name=${encodeURIComponent(appName)}` : "";
+        const res = await fetch(apiUrl(`/api/risk-approvers${qs}`));
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.eligible_approvers)) {
+          CURRENT_SBD_ELIGIBLE_APPROVERS = data.eligible_approvers;
+        }
+        if (Array.isArray(data.all_users)) {
+          CURRENT_DOMAIN_ALL_USERS = data.all_users;
+        }
+        _renderApproverBadgesAndDatalist();
+      } catch (_e) {
+        // Non-fatal suggestion fetch
+      }
+    }
+
+    function renderSbdRiskAcceptancePanel(readinessData) {
+      const panel = document.getElementById("sbd-risk-acceptance-panel");
+      if (!panel) return;
+      CURRENT_SBD_ELIGIBLE_APPROVERS = (readinessData && readinessData.eligible_approvers) || [];
+      _renderApproverBadgesAndDatalist();
+      const accepted = (readinessData && readinessData.accepted_risk_scenarios) || [];
+      const unaccepted = (readinessData && readinessData.unaccepted_risk_scenarios) || [];
+      const allScenarios = [...unaccepted.map(s => ({ ...s, _is_accepted: false })), ...accepted.map(s => ({ ...s, _is_accepted: true }))];
+      const acceptances = (readinessData && readinessData.risk_acceptances) || [];
+
+      if (allScenarios.length === 0 && acceptances.length === 0) {
+        panel.classList.add("hidden");
+        return;
+      }
+      panel.classList.remove("hidden");
+      _showSbdRiskAcceptanceError("");
+
+      const openBtn = document.getElementById("sbd-ra-accept-open-btn");
+      if (openBtn) {
+        if (unaccepted.length > 0) {
+          openBtn.classList.remove("hidden");
+        } else {
+          openBtn.classList.add("hidden");
+        }
+      }
+
+      const scBody = document.getElementById("sbd-ra-scenarios-tbody");
+      if (scBody) {
+        if (allScenarios.length === 0) {
+          scBody.innerHTML = `<tr><td colspan="4" class="px-3 py-4 text-center text-slate-500">No Risk Scenarios raised for this application.</td></tr>`;
+        } else {
+          scBody.innerHTML = allScenarios.map(sc => {
+            const sidEsc = escapeHtml(sc.id || "");
+            const nameEsc = escapeHtml(sc.name || sc.id || "");
+            const trt = escapeHtml(sc.treatment || "open");
+            let statusBadge = `<span class="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 font-mono text-[10px]">OPEN</span>`;
+            if (sc._is_accepted) {
+              statusBadge = sc.has_active_risk_acceptance
+                ? `<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px]">ACCEPTED (RA)</span>`
+                : `<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px]">TREATED</span>`;
+            } else if (sc.has_expired_risk_acceptance) {
+              statusBadge = `<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-500/40 font-mono text-[10px]">EXPIRED RA</span>`;
+            } else if (sc.has_pending_risk_acceptance) {
+              statusBadge = `<span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono text-[10px]">PENDING APPROVAL</span>`;
+            }
+            const actionBtn = !sc._is_accepted
+              ? `<button type="button" onclick="quickCreateRiskAcceptance('${sidEsc}')" class="px-2.5 py-1 rounded bg-violet-600/80 hover:bg-violet-500 text-white text-[10px] font-medium transition">Request Acceptance</button>`
+              : `<span class="text-[10px] text-slate-500">Cleared</span>`;
+            return `
+              <tr class="hover:bg-surface-800/40">
+                <td class="px-3 py-2 font-medium text-white">${nameEsc}</td>
+                <td class="px-3 py-2 font-mono text-[11px] text-slate-300">${trt}</td>
+                <td class="px-3 py-2">${statusBadge}</td>
+                <td class="px-3 py-2 text-right">${actionBtn}</td>
+              </tr>`;
+          }).join("");
+        }
+      }
+
+      const raBody = document.getElementById("sbd-ra-list-tbody");
+      if (raBody) {
+        if (acceptances.length === 0) {
+          raBody.innerHTML = `<tr><td colspan="4" class="px-3 py-4 text-center text-slate-500">No formal Risk Acceptances created yet.</td></tr>`;
+        } else {
+          const stateColors = {
+            created: "bg-slate-700/60 text-slate-200 border-slate-500/40",
+            submitted: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+            accepted: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+            rejected: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+            revoked: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+          };
+          raBody.innerHTML = acceptances.map(acc => {
+            const aidEsc = escapeHtml(acc.id || "");
+            const st = String(acc.state || "created").toLowerCase();
+            const isExp = Boolean(acc.is_accepted && acc.is_expired);
+            const badgeCls = isExp
+              ? "bg-rose-500/20 text-rose-200 border-rose-500/40"
+              : (stateColors[st] || stateColors.created);
+            const badgeTxt = isExp ? "EXPIRED" : st.toUpperCase();
+            const btns = [];
+            if (st === "created") {
+              btns.push(`<button type="button" onclick="quickTransitionRiskAcceptance('${aidEsc}', 'submit')" class="px-2 py-1 rounded bg-amber-600/80 hover:bg-amber-500 text-white text-[10px] font-medium transition">Submit</button>`);
+              btns.push(`<button type="button" onclick="quickDeleteRiskAcceptance('${aidEsc}')" class="px-2 py-1 rounded bg-slate-700 hover:bg-rose-600 text-slate-200 text-[10px] font-medium transition">Delete</button>`);
+            } else if (st === "submitted") {
+              btns.push(`<button type="button" onclick="quickTransitionRiskAcceptance('${aidEsc}', 'accept')" class="px-2 py-1 rounded bg-emerald-600/80 hover:bg-emerald-500 text-white text-[10px] font-medium transition">Accept</button>`);
+              btns.push(`<button type="button" onclick="quickTransitionRiskAcceptance('${aidEsc}', 'reject')" class="px-2 py-1 rounded bg-rose-600/80 hover:bg-rose-500 text-white text-[10px] font-medium transition">Reject</button>`);
+              btns.push(`<button type="button" onclick="quickTransitionRiskAcceptance('${aidEsc}', 'draft')" class="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-slate-200 text-[10px] font-medium transition">Draft</button>`);
+            } else if (st === "accepted") {
+              btns.push(`<button type="button" onclick="quickTransitionRiskAcceptance('${aidEsc}', 'revoke')" class="px-2 py-1 rounded bg-rose-600/80 hover:bg-rose-500 text-white text-[10px] font-medium transition">Revoke</button>`);
+            } else {
+              btns.push(`<button type="button" onclick="quickTransitionRiskAcceptance('${aidEsc}', 'draft')" class="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-slate-200 text-[10px] font-medium transition">Draft</button>`);
+              btns.push(`<button type="button" onclick="quickDeleteRiskAcceptance('${aidEsc}')" class="px-2 py-1 rounded bg-slate-700 hover:bg-rose-600 text-slate-200 text-[10px] font-medium transition">Delete</button>`);
+            }
+            const justHtml = acc.justification
+              ? `<div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(acc.justification)}</div>`
+              : "";
+            const approverStr = escapeHtml(acc.approver || "Unassigned");
+            const expStr = escapeHtml(acc.expiry_date || "No expiry");
+            return `
+              <tr class="hover:bg-surface-800/40">
+                <td class="px-3 py-2">
+                  <div class="font-medium text-white">${escapeHtml(acc.name || acc.id)}</div>
+                  ${justHtml}
+                </td>
+                <td class="px-3 py-2"><span class="px-2 py-0.5 rounded border font-mono text-[10px] ${badgeCls}">${badgeTxt}</span></td>
+                <td class="px-3 py-2 text-[11px] text-slate-300">
+                  <div>${approverStr}</div>
+                  <div class="text-slate-500 font-mono text-[10px]">Exp: ${expStr}</div>
+                </td>
+                <td class="px-3 py-2 text-right"><div class="inline-flex flex-wrap gap-1 justify-end">${btns.join("")}</div></td>
+              </tr>`;
+          }).join("");
+        }
+      }
+    }
+
+    async function quickCreateRiskAcceptance(scenarioId) {
+      const appName = _getSbdAppName();
+      if (!appName) return;
+      const defaultTitle = scenarioId ? `Risk Acceptance - ${appName}` : `Go-Live Risk Acceptance - ${appName}`;
+      const sidInput = document.getElementById("ra-modal-scenario-id");
+      const titleInput = document.getElementById("ra-modal-title");
+      const approverInput = document.getElementById("ra-modal-approver-email");
+      const roleSelect = document.getElementById("ra-modal-approver-role");
+      const expiryInput = document.getElementById("ra-modal-expiry");
+      const justInput = document.getElementById("ra-modal-justification");
+      const submitCb = document.getElementById("ra-modal-submit-now");
+      const errBox = document.getElementById("ra-modal-error");
+      const subEl = document.getElementById("ra-modal-subtitle");
+
+      if (sidInput) sidInput.value = scenarioId || "";
+      if (titleInput) titleInput.value = defaultTitle;
+      if (expiryInput) expiryInput.value = "";
+      if (justInput) justInput.value = "";
+      if (submitCb) submitCb.checked = true;
+      if (roleSelect) roleSelect.value = "approver";
+      if (errBox) { errBox.classList.add("hidden"); errBox.innerText = ""; }
+      if (subEl) {
+        subEl.innerText = scenarioId
+          ? `Application: ${appName} (single Risk Scenario)`
+          : `Application: ${appName} (all open Risk Scenarios)`;
+      }
+
+      await _refreshDomainApproverSuggestions(appName);
+      if (approverInput) {
+        const nonAdminApprover = (CURRENT_SBD_ELIGIBLE_APPROVERS || []).find(a => a && a.email && !a.is_admin);
+        const firstApprover = nonAdminApprover || (CURRENT_SBD_ELIGIBLE_APPROVERS || [])[0];
+        approverInput.value = (firstApprover && firstApprover.email) || "";
+      }
+
+      openModal("create-risk-acceptance-modal");
+      if (window.lucide) lucide.createIcons();
+    }
+
+    async function submitCreateRiskAcceptanceModal(event) {
+      event.preventDefault();
+      const appName = _getSbdAppName();
+      if (!appName) return;
+      const scenarioId = (document.getElementById("ra-modal-scenario-id")?.value || "").trim();
+      const title = (document.getElementById("ra-modal-title")?.value || "").trim();
+      const approverEmail = (document.getElementById("ra-modal-approver-email")?.value || "").trim();
+      const roleSelection = (document.getElementById("ra-modal-approver-role")?.value || "approver").trim();
+      const expiryDate = (document.getElementById("ra-modal-expiry")?.value || "").trim();
+      const justification = (document.getElementById("ra-modal-justification")?.value || "").trim();
+      const submitNow = Boolean(document.getElementById("ra-modal-submit-now")?.checked);
+      const errBox = document.getElementById("ra-modal-error");
+      const submitBtn = document.getElementById("ra-modal-submit-btn");
+
+      if (!title) return;
+      if (errBox) { errBox.classList.add("hidden"); errBox.innerText = ""; }
+      if (submitBtn) submitBtn.disabled = true;
+
+      const grantApproverRole = roleSelection !== "strict";
+      const approverRoleProfile = grantApproverRole ? roleSelection : "approver";
+
+      _showSbdRiskAcceptanceError("");
+      try {
+        const res = await fetch(apiUrl("/api/risk-acceptances"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            app_name: appName,
+            name: title,
+            scenario_ids: scenarioId ? [scenarioId] : ["open"],
+            approver_email: approverEmail || null,
+            expiry_date: expiryDate || null,
+            justification: justification,
+            submit: submitNow,
+            grant_approver_role: grantApproverRole,
+            approver_role_profile: approverRoleProfile,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          const msg = data.error || "Failed to create Risk Acceptance.";
+          if (errBox) { errBox.innerText = msg; errBox.classList.remove("hidden"); }
+          _showSbdRiskAcceptanceError(msg);
+          return;
+        }
+        closeModal("create-risk-acceptance-modal");
+        if (data.approver_role_granted && approverEmail) {
+          showToast(`Granted '${approverRoleProfile}' permissions to ${approverEmail} & created Risk Acceptance.`, "success");
+        } else {
+          showToast("Risk Acceptance created in CISO Assistant.", "success");
+        }
+        await loadSbdReadiness();
+      } catch (err) {
+        const msg = "Network error while creating Risk Acceptance.";
+        if (errBox) { errBox.innerText = msg; errBox.classList.remove("hidden"); }
+        _showSbdRiskAcceptanceError(msg);
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    }
+
+    async function openGrantApproverModal() {
+      const appName = _getSbdAppName();
+      const emailInput = document.getElementById("grant-approver-email");
+      const roleSelect = document.getElementById("grant-approver-role");
+      const errBox = document.getElementById("grant-approver-error");
+      if (emailInput) emailInput.value = "";
+      if (roleSelect) roleSelect.value = "ciso";
+      if (errBox) { errBox.classList.add("hidden"); errBox.innerText = ""; }
+      await _refreshDomainApproverSuggestions(appName);
+      openModal("grant-approver-modal");
+      if (window.lucide) lucide.createIcons();
+    }
+
+    async function submitGrantApproverModal(event) {
+      event.preventDefault();
+      const appName = _getSbdAppName();
+      const email = (document.getElementById("grant-approver-email")?.value || "").trim();
+      const roleProfile = (document.getElementById("grant-approver-role")?.value || "ciso").trim();
+      const errBox = document.getElementById("grant-approver-error");
+      const submitBtn = document.getElementById("grant-approver-submit-btn");
+      if (!email) return;
+
+      if (errBox) { errBox.classList.add("hidden"); errBox.innerText = ""; }
+      if (submitBtn) submitBtn.disabled = true;
+
+      try {
+        const res = await fetch(apiUrl("/api/risk-approvers"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: email,
+            app_name: appName || null,
+            role_profile: roleProfile,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          const msg = data.error || "Failed to grant Risk Approver / CISO role.";
+          if (errBox) { errBox.innerText = msg; errBox.classList.remove("hidden"); }
+          return;
+        }
+        closeModal("grant-approver-modal");
+        const added = (data.added_groups || []).join(", ") || "already authorized";
+        showToast(`Authorized ${data.user_email} (${data.role_profile}: ${added})`, "success");
+        await _refreshDomainApproverSuggestions(appName);
+        if (appName) {
+          await loadSbdReadiness();
+        }
+      } catch (err) {
+        if (errBox) { errBox.innerText = "Network error while granting role."; errBox.classList.remove("hidden"); }
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    }
+
+    async function quickTransitionRiskAcceptance(acceptanceId, action) {
+      const appName = _getSbdAppName();
+      if (!acceptanceId || !action) return;
+      _showSbdRiskAcceptanceError("");
+      try {
+        const res = await fetch(apiUrl(`/api/risk-acceptances/${encodeURIComponent(acceptanceId)}/${encodeURIComponent(action)}`), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ app_name: appName || null }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          _showSbdRiskAcceptanceError(data.error || `Failed to execute '${action}' on Risk Acceptance.`);
+          return;
+        }
+        await loadSbdReadiness();
+      } catch (err) {
+        _showSbdRiskAcceptanceError(`Network error while executing '${action}'.`);
+      }
+    }
+
+    async function quickDeleteRiskAcceptance(acceptanceId) {
+      const appName = _getSbdAppName();
+      if (!acceptanceId) return;
+      if (!confirm("Delete this Risk Acceptance?")) return;
+      _showSbdRiskAcceptanceError("");
+      try {
+        const res = await fetch(apiUrl(`/api/risk-acceptances/${encodeURIComponent(acceptanceId)}?app_name=${encodeURIComponent(appName || "")}`), {
+          method: "DELETE",
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          _showSbdRiskAcceptanceError(data.error || "Failed to delete Risk Acceptance.");
+          return;
+        }
+        await loadSbdReadiness();
+      } catch (err) {
+        _showSbdRiskAcceptanceError("Network error while deleting Risk Acceptance.");
       }
     }
 
@@ -4287,7 +4997,7 @@
     async function startTaskPost(url, payload, onSuccess, onFinally) {
       let subscribed = false;
       try {
-        const res = await fetch(url, {
+        const res = await fetch(apiUrl(url), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
@@ -4322,7 +5032,7 @@
         APP_STATE.activeEventSource.close();
       }
 
-      const evtSource = new EventSource(`/api/tasks/${taskId}/stream`);
+      const evtSource = new EventSource(apiUrl(`/api/tasks/${taskId}/stream`));
       APP_STATE.activeEventSource = evtSource;
 
       evtSource.onmessage = (event) => {
@@ -4454,7 +5164,7 @@
     // -----------------------------------------------------------------------
     async function loadOfflineSimCatalog() {
       try {
-        const res = await fetch("/api/catalog");
+        const res = await fetch(apiUrl("/api/catalog"));
         const catalog = await res.json();
         const sel = document.getElementById("sim-app-select");
         if (sel) {
@@ -4476,7 +5186,7 @@
       const url = selApp ? `/api/offline-simulation?app_id=${encodeURIComponent(selApp)}` : "/api/offline-simulation";
 
       try {
-        const res = await fetch(url);
+        const res = await fetch(apiUrl(url));
         const data = await res.json();
         renderSimulationResults(data);
       } catch (err) {
@@ -4549,7 +5259,7 @@
     // -----------------------------------------------------------------------
     async function loadBackups() {
       try {
-        const res = await fetch("/api/backups");
+        const res = await fetch(apiUrl("/api/backups"));
         const backups = await res.json();
         renderBackupsTable(backups);
       } catch (err) {
@@ -4589,7 +5299,7 @@
               <button onclick="inspectBackupFile('${b.filename}')" class="p-1.5 rounded hover:bg-surface-800 text-slate-300" title="Inspect Resource Breakdown">
                 <i data-lucide="info" class="w-3.5 h-3.5"></i>
               </button>
-              <a href="/api/backups/download/${encodeURIComponent(b.filename)}" class="p-1.5 rounded hover:bg-surface-800 text-cyan-400" title="Download File">
+              <a href="${apiUrl(`/api/backups/download/${encodeURIComponent(b.filename)}`)}" class="p-1.5 rounded hover:bg-surface-800 text-cyan-400" title="Download File">
                 <i data-lucide="download" class="w-3.5 h-3.5"></i>
               </a>
               <button onclick="confirmRestoreBackup('${b.filename}')" class="p-1.5 rounded hover:bg-surface-800 text-emerald-400" title="Restore From This Backup">
@@ -4620,7 +5330,7 @@
       formData.append("file", file);
 
       try {
-        const res = await fetch("/api/backups/upload", { method: "POST", body: formData });
+        const res = await fetch(apiUrl("/api/backups/upload"), { method: "POST", body: formData });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Upload failed");
         showToast(`Uploaded '${file.name}' successfully!`, "success");
@@ -4633,14 +5343,15 @@
 
     async function inspectBackupFile(filename) {
       try {
-        const res = await fetch(`/api/backups/inspect/${encodeURIComponent(filename)}`);
+        const res = await fetch(apiUrl(`/api/backups/inspect/${encodeURIComponent(filename)}`));
         const stat = await res.json();
+        if (!res.ok) throw new Error(stat.error || "Failed to inspect backup file");
 
         document.getElementById("backup-modal-title").innerText = `Inspect: ${stat.filename}`;
         let html = `
           <div class="space-y-2 p-3 bg-surface-950 rounded-lg border border-slate-800 font-mono text-[11px]">
             <div><strong>Type:</strong> ${stat.type}</div>
-            <div><strong>Size:</strong> ${stat.size_formatted} (${stat.size} bytes)</div>
+            <div><strong>Size:</strong> ${stat.size_formatted} (${stat.size_bytes ?? stat.size ?? 0} bytes)</div>
             <div><strong>SHA-256:</strong> <span class="break-all text-cyan-400">${stat.sha256}</span></div>
             <div><strong>Modified:</strong> ${stat.modified_at}</div>
           </div>
@@ -4687,7 +5398,7 @@
         async () => {
           closeModal('confirm-modal');
           try {
-            const res = await fetch(`/api/backups/${encodeURIComponent(filename)}`, { method: "DELETE" });
+            const res = await fetch(apiUrl(`/api/backups/${encodeURIComponent(filename)}`), { method: "DELETE" });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error);
             showToast("Backup deleted successfully", "success");

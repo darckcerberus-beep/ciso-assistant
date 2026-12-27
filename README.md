@@ -28,8 +28,9 @@ python3 main.py --web
 # or standalone:
 python3 web_app.py
 ```
-Visit **`http://127.0.0.1:5000`** in your browser.  
-Options: `--web-port 8080`, `--web-host 0.0.0.0`, `--web-open` (automatically opens browser).
+Visit **`http://127.0.0.1:5000`** (or **`https://localhost:8443/orchestrator/`** when proxied behind CISO Assistant's Caddy instance — see [docs/caddy_reverse_proxy_guide.md](docs/caddy_reverse_proxy_guide.md)).  
+When accessed behind Caddy (`/orchestrator/`), the orchestrator automatically authenticates each user using their **CISO Assistant browser session** (supporting both **local accounts** and **Microsoft Entra ID SSO**) and executes all actions under that user's exact CISO Assistant RBAC permissions.  
+Options: `--web-port 8080`, `--web-host 127.0.0.1`, `--web-auth-mode auto|session|api_key` (or `ORCHESTRATOR_AUTH_MODE=session` in prod), `--web-open` (automatically opens browser).
 
 ### 2. Interactive Terminal Menu
 Launch the interactive terminal manager (options `0`–`16`; select option `11` to launch the Web UI):
@@ -148,6 +149,7 @@ python3 main.py --unload-framework "Controlli-Minimi-AGID" --backup-before-load 
 | [docs/risk_assessment_and_scenarios_logic.md](docs/risk_assessment_and_scenarios_logic.md) | Multi-framework risk scenario engine, inverse likelihood math, GDPR impact derivation, and declined-control risk raising. |
 | [docs/control_priority_logic.md](docs/control_priority_logic.md) | Applied control 3-state classification (`active` / `planned` / `deprecated`) and P1–P4 risk-driven priority logic. |
 | [docs/framework_snapshots_guide.md](docs/framework_snapshots_guide.md) | Framework versioning, pre-update answers snapshots, diffing, and semantic cross-version restoration. |
+| [docs/caddy_reverse_proxy_guide.md](docs/caddy_reverse_proxy_guide.md) | Exposing the orchestrator on the same hostname and port as live CISO Assistant (`/orchestrator/` via Caddy), plus reapply instructions after CISO Assistant upgrades. |
 | [YML/vendor-due-diligence.md](YML/vendor-due-diligence.md) | Comprehensive Vendor Due Diligence (VDD) framework specification (12 domains, 80 requirements). |
 | [LOGGING_GUIDE.md](LOGGING_GUIDE.md) | Centralized logging architecture, levels, and runtime configuration. |
 

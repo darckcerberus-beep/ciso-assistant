@@ -132,22 +132,27 @@ class FindingsAssessmentDict:
 
         # Check existing by name and perimeter/folder
         for fa in self.findings_assessments.values():
-            if fa.get_name() == name:
-                fa_id = fa.get_id()
-                update_payload = {
-                    k: v for k, v in payload.items() if v not in (None, [], {})
-                }
-                res = utils.get_return(
-                    f"/api/findings-assessments/{fa_id}/",
-                    method="PATCH",
-                    payload=update_payload,
-                    log_errors=False,
-                )
-                if isinstance(res, dict) and not res.get("error"):
-                    fa.json_object = res
-                    self.findings_assessments[fa_id] = fa
-                    return res
-                return fa.get_json()
+            if fa.get_name() != name:
+                continue
+            if folder_id and fa.get_folder_id() and fa.get_folder_id() != folder_id:
+                continue
+            if perimeter_id and fa.get_perimeter_id() and fa.get_perimeter_id() != perimeter_id:
+                continue
+            fa_id = fa.get_id()
+            update_payload = {
+                k: v for k, v in payload.items() if v not in (None, [], {})
+            }
+            res = utils.get_return(
+                f"/api/findings-assessments/{fa_id}/",
+                method="PATCH",
+                payload=update_payload,
+                log_errors=False,
+            )
+            if isinstance(res, dict) and not res.get("error"):
+                fa.json_object = res
+                self.findings_assessments[fa_id] = fa
+                return res
+            return fa.get_json()
 
         utils.log(f"Creating findings assessment '{name}'...", level=logging.INFO)
         created = utils.get_return("/api/findings-assessments/", method="POST", payload=payload)
@@ -321,6 +326,10 @@ class FindingDict:
                 update_payload = {
                     k: v for k, v in payload.items() if v not in (None, [], {})
                 }
+                # Preserve triaged workflow statuses (e.g. confirmed, in_progress, mitigated) on idempotent re-sync
+                existing_status = str(f.get_status() or "").strip().lower()
+                if existing_status and existing_status != "identified" and str(status or "").strip().lower() == "identified":
+                    update_payload.pop("status", None)
                 res = utils.get_return(
                     f"/api/findings/{f_id}/",
                     method="PATCH",

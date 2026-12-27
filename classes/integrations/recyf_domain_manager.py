@@ -151,6 +151,46 @@ class ReCyFDomainManager:
     def __init__(self, domain_name: str = NIS2_DOMAIN_NAME):
         self.domain_name = domain_name
 
+    @staticmethod
+    def _extract_folder_id(obj: Any) -> str | None:
+        raw = getattr(obj, "json_object", None)
+        if not isinstance(raw, dict):
+            raw = obj if isinstance(obj, dict) else {}
+        folder = raw.get("folder")
+        if isinstance(folder, dict):
+            return folder.get("id")
+        return folder
+
+    @classmethod
+    def _find_perimeter_in_folder(cls, perimeter_dict: Any, name: str, folder_id: str | None) -> str | None:
+        perimeters = getattr(perimeter_dict, "perimeters", None)
+        if isinstance(perimeters, (list, dict)):
+            items = perimeters.values() if isinstance(perimeters, dict) else perimeters
+            for p in items:
+                p_name = p.get_name() if hasattr(p, "get_name") else (p.get("name") if isinstance(p, dict) else None)
+                if p_name != name:
+                    continue
+                p_folder = cls._extract_folder_id(p)
+                if folder_id is None or p_folder == folder_id:
+                    return p.get_id() if hasattr(p, "get_id") else (p.get("id") if isinstance(p, dict) else None)
+            return None
+        return perimeter_dict.get_id_from_name(name)
+
+    @classmethod
+    def _find_asset_in_folder(cls, asset_dict: Any, name: str, folder_id: str | None) -> str | None:
+        assets = getattr(asset_dict, "assets", None)
+        if isinstance(assets, (list, dict)):
+            items = assets.values() if isinstance(assets, dict) else assets
+            for a in items:
+                a_name = a.get_name() if hasattr(a, "get_name") else (a.get("name") if isinstance(a, dict) else None)
+                if a_name != name:
+                    continue
+                a_folder = cls._extract_folder_id(a)
+                if folder_id is None or a_folder == folder_id:
+                    return a.get_id() if hasattr(a, "get_id") else (a.get("id") if isinstance(a, dict) else None)
+            return None
+        return asset_dict.get_asset_id_from_perimeter_name(name)
+
     def provision_nis2_recyf_environment(self, assignee_id: str | None = None) -> dict[str, Any]:
         """Create the NIS2 - ReCyF domain, perimeters, and corresponding assets in CISO Assistant."""
         utils.log(f"Starting provisioning for NIS2 ReCyF domain: '{self.domain_name}'...", level=logging.INFO)
@@ -188,14 +228,16 @@ class ReCyFDomainManager:
             a_type = item["type"]
             a_desc = item["description"]
 
-            # Create Perimeter
-            existing_p = perimeter_dict.get_id_from_name(p_name)
+            # Create Perimeter (scoped to folder_id)
+            existing_p = self._find_perimeter_in_folder(perimeter_dict, p_name, folder_id)
             if not existing_p:
                 utils.log(f"Creating perimeter: '{p_name}'", level=logging.INFO)
-                payload_p = {"name": p_name, "folder": folder_id}
+                payload_p: dict[str, Any] = {"name": p_name, "folder": folder_id}
+                if assignee_id:
+                    payload_p["default_assignee"] = [assignee_id]
                 p_res = utils.get_return("/api/perimeters/", method="POST", payload=payload_p)
                 perimeter_dict.reload()
-                p_id = perimeter_dict.get_id_from_name(p_name)
+                p_id = self._find_perimeter_in_folder(perimeter_dict, p_name, folder_id)
                 if not p_id and isinstance(p_res, dict):
                     p_id = p_res.get("id")
             else:
@@ -204,19 +246,21 @@ class ReCyFDomainManager:
 
             created_perimeters.append({"name": p_name, "id": p_id})
 
-            # Create Asset
-            existing_a = asset_dict.get_asset_id_from_perimeter_name(a_name)
+            # Create Asset (scoped to folder_id)
+            existing_a = self._find_asset_in_folder(asset_dict, a_name, folder_id)
             if not existing_a:
                 utils.log(f"Creating asset: '{a_name}' (type: {a_type})", level=logging.INFO)
-                payload_a = {
+                payload_a: dict[str, Any] = {
                     "name": a_name,
                     "type": a_type,
                     "folder": folder_id,
                     "description": a_desc,
                 }
+                if assignee_id:
+                    payload_a["owner"] = [assignee_id]
                 a_res = utils.get_return("/api/assets/", method="POST", payload=payload_a)
                 asset_dict.reload()
-                a_id = asset_dict.get_asset_id_from_perimeter_name(a_name)
+                a_id = self._find_asset_in_folder(asset_dict, a_name, folder_id)
                 if not a_id and isinstance(a_res, dict):
                     a_id = a_res.get("id")
             else:
@@ -253,8 +297,8 @@ class ReCyFDomainManager:
 
         status_items = []
         for item in RECYF_ASSET_DEFINITIONS:
-            p_id = perimeter_dict.get_id_from_name(item["perimeter_name"])
-            a_id = asset_dict.get_asset_id_from_perimeter_name(item["name"])
+            p_id = self._find_perimeter_in_folder(perimeter_dict, item["perimeter_name"], folder_id)
+            a_id = self._find_asset_in_folder(asset_dict, item["name"], folder_id)
             status_items.append({
                 "name": item["name"],
                 "type": item["type"],

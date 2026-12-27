@@ -39,8 +39,21 @@ class TestSecurityExceptionModel(unittest.TestCase):
         self.assertFalse(valid.is_expired(as_of_date="2027-01-15"))
         self.assertTrue(valid.is_active_waiver(as_of_date="2027-01-15"))
         self.assertTrue(valid.covers_control("ctrl-enf"))
-        self.assertTrue(valid.covers_control("other-ctrl", requirement_assessment_ids=["ra-m2m"]))
+        # When applied_controls is explicitly populated, do NOT silently waive unapproved sibling controls via shared RA
+        self.assertFalse(valid.covers_control("other-ctrl", requirement_assessment_ids=["ra-m2m"]))
         self.assertFalse(valid.covers_control("other-ctrl", requirement_assessment_ids=["ra-other"]))
+
+        # Pure requirement-level exception (applied_controls=[]) still covers controls under that RA
+        ra_only = SecurityException({
+            "id": "exc-ra",
+            "name": "Requirement-Level Waiver",
+            "status": "approved",
+            "expiration_date": "2027-06-30",
+            "description": "Waives entire requirement.",
+            "applied_controls": [],
+            "requirement_assessments": ["ra-m2m"],
+        })
+        self.assertTrue(ra_only.covers_control("other-ctrl", requirement_assessment_ids=["ra-m2m"]))
 
         # Past expiration date -> expired & not active waiver
         self.assertTrue(valid.is_expired(as_of_date="2027-07-01"))

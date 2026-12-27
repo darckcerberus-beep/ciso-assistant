@@ -14,10 +14,13 @@ Provides a full-featured Web UI and REST API mirroring and extending all capabil
 """
 
 import contextlib
+import contextvars
 from datetime import datetime, timezone
+import html as html_lib
 import io
 import json
 import logging
+import os
 from pathlib import Path
 import queue
 import sys
@@ -25,6 +28,7 @@ import threading
 import time
 from typing import Any
 from collections.abc import Callable
+import urllib.parse
 import uuid
 
 try:
@@ -32,7 +36,9 @@ try:
         Flask,
         Response,
         abort,
+        g,
         jsonify,
+        redirect,
         render_template,
         request,
         send_from_directory,
@@ -43,7 +49,9 @@ except ImportError:
     Flask = None  # type: ignore
     Response = None  # type: ignore
     abort = None  # type: ignore
+    g = None  # type: ignore
     jsonify = None  # type: ignore
+    redirect = None  # type: ignore
     render_template = None  # type: ignore
     request = None  # type: ignore
     send_from_directory = None  # type: ignore
@@ -68,14 +76,17 @@ LOGGER = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 class TaskLogHandler(logging.Handler):
-    """Logging handler that routes formatted log messages into a task's log queue."""
+    """Logging handler that routes formatted log messages from a single task thread into its log queue."""
 
-    def __init__(self, callback: Callable[[str], None]):
+    def __init__(self, callback: Callable[[str], None], thread_id: int | None = None):
         super().__init__()
         self.callback = callback
+        self.thread_id = thread_id
         self.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s", datefmt="%H:%M:%S"))
 
     def emit(self, record: logging.LogRecord) -> None:
+        if self.thread_id is not None and record.thread != self.thread_id:
+            return
         try:
             msg = self.format(record)
             self.callback(msg)
@@ -84,17 +95,21 @@ class TaskLogHandler(logging.Handler):
 
 
 class TaskStreamWriter(io.TextIOBase):
-    """Stream wrapper redirecting writes to a callback while preserving original stream."""
+    """Stream wrapper redirecting writes from a specific task thread while preserving original stream."""
 
-    def __init__(self, callback: Callable[[str], None], original_stream: io.TextIOBase):
+    def __init__(self, callback: Callable[[str], None], original_stream: io.TextIOBase, thread_id: int | None = None):
         self.callback = callback
         self.original_stream = original_stream
+        self.thread_id = thread_id
         self._buffer = ""
 
     def write(self, s: str) -> int:
         with contextlib.suppress(Exception):
             self.original_stream.write(s)
             self.original_stream.flush()
+
+        if self.thread_id is not None and threading.get_ident() != self.thread_id:
+            return len(s)
 
         self._buffer += s
         while "\n" in self._buffer:
@@ -150,21 +165,34 @@ class BackgroundTaskManager:
                 self._queue.task_done()
                 break
 
-            task_id, func, args, kwargs = item
+            task_id, func, args, kwargs, task_ctx = item
             try:
-                self._run_task(task_id, func, *args, **kwargs)
+                if task_ctx is not None:
+                    task_ctx.run(self._run_task, task_id, func, *args, **kwargs)
+                else:
+                    self._run_task(task_id, func, *args, **kwargs)
             finally:
                 self._queue.task_done()
 
     def create_task(self, name: str, func: Callable[..., Any], *args: Any, **kwargs: Any) -> str:
-        """Create, enqueue, and launch a background task via the sequential FIFO queue."""
+        """Create, enqueue, and launch a background task via the sequential FIFO queue.
+
+        Captures the caller's contextvars (including per-user CISO Assistant AuthContext)
+        so the task executes with the authenticated user's exact permissions.
+        """
         self._ensure_workers()
         task_id = f"task_{int(time.time())}_{uuid.uuid4().hex[:6]}"
         now_iso = datetime.now(timezone.utc).isoformat()
+        auth_ctx = utils.get_auth_context()
+        task_ctx = contextvars.copy_context()
+        owner_id = auth_ctx.user_id if auth_ctx is not None else None
+        owner_email = (auth_ctx.email or auth_ctx.display_name) if auth_ctx is not None else ""
         task_info = {
             "id": task_id,
             "name": name,
             "status": "queued",  # queued, running, completed, failed, cancelled
+            "owner_id": owner_id,
+            "owner_email": owner_email,
             "queued_at": now_iso,
             "started_at": None,
             "finished_at": None,
@@ -191,8 +219,18 @@ class BackgroundTaskManager:
                 f"[{ts}] === Task enqueued in position #{pos}. Waiting for previous operations to complete... ==="
             )
 
-        self._queue.put((task_id, func, args, kwargs))
+        self._queue.put((task_id, func, args, kwargs, task_ctx))
         return task_id
+
+    @staticmethod
+    def can_access_task(task_info: dict[str, Any], viewer_id: str | None = None, is_admin: bool = True) -> bool:
+        """Return True if the viewer is allowed to see/manage the given task."""
+        if is_admin or viewer_id is None:
+            return True
+        owner_id = task_info.get("owner_id")
+        if owner_id is None:
+            return False
+        return owner_id == viewer_id
 
     def _run_task(self, task_id: str, func: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
         """Execute a task pulled from the FIFO queue."""
@@ -204,6 +242,7 @@ class BackgroundTaskManager:
             task_info["started_at"] = datetime.now(timezone.utc).isoformat()
             self._current_task_id = task_id
             name = task_info["name"]
+            owner_email = task_info.get("owner_email") or ""
 
         log_queue: list[str] = task_info["logs"]
 
@@ -216,10 +255,12 @@ class BackgroundTaskManager:
                     with contextlib.suppress(Exception):
                         sub(entry)
 
-        append_log(f"=== Started: {name} ===")
+        actor_suffix = f" (user: {owner_email})" if owner_email else ""
+        append_log(f"=== Started: {name}{actor_suffix} ===")
 
-        stream_writer = TaskStreamWriter(append_log, sys.stdout)
-        log_handler = TaskLogHandler(append_log)
+        current_tid = threading.get_ident()
+        stream_writer = TaskStreamWriter(append_log, sys.stdout, thread_id=current_tid)
+        log_handler = TaskLogHandler(append_log, thread_id=current_tid)
 
         root_logger = logging.getLogger()
         root_logger.addHandler(log_handler)
@@ -257,28 +298,33 @@ class BackgroundTaskManager:
         with self._lock:
             return self._get_queue_position_unlocked(task_id)
 
-    def get_queue_status(self) -> dict[str, Any]:
-        """Return a snapshot of current queue state."""
+    def get_queue_status(self, viewer_id: str | None = None, is_admin: bool = True) -> dict[str, Any]:
+        """Return a snapshot of current queue state scoped to the viewer."""
         with self._lock:
             queued_items = list(self._queue.queue)
             active_info = None
             if self._current_task_id and self._current_task_id in self.tasks:
                 t = self.tasks[self._current_task_id]
-                active_info = {
-                    "id": t["id"],
-                    "name": t["name"],
-                    "status": t["status"],
-                    "started_at": t.get("started_at"),
-                }
+                if self.can_access_task(t, viewer_id=viewer_id, is_admin=is_admin):
+                    active_info = {
+                        "id": t["id"],
+                        "name": t["name"],
+                        "status": t["status"],
+                        "owner_email": t.get("owner_email") or "",
+                        "started_at": t.get("started_at"),
+                    }
             queued_list = []
             for idx, item in enumerate(queued_items, start=1):
+                if item is None:
+                    continue
                 tid = item[0]
                 t = self.tasks.get(tid)
-                if t:
+                if t and self.can_access_task(t, viewer_id=viewer_id, is_admin=is_admin):
                     queued_list.append({
                         "id": t["id"],
                         "name": t["name"],
                         "status": t["status"],
+                        "owner_email": t.get("owner_email") or "",
                         "queued_at": t.get("queued_at"),
                         "position": idx,
                     })
@@ -289,21 +335,32 @@ class BackgroundTaskManager:
                 "max_workers": self.max_workers,
             }
 
-    def clear_queue(self) -> int:
-        """Clear all waiting tasks from the queue."""
+    def clear_queue(self, viewer_id: str | None = None, is_admin: bool = True) -> int:
+        """Clear waiting tasks from the queue (all tasks for admins, own tasks for regular users)."""
         with self._lock:
             cleared_count = 0
+            retained_items = []
             while not self._queue.empty():
                 try:
                     item = self._queue.get_nowait()
-                    task_id = item[0]
-                    if task_id in self.tasks and self.tasks[task_id]["status"] == "queued":
-                        self.tasks[task_id]["status"] = "cancelled"
-                        self.tasks[task_id]["finished_at"] = datetime.now(timezone.utc).isoformat()
-                        self.tasks[task_id]["logs"].append("[CANCELLED] Task cancelled while waiting in queue.")
-                    cleared_count += 1
                 except (queue.Empty, IndexError):
                     break
+                if item is None:
+                    retained_items.append(item)
+                    continue
+                task_id = item[0]
+                task_info = self.tasks.get(task_id)
+                if task_info and not self.can_access_task(task_info, viewer_id=viewer_id, is_admin=is_admin):
+                    retained_items.append(item)
+                    continue
+                if task_info and task_info["status"] == "queued":
+                    task_info["status"] = "cancelled"
+                    task_info["finished_at"] = datetime.now(timezone.utc).isoformat()
+                    task_info["logs"].append("[CANCELLED] Task cancelled while waiting in queue.")
+                self._queue.task_done()
+                cleared_count += 1
+            for item in retained_items:
+                self._queue.put(item)
             return cleared_count
 
     def stop(self, timeout: float = 2.0) -> None:
@@ -316,16 +373,18 @@ class BackgroundTaskManager:
                 w.join(timeout=timeout)
             self._workers.clear()
 
-    def get_task(self, task_id: str) -> dict[str, Any] | None:
-        """Retrieve task information dictionary."""
+    def get_task(self, task_id: str, viewer_id: str | None = None, is_admin: bool = True) -> dict[str, Any] | None:
+        """Retrieve task information dictionary if visible to the viewer."""
         with self._lock:
             info = self.tasks.get(task_id)
-            if not info:
+            if not info or not self.can_access_task(info, viewer_id=viewer_id, is_admin=is_admin):
                 return None
             return {
                 "id": info["id"],
                 "name": info["name"],
                 "status": info["status"],
+                "owner_id": info.get("owner_id"),
+                "owner_email": info.get("owner_email") or "",
                 "queued_at": info.get("queued_at"),
                 "started_at": info["started_at"],
                 "finished_at": info["finished_at"],
@@ -335,14 +394,16 @@ class BackgroundTaskManager:
                 "queue_position": self._get_queue_position_unlocked(task_id),
             }
 
-    def list_tasks(self) -> list[dict[str, Any]]:
-        """List summary of all tracked tasks."""
+    def list_tasks(self, viewer_id: str | None = None, is_admin: bool = True) -> list[dict[str, Any]]:
+        """List summary of all tracked tasks visible to the viewer."""
         with self._lock:
             return [
                 {
                     "id": t["id"],
                     "name": t["name"],
                     "status": t["status"],
+                    "owner_id": t.get("owner_id"),
+                    "owner_email": t.get("owner_email") or "",
                     "queued_at": t.get("queued_at"),
                     "started_at": t["started_at"],
                     "finished_at": t["finished_at"],
@@ -351,6 +412,7 @@ class BackgroundTaskManager:
                     "queue_position": self._get_queue_position_unlocked(t["id"]),
                 }
                 for t in reversed(list(self.tasks.values()))
+                if self.can_access_task(t, viewer_id=viewer_id, is_admin=is_admin)
             ]
 
 
@@ -376,17 +438,273 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     if test_config:
         app.config.update(test_config)
 
+    auth_mode = str(app.config.get("AUTH_MODE") or os.getenv("ORCHESTRATOR_AUTH_MODE", "auto")).strip().lower()
+    if auth_mode not in ("auto", "session", "api_key"):
+        LOGGER.warning("Unknown AUTH_MODE '%s'; defaulting to 'auto'.", auth_mode)
+        auth_mode = "auto"
+    app.config["AUTH_MODE"] = auth_mode
+
     if manager is None:
         manager = app.config.get("manager") or ExamplesManager()
     app.manager = manager
 
+    # Local-server / global-admin endpoints that must enforce CISO Assistant is_admin
+    # (CISO Assistant API endpoints already enforce RBAC per user token natively).
+    _ADMIN_ONLY_ENDPOINTS: dict[str, set[str]] = {
+        "api_backups": {"GET"},
+        "api_backup_create": {"POST"},
+        "api_backup_inspect": {"GET"},
+        "api_backup_download": {"GET"},
+        "api_backup_upload": {"POST"},
+        "api_backup_restore": {"POST"},
+        "api_backup_delete": {"DELETE"},
+        "api_framework_snapshots_list": {"GET"},
+        "api_framework_snapshot_create": {"POST"},
+        "api_framework_snapshot_restore": {"POST"},
+        "api_framework_snapshot_diff": {"POST"},
+        "api_framework_load": {"POST"},
+        "api_framework_unload": {"POST"},
+        "api_sbd_governance_mode": {"POST"},
+    }
+
+    def _get_safe_api_prefix() -> str:
+        raw_prefix = request.headers.get("X-Forwarded-Prefix", "").strip()
+        if (
+            raw_prefix
+            and raw_prefix.startswith("/")
+            and not raw_prefix.startswith("//")
+            and "://" not in raw_prefix
+        ):
+            return raw_prefix.rstrip("/")
+        return ""
+
+    def _extract_request_token() -> tuple[str | None, str | None]:
+        auth_header = (request.headers.get("Authorization") or "").strip()
+        if auth_header.lower().startswith("token "):
+            hdr_token = auth_header[6:].strip()
+            if hdr_token:
+                return hdr_token, "header"
+        cookie_token = (request.cookies.get("token") or "").strip()
+        if cookie_token:
+            return cookie_token, "cookie"
+        return None, None
+
+    def _is_loopback_request() -> bool:
+        if app.config.get("TESTING"):
+            return True
+        if (
+            request.headers.get("X-Forwarded-For")
+            or request.headers.get("X-Forwarded-Proto")
+            or request.headers.get("X-Forwarded-Host")
+            or request.headers.get("Forwarded")
+        ):
+            return False
+        return request.remote_addr in ("127.0.0.1", "::1", "localhost", None)
+
+    def _build_login_url(api_prefix: str) -> str:
+        if api_prefix:
+            next_path = f"{api_prefix}/"
+            return f"/login?next={urllib.parse.quote(next_path, safe='')}"
+        return f"{utils.BASE_URL.rstrip('/')}/login"
+
+    def _build_logout_url(api_prefix: str) -> str:
+        if api_prefix:
+            return "/logout"
+        return f"{utils.BASE_URL.rstrip('/')}/logout"
+
+    def _render_signin_required_html(login_url: str, message: str, status_code: int = 401) -> Response:
+        ciso_orch_url = f"{utils.BASE_URL.rstrip('/')}/orchestrator/"
+        safe_msg = html_lib.escape(message)
+        safe_login = html_lib.escape(login_url, quote=True)
+        safe_orch = html_lib.escape(ciso_orch_url, quote=True)
+        body = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In Required - CISO Assistant Orchestrator</title>
+  <style>
+    body {{ margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0a1024; color:#e2e8f0; display:flex; align-items:center; justify-content:center; min-height:100vh; }}
+    .card {{ max-width:520px; background:#111936; border:1px solid #1e293b; border-radius:16px; padding:32px; box-shadow:0 20px 50px rgba(0,0,0,0.45); }}
+    h1 {{ margin:0 0 12px; font-size:20px; color:#fff; }}
+    p {{ margin:0 0 18px; font-size:14px; line-height:1.55; color:#94a3b8; }}
+    a.btn {{ display:inline-block; background:#4f46e5; color:#fff; text-decoration:none; padding:10px 18px; border-radius:10px; font-weight:600; font-size:14px; margin-right:10px; }}
+    a.btn:hover {{ background:#6366f1; }}
+    a.sec {{ display:inline-block; color:#93c5fd; text-decoration:none; font-size:13px; }}
+    code {{ background:#0f172a; padding:2px 6px; border-radius:4px; color:#cbd5e1; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>CISO Assistant Sign-In Required</h1>
+    <p>{safe_msg}</p>
+    <p>Sign in to CISO Assistant (local account or Entra ID SSO) and open the orchestrator via the same-origin proxy URL <code>{safe_orch}</code>.</p>
+    <div>
+      <a class="btn" href="{safe_orch}">Open via CISO Assistant</a>
+      <a class="sec" href="{safe_login}">Go to CISO Assistant Login</a>
+    </div>
+  </div>
+</body>
+</html>"""
+        return Response(body, status=status_code, mimetype="text/html")
+
+    def _current_viewer() -> tuple[str | None, bool]:
+        ctx = utils.get_auth_context()
+        if ctx is None:
+            return None, True
+        return ctx.user_id, ctx.is_admin
+
+    def _current_user_public_dict() -> dict[str, Any]:
+        ctx = utils.get_auth_context()
+        if ctx is not None:
+            return ctx.to_public_dict()
+        return {
+            "id": "api_key",
+            "email": "",
+            "display_name": "Local API Key",
+            "is_admin": True,
+            "is_sso": False,
+            "is_local": True,
+            "is_auditee": False,
+            "roles": [],
+            "accessible_domains": [],
+            "auth_source": "api_key",
+        }
+
+    @app.before_request
+    def authenticate_request():
+        """Authenticate each incoming request using the user's CISO Assistant session.
+
+        Works identically for local accounts (test instance) and Entra ID SSO (prod instance)
+        because CISO Assistant sets the `token` Knox cookie on `/` for both login flows.
+        """
+        api_prefix = _get_safe_api_prefix()
+        g.api_prefix = api_prefix
+        g.auth_token_reset = None
+        g.auth_context = None
+
+        mode = app.config.get("AUTH_MODE", "auto")
+        login_url = _build_login_url(api_prefix)
+        is_api_route = request.path.startswith("/api/")
+
+        if mode == "api_key":
+            g.auth_token_reset = utils.set_auth_context(None)
+            return None
+
+        raw_token, token_source = _extract_request_token()
+
+        if raw_token:
+            status, ctx = utils.validate_user_token(raw_token, auth_source=token_source or "cookie")
+            if status == "ok" and ctx is not None:
+                # CSRF protection for cookie-authenticated mutating requests
+                if token_source == "cookie" and request.method in ("POST", "PUT", "PATCH", "DELETE"):
+                    sec_fetch_site = (request.headers.get("Sec-Fetch-Site") or "").strip().lower()
+                    if sec_fetch_site == "cross-site":
+                        return jsonify({"error": "Cross-site request rejected (CSRF protection)."}), 403
+                    origin_hdr = (request.headers.get("Origin") or request.headers.get("Referer") or "").strip()
+                    if origin_hdr:
+                        parsed_origin = urllib.parse.urlparse(origin_hdr)
+                        origin_host = (parsed_origin.netloc or "").lower()
+                        expected_host = (
+                            request.headers.get("X-Forwarded-Host") or request.host or ""
+                        ).split(",")[0].strip().lower()
+                        if origin_host and expected_host and origin_host != expected_host:
+                            return jsonify({"error": "Cross-origin request rejected (CSRF protection)."}), 403
+                g.auth_context = ctx
+                g.auth_token_reset = utils.set_auth_context(ctx)
+            elif status == "unreachable":
+                msg = "Unable to reach CISO Assistant to validate your session. Please retry shortly."
+                if is_api_route:
+                    return jsonify({"error": msg, "backend_unreachable": True}), 503
+                return _render_signin_required_html(login_url, msg, status_code=503)
+            else:
+                msg = "Your CISO Assistant session has expired or is invalid. Please sign in again."
+                if is_api_route:
+                    return jsonify({"error": msg, "auth_required": True, "login_url": login_url}), 401
+                if api_prefix:
+                    return redirect(login_url, code=302)
+                return _render_signin_required_html(login_url, msg, status_code=401)
+        else:
+            # No token presented: enforce session auth when in strict 'session' mode,
+            # when proxied behind Caddy (X-Forwarded-Prefix set), on non-loopback requests,
+            # or when no static API_TOKEN is configured.
+            require_session = (
+                mode == "session"
+                or bool(api_prefix)
+                or not _is_loopback_request()
+                or not bool(utils.API_TOKEN)
+            )
+            if require_session:
+                msg = "Authentication required. Please sign in to CISO Assistant."
+                if is_api_route:
+                    return jsonify({"error": msg, "auth_required": True, "login_url": login_url}), 401
+                if api_prefix:
+                    return redirect(login_url, code=302)
+                return _render_signin_required_html(login_url, msg, status_code=401)
+
+            # Local loopback fallback in 'auto' mode (dev / unit tests)
+            g.auth_token_reset = utils.set_auth_context(None)
+
+        # Enforce administrator role on local-server / global-admin endpoints
+        ctx = g.auth_context
+        endpoint = request.endpoint or ""
+        allowed_methods = _ADMIN_ONLY_ENDPOINTS.get(endpoint)
+        if allowed_methods and request.method in allowed_methods:
+            if ctx is not None and not ctx.is_admin:
+                return jsonify({
+                    "error": "Administrator privileges in CISO Assistant are required for this action.",
+                    "forbidden": True,
+                }), 403
+
+        return None
+
+    @app.teardown_request
+    def cleanup_auth_context(_exc=None):
+        reset_tok = getattr(g, "auth_token_reset", None)
+        if reset_tok is not None:
+            utils.reset_auth_context(reset_tok)
+            g.auth_token_reset = None
+
     @app.after_request
     def add_cache_headers(response):
-        """Prevent browser caching so UI updates and background themes reflect immediately."""
+        """Prevent browser caching so UI updates and user sessions never leak across accounts."""
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
         return response
+
+    # -----------------------------------------------------------------------
+    # Authentication Inspection & Logout Endpoints
+    # -----------------------------------------------------------------------
+
+    @app.route("/api/auth/me")
+    def api_auth_me():
+        """Return the currently authenticated user, roles, and auth mode."""
+        api_prefix = getattr(g, "api_prefix", "")
+        user_info = _current_user_public_dict()
+        return jsonify({
+            "authenticated": True,
+            "auth_mode": app.config.get("AUTH_MODE", "auto"),
+            "auth_source": user_info.get("auth_source", "api_key"),
+            "user": user_info,
+            "login_url": _build_login_url(api_prefix),
+            "logout_url": _build_logout_url(api_prefix),
+        })
+
+    @app.route("/api/auth/logout", methods=["POST"])
+    def api_auth_logout():
+        """Evict cached session validation and user-scoped caches before redirecting to CISO Assistant /logout."""
+        api_prefix = getattr(g, "api_prefix", "")
+        ctx = utils.get_auth_context()
+        if ctx is not None:
+            utils.evict_cached_token(ctx.token)
+            utils.clear_get_all_results_cache(user_scope=f"user:{ctx.user_id}")
+        invalidate_status_cache()
+        return jsonify({
+            "status": "ok",
+            "logout_url": _build_logout_url(api_prefix),
+            "login_url": _build_login_url(api_prefix),
+        })
 
     # -----------------------------------------------------------------------
     # Web UI Page
@@ -395,10 +713,17 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     @app.route("/")
     def index():
         """Render main Web UI dashboard."""
+        api_prefix = getattr(g, "api_prefix", "")
+        user_info = _current_user_public_dict()
         return render_template(
             "index.html",
             base_url=utils.BASE_URL,
             target_folder=getattr(manager, "folder_name", None) or EXAMPLE_FOLDER_NAME,
+            api_prefix=api_prefix,
+            current_user=user_info,
+            auth_mode=app.config.get("AUTH_MODE", "auto"),
+            login_url=_build_login_url(api_prefix),
+            logout_url=_build_logout_url(api_prefix),
         )
 
     # -----------------------------------------------------------------------
@@ -406,25 +731,36 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     # Status & Inventory Endpoints
     # -----------------------------------------------------------------------
 
-    _status_cache: dict[str, Any] = {"time": 0.0, "data": None}
+    _status_cache: dict[str, dict[str, Any]] = {}
     _status_lock = threading.Lock()
 
-    def invalidate_status_cache():
+    def invalidate_status_cache(all_users: bool = False):
+        scope = utils.get_current_user_cache_scope()
         with _status_lock:
-            _status_cache["time"] = 0.0
-            _status_cache["data"] = None
+            if all_users:
+                _status_cache.clear()
+            else:
+                _status_cache.pop(scope, None)
 
     @app.route("/api/status")
     def api_status():
-        """Retrieve deployment status across all applications."""
+        """Retrieve deployment status across all applications scoped to the authenticated user."""
         target_folder = getattr(manager, "folder_name", None) or EXAMPLE_FOLDER_NAME
-        wait_sec = float(request.args.get("wait", 0.0))
+        raw_wait = request.args.get("wait", "0.0")
+        try:
+            wait_sec = float(raw_wait)
+        except (TypeError, ValueError):
+            return jsonify({"error": f"Invalid 'wait' query parameter: '{raw_wait}'."}), 400
+        wait_sec = max(0.0, min(wait_sec, 10.0))
         force = request.args.get("refresh", "").lower() in ("1", "true")
+        cache_scope = utils.get_current_user_cache_scope()
+        user_info = _current_user_public_dict()
 
         now = time.time()
         with _status_lock:
-            if not force and wait_sec == 0 and _status_cache["data"] and (now - _status_cache["time"] < 4.0):
-                return jsonify(_status_cache["data"])
+            cached_entry = _status_cache.get(cache_scope)
+            if not force and wait_sec == 0 and cached_entry and cached_entry.get("data") and (now - cached_entry["time"] < 4.0):
+                return jsonify(cached_entry["data"])
 
         connected, conn_msg = manager.test_connection()
         if not connected:
@@ -433,6 +769,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                 "message": conn_msg,
                 "base_url": utils.BASE_URL,
                 "folder_name": target_folder,
+                "current_user": user_info,
                 "applications": [],
                 "installed_frameworks": [],
                 "available_frameworks": manager.get_available_frameworks(installed_only=False),
@@ -493,6 +830,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             "message": conn_msg,
             "base_url": utils.BASE_URL,
             "folder_name": target_folder,
+            "current_user": user_info,
             "applications": status_list,
             "installed_frameworks": installed_fws,
             "available_frameworks": manager.get_available_frameworks(installed_only=False),
@@ -511,8 +849,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             },
         }
         with _status_lock:
-            _status_cache["time"] = time.time()
-            _status_cache["data"] = payload
+            _status_cache[cache_scope] = {"time": time.time(), "data": payload}
         return jsonify(payload)
 
     @app.route("/api/domains", methods=["GET", "POST"])
@@ -520,9 +857,9 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         """Retrieve or create organizational domains/folders in CISO Assistant."""
         if request.method == "POST":
             payload = request.get_json() or {}
-            name = payload.get("name", "").strip()
-            description = payload.get("description", "").strip() or None
-            parent_domain = payload.get("parent_domain", "").strip() or None
+            name = (payload.get("name") or "").strip()
+            description = (payload.get("description") or "").strip() or None
+            parent_domain = (payload.get("parent_domain") or "").strip() or None
 
             if not name:
                 return jsonify({"error": "Domain name is required."}), 400
@@ -535,6 +872,8 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                     parent_folder_id=parent_domain,
                     create_iam_groups=True,
                 )
+                if res is None:
+                    raise RuntimeError(f"Failed to create domain '{name}' (empty API response).")
                 if isinstance(res, dict) and res.get("error"):
                     raise RuntimeError(res.get("details") or res.get("error"))
                 dom_id = res.get("id") if isinstance(res, dict) else (res.get_id() if hasattr(res, "get_id") else str(res))
@@ -603,6 +942,8 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                 backup_type=backup_type,
                 force_reload=force_reload,
             )
+            if isinstance(res, dict) and res.get("success") is False:
+                raise RuntimeError(res.get("error") or res.get("message") or f"Failed to load framework '{target}'.")
             b = res.get("backup", {})
             if b.get("backup_created"):
                 print(f"[BACKUP] Pre-operation backup saved: {b.get('filename')} ({b.get('size_formatted')})")
@@ -630,6 +971,8 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                 backup_first=backup_first,
                 backup_type=backup_type,
             )
+            if isinstance(res, dict) and res.get("success") is False:
+                raise RuntimeError(res.get("error") or res.get("message") or f"Failed to unload framework '{target}'.")
             print(f"[SUCCESS] {res.get('message', 'Framework unloaded.')}")
             return res
 
@@ -647,14 +990,16 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
 
     @app.route("/api/tasks")
     def api_tasks():
-        """List active and recent background tasks."""
-        return jsonify(TASK_MANAGER.list_tasks())
+        """List active and recent background tasks visible to the current user."""
+        viewer_id, is_admin = _current_viewer()
+        return jsonify(TASK_MANAGER.list_tasks(viewer_id=viewer_id, is_admin=is_admin))
 
     @app.route("/api/tasks/<task_id>")
     def api_task_status(task_id: str):
         """Get status and logs for a specific task."""
         offset = int(request.args.get("offset", 0))
-        info = TASK_MANAGER.get_task(task_id)
+        viewer_id, is_admin = _current_viewer()
+        info = TASK_MANAGER.get_task(task_id, viewer_id=viewer_id, is_admin=is_admin)
         if not info:
             abort(404, description=f"Task '{task_id}' not found.")
 
@@ -664,6 +1009,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             "id": info["id"],
             "name": info["name"],
             "status": info["status"],
+            "owner_email": info.get("owner_email") or "",
             "queued_at": info.get("queued_at"),
             "started_at": info["started_at"],
             "finished_at": info["finished_at"],
@@ -677,8 +1023,9 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     @app.route("/api/tasks/<task_id>/stream")
     def api_task_stream(task_id: str):
         """Server-Sent Events (SSE) stream for live task log output."""
+        viewer_id, is_admin = _current_viewer()
         task_info = TASK_MANAGER.tasks.get(task_id)
-        if not task_info:
+        if not task_info or not TASK_MANAGER.can_access_task(task_info, viewer_id=viewer_id, is_admin=is_admin):
             abort(404, description="Task not found")
 
         def event_generator():
@@ -705,17 +1052,23 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
 
                 time.sleep(0.2)
 
-        return Response(event_generator(), mimetype="text/event-stream")
+        return Response(
+            event_generator(),
+            mimetype="text/event-stream",
+            headers={"X-Accel-Buffering": "no"},
+        )
 
     @app.route("/api/queue")
     def api_queue():
-        """Retrieve current background task queue status and pending items."""
-        return jsonify(TASK_MANAGER.get_queue_status())
+        """Retrieve current background task queue status and pending items visible to the current user."""
+        viewer_id, is_admin = _current_viewer()
+        return jsonify(TASK_MANAGER.get_queue_status(viewer_id=viewer_id, is_admin=is_admin))
 
     @app.route("/api/queue/clear", methods=["POST"])
     def api_queue_clear():
-        """Clear all pending tasks from the queue."""
-        cleared = TASK_MANAGER.clear_queue()
+        """Clear pending tasks from the queue (own tasks for non-admins, all for admins)."""
+        viewer_id, is_admin = _current_viewer()
+        cleared = TASK_MANAGER.clear_queue(viewer_id=viewer_id, is_admin=is_admin)
         return jsonify({"cleared": cleared, "message": f"Cleared {cleared} pending task(s) from queue."})
 
     # -----------------------------------------------------------------------
@@ -810,19 +1163,30 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     def api_audit_demo():
         """Create an unanswered application audit demo assigned to a user."""
         payload = request.get_json() or {}
-        app_name = payload.get("app_name", "App-Audit-Demo").strip()
+        app_name = (payload.get("app_name") or "App-Audit-Demo").strip()
         user_email = (payload.get("respondent_email") or payload.get("user_email") or "").strip()
         control_owner_email = (payload.get("control_owner_email") or payload.get("owner_email") or "").strip() or None
-        first_name = payload.get("first_name", "").strip()
-        last_name = payload.get("last_name", "").strip()
+        risk_approver_email = (
+            payload.get("risk_approver_email")
+            or payload.get("approver_email")
+            or payload.get("ciso_email")
+            or ""
+        ).strip() or None
+        risk_approver_role = (payload.get("risk_approver_role") or "ciso").strip().lower()
+        first_name = (payload.get("first_name") or "").strip()
+        last_name = (payload.get("last_name") or "").strip()
         is_third_party = bool(payload.get("is_third_party", False))
-        framework = payload.get("framework", "").strip()
+        framework = (payload.get("framework") or "").strip()
         target_domain = payload.get("domain")
 
         if not user_email or "@" not in user_email:
             return jsonify({"error": "A valid respondent 'user_email' is required."}), 400
         if control_owner_email and "@" not in control_owner_email:
             return jsonify({"error": "If provided, 'control_owner_email' must be a valid email address."}), 400
+        if risk_approver_email and "@" not in risk_approver_email:
+            return jsonify({"error": "If provided, 'risk_approver_email' must be a valid email address."}), 400
+        if risk_approver_email and risk_approver_role not in {"approver", "ciso", "global_ciso"}:
+            return jsonify({"error": "Invalid 'risk_approver_role'. Expected 'ciso', 'approver', or 'global_ciso'."}), 400
 
         # Check installed frameworks before initiating audit task
         installed_fws = manager.get_installed_frameworks()
@@ -869,12 +1233,21 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             }
             if control_owner_email:
                 call_kwargs["control_owner_email"] = control_owner_email
+            if risk_approver_email:
+                call_kwargs["risk_approver_email"] = risk_approver_email
+                call_kwargs["risk_approver_role"] = risk_approver_role
             res = manager.create_application_for_audit(**call_kwargs)
             print(f"     [OK] Application: {res.get('app_name')}")
             print(f"     [OK] Domain: {res.get('domain_name')}")
             print(f"     [OK] Respondent: {res.get('user_email')} (User Created: {res.get('user_created')})")
             if res.get("control_owner_email"):
                 print(f"     [OK] Control Owner: {res.get('control_owner_email')} (User Created: {res.get('control_owner_created', False)})")
+            if res.get("risk_approver_email"):
+                added_str = ", ".join(res.get("risk_approver_added_groups") or []) or "already granted"
+                print(
+                    f"     [OK] Risk Approver / CISO: {res.get('risk_approver_email')} "
+                    f"(role={res.get('risk_approver_role')}, groups={added_str})"
+                )
             print(f"     [OK] Perimeter: {res.get('perimeter_id')}")
             print(f"     [OK] Assessment: {res.get('compliance_assessment_name')}")
             print(f"     [OK] Assignment: {res.get('assignment_id')}")
@@ -1023,7 +1396,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     def api_generate_risks():
         """Generate Applied Controls and Risk Scenarios for an application."""
         payload = request.get_json() or {}
-        app_name = payload.get("app_name", "").strip()
+        app_name = (payload.get("app_name") or "").strip()
         answers_source = payload.get("answers_source", "live")  # live, profile, custom
         profile_id = payload.get("profile_id")
         custom_yaml_path = payload.get("custom_yaml_path")
@@ -1354,6 +1727,185 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         except Exception as exc:
             return jsonify({"error": str(exc)}), 500
 
+    @app.route("/api/risk-acceptances", methods=["GET"])
+    def api_risk_acceptances_list():
+        """List formal Risk Acceptances across the workspace or for a specific ?app_name=."""
+        app_name_clean = str(request.args.get("app_name") or "").strip() or None
+        as_of_date = str(request.args.get("as_of_date") or "").strip() or None
+        if as_of_date:
+            from datetime import date as _date
+            try:
+                _date.fromisoformat(as_of_date[:10])
+            except ValueError:
+                return jsonify({"error": f"Invalid 'as_of_date' value '{as_of_date}'. Expected YYYY-MM-DD."}), 400
+        try:
+            res = manager.get_risk_acceptances(app_name=app_name_clean, as_of_date=as_of_date)
+            return jsonify(res)
+        except ValueError as ve:
+            msg = str(ve)
+            status_code = 404 if "not found" in msg.lower() else 400
+            return jsonify({"error": msg}), status_code
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
+
+    @app.route("/api/risk-acceptances/<path:app_name>", methods=["GET"])
+    def api_risk_acceptances_get(app_name: str):
+        """List formal Risk Acceptances and Risk Scenarios for a specific application."""
+        app_name_clean = str(app_name or "").strip()
+        as_of_date = str(request.args.get("as_of_date") or "").strip() or None
+        if not app_name_clean:
+            return jsonify({"error": "Missing 'app_name' parameter."}), 400
+        if as_of_date:
+            from datetime import date as _date
+            try:
+                _date.fromisoformat(as_of_date[:10])
+            except ValueError:
+                return jsonify({"error": f"Invalid 'as_of_date' value '{as_of_date}'. Expected YYYY-MM-DD."}), 400
+        try:
+            res = manager.get_risk_acceptances(app_name=app_name_clean, as_of_date=as_of_date)
+            return jsonify(res)
+        except ValueError as ve:
+            msg = str(ve)
+            status_code = 404 if "not found" in msg.lower() else 400
+            return jsonify({"error": msg}), status_code
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
+
+    @app.route("/api/risk-approvers", methods=["GET", "POST"])
+    def api_risk_approvers():
+        """List domain Risk Acceptance approvers (GET) or grant CISO / Approver permissions (POST)."""
+        if request.method == "GET":
+            domain_name = str(request.args.get("domain") or "").strip() or None
+            app_name = str(request.args.get("app_name") or "").strip() or None
+            try:
+                res = manager.get_domain_approvers(domain_name=domain_name, app_name=app_name)
+                return jsonify(res)
+            except ValueError as ve:
+                return jsonify({"error": str(ve)}), 400
+            except Exception as exc:
+                return jsonify({"error": str(exc)}), 500
+
+        payload = request.get_json() or {}
+        user_email = str(
+            payload.get("email")
+            or payload.get("user_email")
+            or payload.get("approver_email")
+            or ""
+        ).strip()
+        if not user_email or "@" not in user_email:
+            return jsonify({"error": "A valid 'email' address is required."}), 400
+        domain_name = str(payload.get("domain") or payload.get("domain_name") or "").strip() or None
+        app_name = str(payload.get("app_name") or "").strip() or None
+        role_profile = str(payload.get("role_profile") or payload.get("role") or "ciso").strip().lower()
+        first_name = str(payload.get("first_name") or "").strip()
+        last_name = str(payload.get("last_name") or "").strip()
+        try:
+            res = manager.provision_risk_approver(
+                user_email=user_email,
+                domain_name=domain_name,
+                app_name=app_name,
+                role_profile=role_profile,
+                first_name=first_name,
+                last_name=last_name,
+            )
+            return jsonify(res)
+        except ValueError as ve:
+            return jsonify({"error": str(ve)}), 400
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
+
+    @app.route("/api/risk-acceptances", methods=["POST"])
+    def api_risk_acceptances_post():
+        """Create or update a formal Risk Acceptance for an application's Risk Scenarios."""
+        payload = request.get_json() or {}
+        acceptance_id = str(payload.get("acceptance_id") or "").strip() or None
+        app_name = str(payload.get("app_name") or "").strip()
+
+        try:
+            grant_approver_role = payload.get("grant_approver_role", True)
+            if isinstance(grant_approver_role, str):
+                grant_approver_role = grant_approver_role.strip().lower() not in {"false", "0", "no"}
+            else:
+                grant_approver_role = bool(grant_approver_role)
+            approver_role_profile = str(payload.get("approver_role_profile") or "approver").strip().lower()
+
+            if acceptance_id:
+                scenario_ids = payload.get("scenario_ids")
+                if isinstance(scenario_ids, str):
+                    scenario_ids = [s.strip() for s in scenario_ids.split(",") if s.strip()]
+                res = manager.update_risk_acceptance(
+                    acceptance_id=acceptance_id,
+                    app_name=app_name or None,
+                    name=payload.get("name"),
+                    scenario_ids=scenario_ids,
+                    approver_email=payload.get("approver_email"),
+                    expiry_date=payload.get("expiry_date"),
+                    justification=payload.get("justification"),
+                    description=payload.get("description"),
+                    submit=payload.get("submit"),
+                    grant_approver_role=grant_approver_role,
+                    approver_role_profile=approver_role_profile,
+                )
+            else:
+                if not app_name:
+                    return jsonify({"error": "Missing 'app_name' parameter."}), 400
+                scenario_ids = payload.get("scenario_ids")
+                if isinstance(scenario_ids, str):
+                    scenario_ids = [s.strip() for s in scenario_ids.split(",") if s.strip()]
+                res = manager.create_risk_acceptance(
+                    app_name=app_name,
+                    name=str(payload.get("name") or "").strip(),
+                    scenario_ids=list(scenario_ids) if scenario_ids else None,
+                    approver_email=str(payload.get("approver_email") or "").strip() or None,
+                    expiry_date=str(payload.get("expiry_date") or "").strip() or None,
+                    justification=str(payload.get("justification") or "").strip(),
+                    description=str(payload.get("description") or "").strip(),
+                    submit=bool(payload.get("submit", False)),
+                    auto_accept=bool(payload.get("auto_accept", False)),
+                    grant_approver_role=grant_approver_role,
+                    approver_role_profile=approver_role_profile,
+                )
+            return jsonify(res)
+        except ValueError as ve:
+            msg = str(ve)
+            status_code = 404 if "not found" in msg.lower() else 400
+            return jsonify({"error": msg}), status_code
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
+
+    @app.route("/api/risk-acceptances/<acceptance_id>/<action>", methods=["POST"])
+    def api_risk_acceptances_transition(acceptance_id: str, action: str):
+        """Transition a Risk Acceptance (submit, accept, reject, revoke, draft)."""
+        payload = request.get_json(silent=True) or {}
+        app_name = str(payload.get("app_name") or "").strip() or None
+        try:
+            res = manager.transition_risk_acceptance(
+                acceptance_id=acceptance_id,
+                action=action,
+                app_name=app_name,
+            )
+            return jsonify(res)
+        except ValueError as ve:
+            msg = str(ve)
+            status_code = 404 if "not found" in msg.lower() else 400
+            return jsonify({"error": msg}), status_code
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
+
+    @app.route("/api/risk-acceptances/<acceptance_id>", methods=["DELETE"])
+    def api_risk_acceptances_delete(acceptance_id: str):
+        """Delete a Risk Acceptance by UUID."""
+        app_name = str(request.args.get("app_name") or "").strip() or None
+        try:
+            res = manager.delete_risk_acceptance(acceptance_id=acceptance_id, app_name=app_name)
+            return jsonify(res)
+        except ValueError as ve:
+            msg = str(ve)
+            status_code = 404 if "not found" in msg.lower() else 400
+            return jsonify({"error": msg}), status_code
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
+
     @app.route("/api/go-live-readiness/<path:app_name>", methods=["GET"])
     def api_go_live_readiness_get(app_name: str):
         """Synchronous read-only tiered Go-Live readiness check for live UI inspection."""
@@ -1561,7 +2113,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     def api_link_controls():
         """Link active and planned controls to risk scenarios."""
         payload = request.get_json() or {}
-        target = payload.get("target", "all").strip()
+        target = (payload.get("target") or "all").strip()
 
         def _job():
             if target == "all":
@@ -1587,7 +2139,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     def api_remove():
         """Remove example applications from CISO Assistant."""
         payload = request.get_json() or {}
-        target = payload.get("target", "all").strip()
+        target = (payload.get("target") or "all").strip()
 
         def _job():
             if target == "all":
@@ -1735,25 +2287,36 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         task_id = TASK_MANAGER.create_task(f"Create {b_type.capitalize()} Backup", _job)
         return jsonify({"task_id": task_id, "message": f"Backup creation ({b_type}) started."})
 
+    def _resolve_backup_path(filename: str) -> tuple[Path | None, str]:
+        safe_name = secure_filename((filename or "").strip())
+        if not safe_name:
+            return None, ""
+        b_dir = manager.backup_manager.get_backup_dir()
+        for candidate in (b_dir / safe_name, b_dir / "framework_snapshots" / safe_name):
+            if candidate.exists() and not candidate.is_dir():
+                return candidate, safe_name
+        return None, safe_name
+
     @app.route("/api/backups/inspect/<filename>")
     def api_backup_inspect(filename: str):
-        """Inspect a specific backup file."""
-        safe_name = secure_filename(filename)
-        b_dir = manager.backup_manager.get_backup_dir()
-        target = b_dir / safe_name
-        if not target.exists():
+        """Inspect a specific backup file (supports top-level backups and framework_snapshots/)."""
+        target, safe_name = _resolve_backup_path(filename)
+        if not safe_name:
+            return jsonify({"error": "Invalid backup filename."}), 400
+        if not target:
             abort(404, description=f"Backup file '{safe_name}' not found.")
         stat = manager.inspect_backup(target)
         return jsonify(stat)
 
     @app.route("/api/backups/download/<filename>")
     def api_backup_download(filename: str):
-        """Download a backup file."""
-        safe_name = secure_filename(filename)
-        b_dir = manager.backup_manager.get_backup_dir()
-        if not (b_dir / safe_name).exists():
+        """Download a backup file (supports top-level backups and framework_snapshots/)."""
+        target, safe_name = _resolve_backup_path(filename)
+        if not safe_name:
+            return jsonify({"error": "Invalid backup filename."}), 400
+        if not target:
             abort(404, description=f"Backup file '{safe_name}' not found.")
-        return send_from_directory(str(b_dir.resolve()), safe_name, as_attachment=True)
+        return send_from_directory(str(target.parent.resolve()), target.name, as_attachment=True)
 
     @app.route("/api/backups/upload", methods=["POST"])
     def api_backup_upload():
@@ -1783,12 +2346,11 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     def api_backup_restore():
         """Restore workspace state from a backup file."""
         payload = request.get_json() or {}
-        filename = payload.get("filename", "").strip()
-        safe_name = secure_filename(filename)
-        b_dir = manager.backup_manager.get_backup_dir()
-        target = b_dir / safe_name
-
-        if not target.exists():
+        filename = (payload.get("filename") or "").strip()
+        target, safe_name = _resolve_backup_path(filename)
+        if not safe_name:
+            return jsonify({"error": "Invalid backup filename."}), 400
+        if not target:
             return jsonify({"error": f"Backup file '{safe_name}' not found."}), 404
 
         stat = manager.inspect_backup(target)
@@ -1829,16 +2391,11 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     @app.route("/api/backups/<filename>", methods=["DELETE"])
     def api_backup_delete(filename: str):
         """Safely delete a backup file."""
-        safe_name = secure_filename(filename)
-        b_dir = manager.backup_manager.get_backup_dir()
-        target = b_dir / safe_name
-        if not target.exists():
-            # Check framework_snapshots subdir
-            target_fw = b_dir / "framework_snapshots" / safe_name
-            if target_fw.exists():
-                target = target_fw
-            else:
-                abort(404, description=f"Backup file '{safe_name}' not found.")
+        target, safe_name = _resolve_backup_path(filename)
+        if not safe_name:
+            return jsonify({"error": "Invalid backup filename."}), 400
+        if not target:
+            abort(404, description=f"Backup file '{safe_name}' not found.")
         try:
             target.unlink()
             return jsonify({"message": f"Backup '{safe_name}' deleted successfully."})
@@ -1873,18 +2430,15 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     def api_framework_snapshot_restore():
         """Restore or migrate questionnaire answers from a framework snapshot."""
         payload = request.get_json() or {}
-        filename = payload.get("filename", "").strip()
+        filename = (payload.get("filename") or "").strip()
         dry_run = payload.get("dry_run", False)
         ca_id = payload.get("compliance_assessment_id")
         remap_rules = payload.get("remap_rules")
 
-        safe_name = secure_filename(filename)
-        b_dir = manager.backup_manager.get_backup_dir()
-        target = b_dir / safe_name
-        if not target.exists():
-            target = b_dir / "framework_snapshots" / safe_name
-
-        if not target.exists():
+        target, safe_name = _resolve_backup_path(filename)
+        if not safe_name:
+            return jsonify({"error": "Invalid framework snapshot filename."}), 400
+        if not target:
             return jsonify({"error": f"Framework snapshot file '{safe_name}' not found."}), 404
 
         def _job():
@@ -1908,22 +2462,21 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     def api_framework_snapshot_diff():
         """Diff two framework snapshots or compare snapshot against live state."""
         payload = request.get_json() or {}
-        snap_a = payload.get("snapshot_a", "").strip()
-        snap_b = payload.get("snapshot_b", "live").strip()
+        snap_a = (payload.get("snapshot_a") or "").strip()
+        snap_b = (payload.get("snapshot_b") or "live").strip()
 
-        b_dir = manager.backup_manager.get_backup_dir()
-        path_a = b_dir / secure_filename(snap_a)
-        if not path_a.exists():
-            path_a = b_dir / "framework_snapshots" / secure_filename(snap_a)
-        if not path_a.exists():
+        path_a, safe_a = _resolve_backup_path(snap_a)
+        if not safe_a:
+            return jsonify({"error": "Invalid snapshot_a filename."}), 400
+        if not path_a:
             return jsonify({"error": f"Snapshot A '{snap_a}' not found."}), 404
 
         path_b = None
         if snap_b and snap_b.lower() != "live":
-            path_b = b_dir / secure_filename(snap_b)
-            if not path_b.exists():
-                path_b = b_dir / "framework_snapshots" / secure_filename(snap_b)
-            if not path_b.exists():
+            path_b, safe_b = _resolve_backup_path(snap_b)
+            if not safe_b:
+                return jsonify({"error": "Invalid snapshot_b filename."}), 400
+            if not path_b:
                 return jsonify({"error": f"Snapshot B '{snap_b}' not found."}), 404
 
         diff = manager.diff_framework_snapshots(path_a, path_b)
@@ -2043,5 +2596,5 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
 
 if __name__ == "__main__":
     flask_app = create_app()
-    flask_app.run(host="127.0.0.1", port=5000, debug=True)
+    flask_app.run(host="0.0.0.0", port=5000, debug=True)
 

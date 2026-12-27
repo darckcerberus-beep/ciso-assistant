@@ -362,7 +362,7 @@ expected_evaluation:
   impact_level: 1
   confidentiality_impact: 1
   availability_impact: 1
-  scenario_count: 5
+  scenario_count: 7
   excluded_scenarios:
     - Software supply chain compromise and tampering
     - Sub-processor data leakage and supply chain failure
@@ -409,6 +409,24 @@ expected_risk_scenarios:
 
   - scenario: Vendor governance and compliance assurance failure
     likelihood_requirement: GOV.01
+    likelihood_score: 0
+    scaled_likelihood: 4
+    scaled_impact: 1
+    matrix_risk_id: 1
+    risk_level: 2
+    control_priority: 3
+
+  - scenario: Vendor infrastructure and perimeter compromise
+    likelihood_requirement: INF.02
+    likelihood_score: 50
+    scaled_likelihood: 3
+    scaled_impact: 1
+    matrix_risk_id: 1
+    risk_level: 2
+    control_priority: 3
+
+  - scenario: Compromise of vendor application and API interfaces
+    likelihood_requirement: APP.01
     likelihood_score: 0
     scaled_likelihood: 4
     scaled_impact: 1

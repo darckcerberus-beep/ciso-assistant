@@ -1,0 +1,119 @@
+# Bug-Hunt Example 2: Multi-Track Delegated Internal Custom App with Non-SaaS q2="No"
+# Exposes:
+#   1. _check_dep_match cross-node collision: answering access_control_and_rbac:q2 = "No" on a Custom
+#      Internal app falsely matches saas_contract_compliance:q2 and triggers 'saas_uncertified'!
+#   2. _get_node_choices discarding question URN dict keys: answering "I can answer this track" on
+#      hosting:q4 alone falsely triggers ALL 7 AppSec tracks.
+#   3. candidate_dependencies omitting delegate contact details because hosting:q1 is processed before
+#      hosting:q5_delegate / q7_delegate.
+application:
+  order: 202
+  id: example_multi_track_delegation_and_cross_node_q2
+  name: Example-Delegated-Custom-Internal
+  label: "Example-Delegated-Custom-Internal (Confidential / Custom Internal / Multi-Track Delegation + Non-SaaS q2=No)"
+  description: >
+    Existing internal custom application where the application owner answers Baseline directly,
+    delegates Custom Software to an engineering lead (email) and Infrastructure to the platform
+    team (team name), and answers 'No' to IGA integration (access_control_and_rbac:q2).
+  classification: Confidential
+  hosting: Custom software
+  compliance_target: Multi-Track Delegation Edge Case
+  expected_risk: Medium
+  framework_ref: appsec
+  framework_name: Application Security Assessment Framework (AppSec)
+  framework_yaml: YML/appsec.yml
+  user:
+    email: app.owner@example-corp.com
+    first_name: Lucas
+    last_name: Owner
+answers:
+- requirement: application_lifecycle
+  question: What is the current lifecycle stage of the application?
+  answer: Existing app
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated business contact? (Designated business owner or product sponsor accountable for business processes, functionality, and risk acceptance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated IT contact? (Technical lead or engineer responsible for maintenance, infrastructure, deployment, and operational support)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated data owner? (Data steward or governance officer responsible for information classification, access authorization, and regulatory compliance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is the information about stakeholders updated in LeanIX / CMDB? (Stakeholder assignments registered and kept current in the enterprise inventory or service catalog)
+  answer: 'Yes'
+  result: compliant
+- requirement: data_classification
+  question: What primary category of retail, commercial, or operational data is handled by the application?
+  answer: Confidential commercial, merchant, or customer data (e.g. supplier purchase costs and margins, unreleased pricing strategies, detailed inventory forecasts, customer support conversations, order & return records)
+  result: compliant
+- requirement: data_classification
+  question: What would be the estimated business, legal, or operational impact if the application's data were exposed, breached, or leaked?
+  answer: Moderate to severe harm (Loss of competitive advantage, supplier disputes, customer churn, breach of commercial contracts, or standard regulatory scrutiny)
+  result: compliant
+- requirement: data_classification
+  question: What category of personal data is processed by the application under GDPR?
+  answer: Contact data of employees
+  result: compliant
+- requirement: data_classification
+  question: What is the volume of data subjects (individuals) whose personal data is processed?
+  answer: Low volume (Fewer than 1,000 individuals / data subjects)
+  result: compliant
+- requirement: availability_classification
+  question: What is the required operational availability tier and Maximum Tolerable Downtime (MTD) for the application?
+  answer: Medium / Standard Business (Outage 24-72 hours tolerable; internal back-office workflows with manual workarounds)
+  result: compliant
+- requirement: hosting
+  question: What is the delivery and hosting model of the application?
+  answer: Custom software created and deployed by my teams (In-house development)
+  result: compliant
+- requirement: hosting
+  question: Who are the intended users and what is the network exposure of the application?
+  answer: Internal network / M2M systems only (no remote or Internet access)
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Application Security Baseline track (SSO federation, administrative MFA, and Role-Based Access Control [RBAC]), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Custom Software Track (code-level session management, input validation, output encoding, debug suppression, and CI/CD SAST/DAST/SCA pipelines), or does somebody else have to?
+  answer: Somebody else has to answer this track
+  result: compliant
+- requirement: hosting
+  question: Who should answer the Custom Software Track? (Provide name, email, or team)
+  answer: dev.lead@example-corp.com
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Infrastructure & Hosting Security Track (secrets vault management, encryption at rest/transit, SIEM logging, backup & DR, and host OS patching), or does somebody else have to?
+  answer: Somebody else has to answer this track
+  result: compliant
+- requirement: hosting
+  question: Who should answer the Infrastructure & Hosting Security Track? (Provide name, email, or team)
+  answer: Platform SRE Team
+  result: compliant
+- requirement: access_control_and_rbac
+  question: Have you defined roles and permissions for the application? (Is access controlled via granular roles (RBAC/ABAC) enforcing least privilege across all business functions and APIs?)
+  answer: 'Yes'
+  result: compliant
+- requirement: access_control_and_rbac
+  question: Is the application integrated with the enterprise Identity Governance and Administration (IGA) solution (such as SailPoint) for centralized user lifecycle, role management, and automated provisioning/deprovisioning?
+  answer: 'No'
+  result: non_compliant
+  observation: Non-SaaS q2='No' must NOT trigger 'saas_uncertified'.
+- requirement: access_control_and_rbac
+  question: Are user entitlements and privileged permissions reviewed and recertified on a periodic basis via formal recertification campaigns (e.g., SailPoint certification campaigns at least annually for standard users, biannually for privileged accounts)?
+  answer: 'Yes'
+  result: compliant
+expected_evaluation:
+  impact_level: 3
+  availability_impact: 2
+  forbidden_triggered_igs:
+  - saas_app
+  - saas_uncertified
+  - cots_app
+  - internet_facing
+  - internal_internet_exposed

@@ -592,7 +592,7 @@ class TestImplementationGroupsTriggeredByOthers(unittest.TestCase):
         always_selectable = [g["ref_id"] for g in res["always_selectable_groups"]]
         hidden = [g["ref_id"] for g in res["hidden_groups"]]
 
-        self.assertEqual(always_selectable, ["info"])
+        self.assertEqual(always_selectable, ["info", "lifecycle_selection"])
         self.assertIn("baseline", hidden)
         self.assertIn("custom_app", hidden)
         self.assertIn("cots_app", hidden)
@@ -648,8 +648,8 @@ class TestImplementationGroupsTriggeredByOthers(unittest.TestCase):
         triggered = [g["ref_id"] for g in res_initial["triggered_groups"]]
         visible = [g["ref_id"] for g in res_initial["visible_groups"]]
 
-        self.assertEqual(always_selectable, ["info"])
-        self.assertEqual(visible, ["info"])
+        self.assertEqual(always_selectable, ["info", "lifecycle_selection"])
+        self.assertEqual(visible, ["info", "lifecycle_selection"])
         self.assertEqual(len(triggered), 0)
         self.assertIn("custom_app", hidden)
         self.assertIn("cots_app", hidden)
@@ -673,7 +673,7 @@ class TestImplementationGroupsTriggeredByOthers(unittest.TestCase):
         custom_answers = {
             "hosting": {
                 "q1": "Custom software created and deployed by my teams (In-house development)",
-                "q2": "Internet-facing (Public Web / Mobile API)",
+                "q2": "Public / External users (B2C customers, B2B partners, or public APIs) — Internet-facing",
             },
         }
         res_custom = determine_implementation_groups_triggered_by_others("appsec", answers=custom_answers)
@@ -787,48 +787,48 @@ class TestImplementationGroupsTriggeredByOthers(unittest.TestCase):
         expected_cases = {
             "test_data/app_manual_custom_internal.yml": {
                 "name": "App-Manual-Custom-Internal",
-                "visible_igs": {"info", "baseline", "custom_app", "infra"},
-                "hidden_igs": {"cots_app", "internet_facing", "saas_app", "saas_uncertified"},
+                "visible_igs": {"info", "lifecycle_selection", "existing_app", "baseline", "custom_app", "infra"},
+                "hidden_igs": {"cots_app", "internal_internet_exposed", "internet_facing", "new_app", "saas_app", "saas_uncertified"},
                 "node_count": 22,
                 "scenario_count": 19,
                 "excluded_scenario_count": 25,
             },
             "test_data/app_manual_custom_internet.yml": {
                 "name": "App-Manual-Custom-Internet",
-                "visible_igs": {"info", "baseline", "custom_app", "infra", "internet_facing"},
-                "hidden_igs": {"cots_app", "saas_app", "saas_uncertified"},
-                "node_count": 25,
+                "visible_igs": {"info", "lifecycle_selection", "existing_app", "baseline", "custom_app", "infra", "internet_facing"},
+                "hidden_igs": {"cots_app", "internal_internet_exposed", "new_app", "saas_app", "saas_uncertified"},
+                "node_count": 24,
                 "scenario_count": 21,
                 "excluded_scenario_count": 23,
             },
             "test_data/app_manual_cots_internal.yml": {
                 "name": "App-Manual-COTS-Internal",
-                "visible_igs": {"info", "baseline", "cots_app", "infra"},
-                "hidden_igs": {"custom_app", "internet_facing", "saas_app", "saas_uncertified"},
+                "visible_igs": {"info", "lifecycle_selection", "existing_app", "baseline", "cots_app", "infra"},
+                "hidden_igs": {"custom_app", "internal_internet_exposed", "internet_facing", "new_app", "saas_app", "saas_uncertified"},
                 "node_count": 18,
                 "scenario_count": 15,
                 "excluded_scenario_count": 29,
             },
             "test_data/app_manual_cots_internet.yml": {
                 "name": "App-Manual-COTS-Internet",
-                "visible_igs": {"info", "baseline", "cots_app", "infra", "internet_facing"},
-                "hidden_igs": {"custom_app", "saas_app", "saas_uncertified"},
-                "node_count": 21,
+                "visible_igs": {"info", "lifecycle_selection", "existing_app", "baseline", "cots_app", "infra", "internet_facing"},
+                "hidden_igs": {"custom_app", "internal_internet_exposed", "new_app", "saas_app", "saas_uncertified"},
+                "node_count": 20,
                 "scenario_count": 17,
                 "excluded_scenario_count": 27,
             },
             "test_data/app_manual_saas_certified.yml": {
                 "name": "App-Manual-SaaS-Certified",
-                "visible_igs": {"info", "baseline", "saas_app"},
-                "hidden_igs": {"custom_app", "cots_app", "infra", "internet_facing", "saas_uncertified"},
+                "visible_igs": {"info", "lifecycle_selection", "existing_app", "baseline", "saas_app"},
+                "hidden_igs": {"custom_app", "cots_app", "infra", "internal_internet_exposed", "internet_facing", "new_app", "saas_uncertified"},
                 "node_count": 13,
                 "scenario_count": 10,
                 "excluded_scenario_count": 34,
             },
             "test_data/app_manual_saas_uncertified.yml": {
                 "name": "App-Manual-SaaS-Uncertified",
-                "visible_igs": {"info", "baseline", "saas_app", "saas_uncertified"},
-                "hidden_igs": {"custom_app", "cots_app", "infra", "internet_facing"},
+                "visible_igs": {"info", "lifecycle_selection", "existing_app", "baseline", "saas_app", "saas_uncertified"},
+                "hidden_igs": {"custom_app", "cots_app", "infra", "internal_internet_exposed", "internet_facing", "new_app"},
                 "node_count": 27,
                 "scenario_count": 24,
                 "excluded_scenario_count": 20,
@@ -1016,48 +1016,48 @@ class TestImplementationGroupsTriggeredByOthers(unittest.TestCase):
         expected_cases = {
             "test_data/app_appsec_custom_internal.yml": {
                 "name": "App-AppSec-Custom-Internal",
-                "visible_igs": {"info", "baseline", "custom_app", "infra"},
-                "hidden_igs": {"cots_app", "internet_facing", "saas_app", "saas_uncertified"},
+                "visible_igs": {"info", "lifecycle_selection", "existing_app", "baseline", "custom_app", "infra"},
+                "hidden_igs": {"cots_app", "internal_internet_exposed", "internet_facing", "new_app", "saas_app", "saas_uncertified"},
                 "node_count": 22,
                 "scenario_count": 19,
                 "excluded_scenario_count": 25,
             },
             "test_data/app_appsec_custom_internet.yml": {
                 "name": "App-AppSec-Custom-Internet",
-                "visible_igs": {"info", "baseline", "custom_app", "infra", "internet_facing"},
-                "hidden_igs": {"cots_app", "saas_app", "saas_uncertified"},
-                "node_count": 25,
+                "visible_igs": {"info", "lifecycle_selection", "existing_app", "baseline", "custom_app", "infra", "internet_facing"},
+                "hidden_igs": {"cots_app", "internal_internet_exposed", "new_app", "saas_app", "saas_uncertified"},
+                "node_count": 24,
                 "scenario_count": 21,
                 "excluded_scenario_count": 23,
             },
             "test_data/app_appsec_cots_internal.yml": {
                 "name": "App-AppSec-COTS-Internal",
-                "visible_igs": {"info", "baseline", "cots_app", "infra"},
-                "hidden_igs": {"custom_app", "internet_facing", "saas_app", "saas_uncertified"},
+                "visible_igs": {"info", "lifecycle_selection", "existing_app", "baseline", "cots_app", "infra"},
+                "hidden_igs": {"custom_app", "internal_internet_exposed", "internet_facing", "new_app", "saas_app", "saas_uncertified"},
                 "node_count": 18,
                 "scenario_count": 15,
                 "excluded_scenario_count": 29,
             },
             "test_data/app_appsec_cots_internet.yml": {
                 "name": "App-AppSec-COTS-Internet",
-                "visible_igs": {"info", "baseline", "cots_app", "infra", "internet_facing"},
-                "hidden_igs": {"custom_app", "saas_app", "saas_uncertified"},
-                "node_count": 21,
+                "visible_igs": {"info", "lifecycle_selection", "existing_app", "baseline", "cots_app", "infra", "internet_facing"},
+                "hidden_igs": {"custom_app", "internal_internet_exposed", "new_app", "saas_app", "saas_uncertified"},
+                "node_count": 20,
                 "scenario_count": 17,
                 "excluded_scenario_count": 27,
             },
             "test_data/app_appsec_saas_certified.yml": {
                 "name": "App-AppSec-SaaS-Certified",
-                "visible_igs": {"info", "baseline", "saas_app"},
-                "hidden_igs": {"custom_app", "cots_app", "infra", "internet_facing", "saas_uncertified"},
+                "visible_igs": {"info", "lifecycle_selection", "existing_app", "baseline", "saas_app"},
+                "hidden_igs": {"custom_app", "cots_app", "infra", "internal_internet_exposed", "internet_facing", "new_app", "saas_uncertified"},
                 "node_count": 13,
                 "scenario_count": 10,
                 "excluded_scenario_count": 34,
             },
             "test_data/app_appsec_saas_uncertified.yml": {
                 "name": "App-AppSec-SaaS-Uncertified",
-                "visible_igs": {"info", "baseline", "saas_app", "saas_uncertified"},
-                "hidden_igs": {"custom_app", "cots_app", "infra", "internet_facing"},
+                "visible_igs": {"info", "lifecycle_selection", "existing_app", "baseline", "saas_app", "saas_uncertified"},
+                "hidden_igs": {"custom_app", "cots_app", "infra", "internal_internet_exposed", "internet_facing", "new_app"},
                 "node_count": 27,
                 "scenario_count": 24,
                 "excluded_scenario_count": 20,
@@ -1306,8 +1306,8 @@ class TestImplementationGroupsTriggeredByOthers(unittest.TestCase):
         res_new = determine_implementation_groups_triggered_by_others(
             "appsec",
             answers={
-                "application_description": {
-                    "q3": "To be built",
+                "application_lifecycle": {
+                    "q1": "To be built",
                 },
                 "design_hosting": {
                     "q1": "Custom software created and deployed by my teams (In-house development)",
@@ -1328,8 +1328,8 @@ class TestImplementationGroupsTriggeredByOthers(unittest.TestCase):
         res_existing = determine_implementation_groups_triggered_by_others(
             "appsec",
             answers={
-                "application_description": {
-                    "q3": "Existing app",
+                "application_lifecycle": {
+                    "q1": "Existing app",
                 },
                 "hosting": {
                     "q1": "Custom software created and deployed by my teams (In-house development)",

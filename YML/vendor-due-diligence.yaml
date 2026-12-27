@@ -179,24 +179,20 @@ objects:
           choices:
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:vendor_classification:q1:c1
             value: Tier 4 / Public - Low Criticality
-            add_score: 25
             compute_result: true
             color: '#33a745'
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:vendor_classification:q1:c2
             value: Tier 3 / Internal - Moderate Criticality
-            add_score: 50
             compute_result: true
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:vendor_classification:q1:c3
             value: Tier 2 / Confidential - High Criticality
-            add_score: 75
             compute_result: true
             color: '#fd7e14'
             select_implementation_groups:
             - confidential_vendor
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:vendor_classification:q1:c4
             value: Tier 1 / Secret - Mission-Critical
-            add_score: 100
             compute_result: true
             color: '#dc3545'
             select_implementation_groups:
@@ -225,22 +221,18 @@ objects:
           choices:
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:vendor_availability:q1:c1
             value: Tier 4 / Low - Non-critical (MTD > 72 hours, batch / non-urgent)
-            add_score: 25
             compute_result: true
             color: '#33a745'
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:vendor_availability:q1:c2
             value: Tier 3 / Moderate - Operational support (MTD 24–72 hours, next business day)
-            add_score: 50
             compute_result: true
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:vendor_availability:q1:c3
             value: Tier 2 / High - Business-essential (MTD 4–24 hours, 99.9% uptime SLA)
-            add_score: 75
             compute_result: true
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:vendor-due-diligence:vendor_availability:q1:c4
             value: Tier 1 / Critical - Mission-critical (MTD < 4 hours, 24/7 continuous operations, 99.99%+ SLA)
-            add_score: 100
             compute_result: true
             color: '#dc3545'
       implementation_groups:
@@ -1732,7 +1724,6 @@ objects:
       ref_id: DATA
       name: Data management and lifecycle
       implementation_groups:
-      - info
       - confidential_vendor
       - secret_vendor
       - saas_app
@@ -2528,7 +2519,6 @@ objects:
       ref_id: EXIT
       name: Service level agreements and exit management
       implementation_groups:
-      - info
       - saas_app
       - secret_vendor
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:exit.01
@@ -3404,6 +3394,34 @@ objects:
     - urn:intuitem:risk:vulnerability:vendor-due-diligence:untested_security_posture
     reference_controls:
     - urn:intuitem:risk:control:vendor-due-diligence:require_third_party_pentesting
+  - urn: urn:intuitem:risk:scenario:vendor-due-diligence:vendor_infrastructure_compromise
+    ref_id: vendor_infrastructure_compromise
+    name: Vendor infrastructure and perimeter compromise
+    description: Unhardened vendor hosting infrastructure, missing WAF/DDoS filtering, or unmonitored perimeter
+      systems are exploited to disrupt availability or breach hosted workloads.
+    likelihood: urn:intuitem:risk:req_node:vendor-due-diligence:inf.02
+    impact: urn:intuitem:risk:req_node:vendor-due-diligence:vendor_availability
+    threats:
+    - urn:intuitem:risk:threat:vendor-due-diligence:service_disruption
+    - urn:intuitem:risk:threat:vendor-due-diligence:vendor_data_breach
+    vulnerabilities:
+    - urn:intuitem:risk:vulnerability:vendor-due-diligence:unhardened_infrastructure
+    reference_controls:
+    - urn:intuitem:risk:control:vendor-due-diligence:harden_infrastructure_and_perimeter
+  - urn: urn:intuitem:risk:scenario:vendor-due-diligence:vendor_application_api_compromise
+    ref_id: vendor_application_api_compromise
+    name: Compromise of vendor application and API interfaces
+    description: Weak authentication, broken authorization, or missing API protections on vendor applications
+      allow unauthorized data access or tenant manipulation.
+    likelihood: urn:intuitem:risk:req_node:vendor-due-diligence:app.01
+    impact: urn:intuitem:risk:req_node:vendor-due-diligence:vendor_classification
+    threats:
+    - urn:intuitem:risk:threat:vendor-due-diligence:vendor_data_breach
+    - urn:intuitem:risk:threat:vendor-due-diligence:credential_compromise
+    vulnerabilities:
+    - urn:intuitem:risk:vulnerability:vendor-due-diligence:insecure_application_apis
+    reference_controls:
+    - urn:intuitem:risk:control:vendor-due-diligence:secure_application_apis_and_rbac
 audit:
   score_method: sum
   score_visibility:

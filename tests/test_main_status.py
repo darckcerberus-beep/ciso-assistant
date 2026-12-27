@@ -1242,6 +1242,7 @@ class TestMainStatus(unittest.TestCase):
         with (
             patch.object(manager, "find_target_framework", return_value=mock_fw),
             patch.object(manager, "get_or_create_folder", return_value="folder-audit-1") as mock_get_folder,
+            patch.object(manager, "resolve_actor_id", return_value="assignee-1"),
             patch.object(manager, "get_default_assignee_id", return_value="assignee-1"),
             patch.object(manager, "_init_data", return_value=mock_data),
             patch("classes.utils.get_return", return_value={"id": "ca-audit-1"}),
@@ -1311,8 +1312,10 @@ class TestMainStatus(unittest.TestCase):
         # 1. App name: "My-Audit-App"
         # 2. Domain name: "Healthcare Division"
         # 3. User email: "auditor@example.com"
-        # 4. Framework choice: "1"
-        simulated_inputs = ["My-Audit-App", "Healthcare Division", "auditor@example.com", "1"]
+        # 4. Control owner email (Enter = default): ""
+        # 5. Risk approver email (Enter = skip): ""
+        # 6. Framework choice: "1"
+        simulated_inputs = ["My-Audit-App", "Healthcare Division", "auditor@example.com", "", "", "1"]
         buf = io.StringIO()
         with (
             patch("sys.stdout", buf),

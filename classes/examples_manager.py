@@ -15,8 +15,14 @@ import yaml
 from classes import utils
 from classes.core.framework import FrameworkDict, FrameworkFile
 from classes.core.risk import RiskAssessmentDict, RiskMatrixDict, RiskScenarioDict, ThreatDict, VulnerabilityDict
+from classes.core.risk_acceptance import (
+    RISK_ACCEPTANCE_ACTIONS,
+    RISK_ACCEPTANCE_STATES,
+    RiskAcceptance,
+    RiskAcceptanceDict,
+)
 from classes.core.task import TaskDict, TaskTemplateDict
-from classes.core.user import UserDict
+from classes.core.user import RISK_APPROVER_ROLE_PROFILES, UserDict
 from classes.controls.applied import AppliedControlDict, DECLINED_CONTROL_STATUSES
 from classes.controls.reference import ReferenceControlDict
 from classes.controls.security_exception import (
@@ -196,14 +202,31 @@ class ExamplesManager:
 
     def __init__(self, folder_name: str = EXAMPLE_FOLDER_NAME, governance_mode: str | None = None):
         import os
+        import threading
 
         self.folder_name = folder_name
         self.framework_yaml = Path(FRAMEWORK_YAML_PATH)
-        self.data: dict[str, Any] | None = None
+        self._data_by_scope: dict[str, dict[str, Any]] = {}
+        self._data_lock = threading.RLock()
         self.backup_manager = BackupManager()
         self.framework_loader = FrameworkLoader(backup_manager=self.backup_manager, manager=self)
         env_mode = os.environ.get("SBD_GOVERNANCE_MODE")
         self.governance_mode = normalize_sbd_governance_mode(governance_mode or env_mode)
+
+    @property
+    def data(self) -> dict[str, Any] | None:
+        scope = utils.get_current_user_cache_scope()
+        with self._data_lock:
+            return self._data_by_scope.get(scope)
+
+    @data.setter
+    def data(self, value: dict[str, Any] | None) -> None:
+        scope = utils.get_current_user_cache_scope()
+        with self._data_lock:
+            if value is None:
+                self._data_by_scope.pop(scope, None)
+            else:
+                self._data_by_scope[scope] = value
 
     def resolve_governance_mode(self, governance_mode: str | None = None) -> str:
         """Resolve an optional override against this manager's active SbD governance mode."""
@@ -242,8 +265,12 @@ class ExamplesManager:
         return None
 
     def _init_data(self, force_reload: bool = False):
-        """Initialize or refresh cached API resource collections."""
-        if self.data is None or force_reload:
+        """Initialize or refresh cached API resource collections scoped to the active user."""
+        scope = utils.get_current_user_cache_scope()
+        with self._data_lock:
+            cached = self._data_by_scope.get(scope)
+        if cached is None or force_reload:
+            import contextvars
             utils.clear_get_all_results_cache()
             from concurrent.futures import ThreadPoolExecutor
 
@@ -255,6 +282,7 @@ class ExamplesManager:
                 "compliance_assessment_dict": ComplianceAssessmentDict,
                 "risk_assessment_dict": RiskAssessmentDict,
                 "risk_scenario_dict": RiskScenarioDict,
+                "risk_acceptance_dict": RiskAcceptanceDict,
                 "risk_matrix_dict": RiskMatrixDict,
                 "reference_control_dict": ReferenceControlDict,
                 "applied_control_dict": AppliedControlDict,
@@ -271,10 +299,16 @@ class ExamplesManager:
                 "task_dict": TaskDict,
             }
             with ThreadPoolExecutor(max_workers=8) as executor:
-                futures = {k: executor.submit(cls) for k, cls in constructors.items()}
-                self.data = {k: f.result() for k, f in futures.items()}
-            self.data["framework_file"] = FrameworkFile(str(self.framework_yaml))
-        return self.data
+                futures = {
+                    k: executor.submit(contextvars.copy_context().run, cls)
+                    for k, cls in constructors.items()
+                }
+                fresh_data = {k: f.result() for k, f in futures.items()}
+            fresh_data["framework_file"] = FrameworkFile(str(self.framework_yaml))
+            with self._data_lock:
+                self._data_by_scope[scope] = fresh_data
+            return fresh_data
+        return cached
 
 
     def test_connection(self) -> tuple[bool, str]:
@@ -2178,6 +2212,8 @@ class ExamplesManager:
         domain_name: str | None = None,
         implementation_groups: list[str] | None = None,
         control_owner_email: str | None = None,
+        risk_approver_email: str | None = None,
+        risk_approver_role: str = "ciso",
     ) -> dict[str, Any]:
         """Create an application in CISO Assistant for an audit demonstration.
 
@@ -2185,10 +2221,13 @@ class ExamplesManager:
         1. Respondent user account (created if missing) assigned to answer the questionnaire.
         2. Optional distinct Control Owner account (defaults to respondent if omitted), set as
            Perimeter default_assignee and Asset owner so all provisioned controls inherit it.
-        3. External Entity in TPRM and Entity Representative link for the respondent.
-        4. Perimeter and Asset (in target domain/folder; creates domain if missing).
-        5. Compliance Assessment bound to target framework (with selected implementation groups).
-        6. TPRM Entity Assessment & Requirement Assignment in progress for the respondent.
+        3. Optional Risk Approver / CISO account (``risk_approver_email``) granted the target
+           ``risk_approver_role`` (default ``"ciso"`` = ``<Domain> - Domain manager`` +
+           ``<Domain> - Approver`` so the CISO can fill everything and approve Risk Acceptances).
+        4. External Entity in TPRM and Entity Representative link for the respondent.
+        5. Perimeter and Asset (in target domain/folder; creates domain if missing).
+        6. Compliance Assessment bound to target framework (with selected implementation groups).
+        7. TPRM Entity Assessment & Requirement Assignment in progress for the respondent.
 
         NOTE:
         Questions are left completely UNANSWERED (0% completion), with no risk scenarios
@@ -2207,6 +2246,12 @@ class ExamplesManager:
                                   (defaults to framework's default_selected groups).
             control_owner_email: Optional email of the accountable Control Owner (Perimeter/Asset/
                                  AppliedControl owner). Defaults to ``user_email`` when omitted.
+            risk_approver_email: Optional email of the Risk Approver / CISO granted risk-acceptance
+                                 approval (and optionally Domain Manager) permissions in the domain.
+            risk_approver_role: Role profile granted to ``risk_approver_email``:
+                                ``"ciso"`` (Domain manager + Approver, default),
+                                ``"approver"`` (Domain Approver only), or
+                                ``"global_ciso"`` (Global Analyst + Global Approver).
 
         Returns:
             Dict summary of created resources and assignment details.
@@ -2214,13 +2259,22 @@ class ExamplesManager:
         app_name = (app_name or "").strip()
         user_email = (user_email or "").strip().lower()
         control_owner_clean = (control_owner_email or "").strip().lower() or user_email
+        risk_approver_clean = (risk_approver_email or "").strip().lower() or None
+        norm_approver_role = str(risk_approver_role or "ciso").strip().lower()
+        if risk_approver_clean and norm_approver_role not in RISK_APPROVER_ROLE_PROFILES:
+            raise ValueError(
+                f"Invalid risk_approver_role '{risk_approver_role}'. "
+                f"Expected one of: {', '.join(RISK_APPROVER_ROLE_PROFILES)}."
+            )
         if not app_name:
             raise ValueError("Application name cannot be empty.")
         if not user_email:
             raise ValueError("Respondent email cannot be empty.")
 
         utils.log(
-            f"Starting intake creation for {app_name} (respondent={user_email}, control_owner={control_owner_clean})...",
+            f"Starting intake creation for {app_name} (respondent={user_email}, control_owner={control_owner_clean}"
+            + (f", risk_approver={risk_approver_clean} [{norm_approver_role}]" if risk_approver_clean else "")
+            + ")...",
             level=logging.INFO,
         )
 
@@ -2315,6 +2369,49 @@ class ExamplesManager:
                     f"(ID: {control_owner_user_id}). Refusing to fall back to another owner."
                 )
             utils.log(f"Resolved control owner actor ID: {control_owner_actor_id} for {control_owner_clean}", level=logging.INFO)
+
+        # Step 1c: Optional Risk Approver / CISO role provisioning
+        risk_approver_user_id = None
+        risk_approver_created = False
+        risk_approver_added_groups: list[str] = []
+        if risk_approver_clean:
+            if risk_approver_clean == user_email:
+                risk_approver_user_id = user_id
+            elif risk_approver_clean == control_owner_clean:
+                risk_approver_user_id = control_owner_user_id
+            else:
+                risk_approver_user_id = user_dict.get_id_from_email(risk_approver_clean)
+                if not risk_approver_user_id:
+                    ra_user_res = user_dict.create_user_if_missing(
+                        email=risk_approver_clean,
+                        first_name="",
+                        last_name="",
+                        is_third_party=False,
+                    )
+                    if isinstance(ra_user_res, dict):
+                        risk_approver_user_id = ra_user_res.get("id")
+                    if not risk_approver_user_id:
+                        risk_approver_user_id = user_dict.get_id_from_email(risk_approver_clean)
+                    risk_approver_created = True
+                    utils.log(
+                        f"Created new Risk Approver / CISO user '{risk_approver_clean}' with ID: {risk_approver_user_id}",
+                        level=logging.INFO,
+                    )
+
+            if risk_approver_user_id:
+                if hasattr(user_dict, "ensure_user_role_profile"):
+                    role_res = user_dict.ensure_user_role_profile(
+                        risk_approver_user_id,
+                        folder_id=folder_id,
+                        role_profile=norm_approver_role,
+                    )
+                    if isinstance(role_res, dict):
+                        risk_approver_added_groups = list(role_res.get("added_groups") or [])
+                elif hasattr(user_dict, "ensure_user_is_risk_approver"):
+                    user_dict.ensure_user_is_risk_approver(
+                        risk_approver_user_id,
+                        folder_id=folder_id,
+                    )
 
         # Step 2: Create External Entity for TPRM
         entity_dict: EntityDict = data["entity_dict"]
@@ -2597,6 +2694,11 @@ class ExamplesManager:
             "control_owner_user_id": control_owner_user_id,
             "control_owner_actor_id": control_owner_actor_id,
             "control_owner_created": control_owner_created,
+            "risk_approver_email": risk_approver_clean,
+            "risk_approver_user_id": risk_approver_user_id,
+            "risk_approver_created": risk_approver_created,
+            "risk_approver_role": norm_approver_role if risk_approver_clean else None,
+            "risk_approver_added_groups": risk_approver_added_groups,
             "entity_id": entity_id,
             "entity_assessment_id": ea_id,
             "entity_assessment_name": ea_name,
@@ -3805,7 +3907,7 @@ class ExamplesManager:
         # Collect scenarios backed by declined design-phase controls so link_controls never deletes them
         declined_ctrl_ids = {
             cid for cid, c in app_controls.items()
-            if hasattr(c, "is_declined") and c.is_declined()
+            if hasattr(c, "is_declined") and c.is_declined() is True
         }
         if declined_ctrl_ids and framework_file:
             fw_obj_block = (framework_file.json_object.get("objects") or {}).get("framework") or {}
@@ -3890,15 +3992,15 @@ class ExamplesManager:
             existing = [
                 cid for cid in ra_ctrl_ids
                 if cid in app_controls
-                and not (hasattr(app_controls[cid], "is_not_applicable") and app_controls[cid].is_not_applicable())
-                and not (hasattr(app_controls[cid], "is_declined") and app_controls[cid].is_declined())
+                and not (hasattr(app_controls[cid], "is_not_applicable") and app_controls[cid].is_not_applicable() is True)
+                and not (hasattr(app_controls[cid], "is_declined") and app_controls[cid].is_declined() is True)
                 and str(app_controls[cid].get_status() or "").strip().lower() == "active"
             ]
             planned = [
                 cid for cid in ra_ctrl_ids
                 if cid in app_controls
-                and not (hasattr(app_controls[cid], "is_not_applicable") and app_controls[cid].is_not_applicable())
-                and not (hasattr(app_controls[cid], "is_declined") and app_controls[cid].is_declined())
+                and not (hasattr(app_controls[cid], "is_not_applicable") and app_controls[cid].is_not_applicable() is True)
+                and not (hasattr(app_controls[cid], "is_declined") and app_controls[cid].is_declined() is True)
                 and str(app_controls[cid].get_status() or "").strip().lower() != "active"
                 and str(app_controls[cid].get_status() or "").strip().lower() not in DECLINED_CONTROL_STATUSES
             ]
@@ -3906,7 +4008,7 @@ class ExamplesManager:
             # Also check if any controls match by reference_control if not in ra_ctrl_ids
             if not existing and not planned:
                 for cid, c in app_controls.items():
-                    if (hasattr(c, "is_not_applicable") and c.is_not_applicable()) or (hasattr(c, "is_declined") and c.is_declined()):
+                    if (hasattr(c, "is_not_applicable") and c.is_not_applicable() is True) or (hasattr(c, "is_declined") and c.is_declined() is True):
                         continue
                     rc_id = c.get_reference_control_id()
                     if rc_id and rc_id in matching_ra.get_associated_reference_control_ids():
@@ -4070,19 +4172,7 @@ class ExamplesManager:
         }
 
         def _exact_app_ref_match(obj_name: str, target_app: str) -> bool:
-            n = str(obj_name or "").strip()
-            a = str(target_app or "").strip()
-            if not n or not a:
-                return False
-            return (
-                n == a
-                or n.endswith(f" on {a}")
-                or n.endswith(f" for {a}")
-                or n.startswith(f"Assessment of {a} with ")
-                or n == f"Risk Assessment for {a}"
-                or n == f"Third-party assessment for {a}"
-                or n == f"Findings for {a}"
-            )
+            return self._exact_app_ref_match(obj_name, target_app)
 
         # 0. Delete TPRM Entity Assessments
         for ea in list(entity_assessment_dict.get_entity_assessments()):
@@ -4529,29 +4619,56 @@ class ExamplesManager:
                     continue
 
             answers = ra.get_answers() if hasattr(ra, "get_answers") else None
-            if isinstance(answers, dict):
+            if isinstance(answers, dict) and answers:
+                from classes.audits.compliance import (
+                    derive_availability_impact,
+                    derive_confidentiality_impact,
+                )
+                from classes.organization.domain import criticality_mapping
+
+                if is_avail:
+                    avail_map = criticality_mapping.get("availability", {}) if isinstance(criticality_mapping, dict) else {}
+                    _, derived_avail = derive_availability_impact(answers, avail_map)
+                    if derived_avail is not None:
+                        return max(1, min(4, int(derived_avail)))
+                else:
+                    conf_map = criticality_mapping.get("confidentiality", {}) if isinstance(criticality_mapping, dict) else {}
+                    qty_map = criticality_mapping.get("quantity_multiplier", {}) if isinstance(criticality_mapping, dict) else {}
+                    has_mapped = any(
+                        str(v) in conf_map or str(v) in qty_map
+                        for ans_val in answers.values()
+                        for v in (ans_val if isinstance(ans_val, (list, tuple)) else [ans_val])
+                        if v is not None
+                    )
+                    if has_mapped:
+                        _, derived_conf = derive_confidentiality_impact(answers, conf_map, qty_map)
+                        return max(1, min(4, int(derived_conf)))
+
+                matched_levels: list[int] = []
                 for ans_val in answers.values():
                     vals = ans_val if isinstance(ans_val, (list, tuple)) else [ans_val]
                     for v in vals:
                         v_str = str(v or "").strip().lower()
                         if is_avail:
                             if v_str.endswith(":c4") or "mission-critical" in v_str or "< 4 hours" in v_str or "critical /" in v_str:
-                                return 4
-                            if v_str.endswith(":c3") or "business-critical" in v_str or "high /" in v_str or "4-24 hours" in v_str:
-                                return 3
-                            if v_str.endswith(":c2") or "standard business" in v_str or "medium /" in v_str or "24-72 hours" in v_str:
-                                return 2
-                            if v_str.endswith(":c1") or "non-critical" in v_str or "low /" in v_str or "> 72 hours" in v_str:
-                                return 1
+                                matched_levels.append(4)
+                            elif v_str.endswith(":c3") or "business-critical" in v_str or "high /" in v_str or "4-24 hours" in v_str:
+                                matched_levels.append(3)
+                            elif v_str.endswith(":c2") or "standard business" in v_str or "medium /" in v_str or "24-72 hours" in v_str:
+                                matched_levels.append(2)
+                            elif v_str.endswith(":c1") or "non-critical" in v_str or "low /" in v_str or "> 72 hours" in v_str:
+                                matched_levels.append(1)
                         else:
                             if v_str.endswith(":c4") or "secret" in v_str:
-                                return 4
-                            if v_str.endswith(":c3") or "confidential" in v_str:
-                                return 3
-                            if v_str.endswith(":c2") or "internal" in v_str:
-                                return 2
-                            if v_str.endswith(":c1") or "public" in v_str:
-                                return 1
+                                matched_levels.append(4)
+                            elif v_str.endswith(":c3") or "confidential" in v_str:
+                                matched_levels.append(3)
+                            elif v_str.endswith(":c2") or "internal" in v_str:
+                                matched_levels.append(2)
+                            elif v_str.endswith(":c1") or "public" in v_str:
+                                matched_levels.append(1)
+                if matched_levels:
+                    return max(matched_levels)
 
             score = ra.get_score() if hasattr(ra, "get_score") else None
             if score is not None:
@@ -5562,7 +5679,10 @@ class ExamplesManager:
             n == a
             or n.endswith(f" on {a}")
             or n.endswith(f" for {a}")
+            or n.endswith(f" in {a}")
             or n.startswith(f"Assessment of {a} with ")
+            or n == f"{a} Risk Assessment"
+            or n.endswith(f" in {a} Risk Assessment")
             or n == f"Risk Assessment for {a}"
             or n == f"Third-party assessment for {a}"
             or n == f"Findings for {a}"
@@ -5952,6 +6072,7 @@ class ExamplesManager:
         security_exception_dict = data.get("security_exception_dict")
         risk_assessment_dict = data["risk_assessment_dict"]
         risk_scenario_dict = data["risk_scenario_dict"]
+        risk_acceptance_dict = data.get("risk_acceptance_dict")
 
         perimeter_id = perimeter_dict.get_id_from_name(app_name)
         if not perimeter_id:
@@ -6114,15 +6235,22 @@ class ExamplesManager:
                         sync_mismatch_controls.append(entry)
             else:
                 if uses_native_commitments:
-                    if c_state in ("--", "in_negotiation"):
+                    if c_info["has_commitment_field"] and c_state in ("--", "in_negotiation"):
                         uncommitted_controls.append(entry)
                     elif c_state == "committed" and not eta_str:
                         committed_without_eta.append(entry)
                     elif c_state == "fulfilled":
                         sync_mismatch_controls.append(entry)
                 else:
-                    # solo_status: Gate 1 agreement is recorded via target ETA (or active/deprecated status)
-                    if not eta_str:
+                    # solo_status: Gate 1 agreement is recorded via valid target ETA (or active/deprecated status)
+                    valid_eta = False
+                    if eta_str:
+                        try:
+                            date.fromisoformat(eta_str)
+                            valid_eta = True
+                        except ValueError:
+                            valid_eta = False
+                    if not valid_eta:
                         uncommitted_controls.append(entry)
 
             if c_info["eta_slipped"]:
@@ -6382,7 +6510,10 @@ class ExamplesManager:
                                 target_ids.append(cid)
                         else:
                             target_ids.append(cid)
-                    elif str(commitment_state or "").strip().lower() == "fulfilled" or str(status or "").strip().lower() == "active":
+                    elif str(commitment_state or "").strip().lower() == "fulfilled":
+                        if not c_info["is_declined"] and c_info["commitment_state"] != "fulfilled":
+                            target_ids.append(cid)
+                    elif str(status or "").strip().lower() == "active":
                         if not c_info["is_declined"] and c_info["status"] != "active":
                             target_ids.append(cid)
                     elif not uses_native_commitments:
@@ -6499,14 +6630,18 @@ class ExamplesManager:
                         upd_filtering_labels.append(na_lbl_id)
             elif prev_info["is_not_applicable"] and (clearing_na or target_state is not None or target_status is not None):
                 # Re-opening / re-scoping a previously N/A control: remove N/A label and [N/A] prefix
+                na_lbl_id = _get_na_label_id()
                 kept_ids = []
                 for lbl in prev_info.get("filtering_labels") or []:
                     if isinstance(lbl, dict):
                         lbl_name = str(lbl.get("str") or lbl.get("label") or lbl.get("name") or "").strip().lower()
-                        if lbl_name not in NOT_APPLICABLE_LABEL_ALIASES and lbl.get("id"):
-                            kept_ids.append(str(lbl["id"]))
-                    elif lbl and str(lbl).strip().lower() not in NOT_APPLICABLE_LABEL_ALIASES:
-                        kept_ids.append(str(lbl))
+                        lbl_id = str(lbl.get("id") or "")
+                        if lbl_name not in NOT_APPLICABLE_LABEL_ALIASES and lbl_id and lbl_id != str(na_lbl_id or ""):
+                            kept_ids.append(lbl_id)
+                    elif lbl:
+                        lbl_str = str(lbl).strip()
+                        if lbl_str.lower() not in NOT_APPLICABLE_LABEL_ALIASES and lbl_str != str(na_lbl_id or ""):
+                            kept_ids.append(lbl_str)
                 upd_filtering_labels = kept_ids
                 if upd_obs is None and any(prev_info["observation"].lower().startswith(p) for p in NOT_APPLICABLE_NOTE_PREFIXES):
                     upd_obs = _strip_na_prefix(prev_info["observation"])
@@ -6521,6 +6656,11 @@ class ExamplesManager:
                     upd_obs = upd_notes
                 upd_notes = None
             if active_mode == SBD_GOVERNANCE_MODE_SOLO_STATUS and target_state is not None:
+                clear_native_decline = prev_info["commitment_state"] == "declined" and target_state in (
+                    "committed",
+                    "in_negotiation",
+                    "fulfilled",
+                )
                 if target_state == "declined":
                     target_status = "deprecated"
                 elif target_state == "fulfilled":
@@ -6532,7 +6672,7 @@ class ExamplesManager:
                     target_status = "to_do"
                     if upd_eta is None:
                         upd_eta = ""
-                target_state = None
+                target_state = "--" if clear_native_decline else None
             elif active_mode == SBD_GOVERNANCE_MODE_SOLO_HYBRID and target_state is not None:
                 # In solo_hybrid, CISO is the accountable owner: avoid SoD-blocked closing transitions
                 # ('fulfilled' / 'declined') by updating status + observation directly instead.
@@ -6890,6 +7030,7 @@ class ExamplesManager:
         security_exception_dict = data.get("security_exception_dict")
         risk_assessment_dict = data["risk_assessment_dict"]
         risk_scenario_dict = data["risk_scenario_dict"]
+        risk_acceptance_dict = data.get("risk_acceptance_dict")
 
         perimeter_id = perimeter_dict.get_id_from_name(app_name)
         if not perimeter_id:
@@ -6962,8 +7103,11 @@ class ExamplesManager:
         for cid, ctrl in app_controls.items():
             c_json = ctrl.get_json() or {}
             c_info = self._extract_control_commitment_info(ctrl, fetch_detail=False)
-            # If declined and observation is empty, check detail endpoint for native commitment_notes
-            if c_info["is_declined"] and not c_info["decline_justification"] and c_info["has_commitment_field"]:
+            # If declined or N/A and observation is empty, check detail endpoint for native commitment_notes
+            if c_info["has_commitment_field"] and (
+                (c_info["is_declined"] and not c_info["decline_justification"])
+                or (c_info["is_not_applicable"] and not c_info["not_applicable_justification"])
+            ):
                 c_info = self._extract_control_commitment_info(ctrl, fetch_detail=True)
 
             st = c_info["status"]
@@ -7144,6 +7288,9 @@ class ExamplesManager:
         accepted_treatments = {"accept", "accepted", "mitigate", "mitigated", "avoid", "avoided", "transfer", "transferred"}
         accepted_risk_scenarios: list[dict[str, Any]] = []
         unaccepted_risk_scenarios: list[dict[str, Any]] = []
+        pending_risk_acceptances: list[dict[str, Any]] = []
+        expired_risk_acceptances: list[dict[str, Any]] = []
+        app_scenario_ids: set[str] = set()
 
         sc_coll = (
             risk_scenario_dict.get_risk_scenarios()
@@ -7157,17 +7304,86 @@ class ExamplesManager:
             sc_ra_id = sc_ra.get("id") if isinstance(sc_ra, dict) else sc_ra
             if sc_ra_id not in perimeter_ra_ids:
                 continue
+            sc_id = str(sc_json.get("id") or "")
+            if sc_id:
+                app_scenario_ids.add(sc_id)
             treatment = str(sc_json.get("treatment") or "open").strip().lower()
+
+            sc_acceptances = (
+                risk_acceptance_dict.get_acceptances_for_scenario(sc_id)
+                if sc_id and risk_acceptance_dict and hasattr(risk_acceptance_dict, "get_acceptances_for_scenario")
+                else []
+            )
+            active_ra_objs = [a for a in sc_acceptances if a.is_active_acceptance(as_of_date=ref_date)]
+            pending_ra_objs = [a for a in sc_acceptances if a.is_pending()]
+            expired_ra_objs = [
+                a for a in sc_acceptances if a.is_accepted() and a.is_expired(as_of_date=ref_date)
+            ]
+
             sc_entry = {
                 "id": sc_json.get("id"),
                 "name": sc_json.get("name", ""),
                 "treatment": treatment,
                 "current_level": sc_json.get("current_level"),
+                "risk_acceptances": [a.to_summary(as_of_date=ref_date) for a in sc_acceptances],
+                "has_active_risk_acceptance": bool(active_ra_objs),
+                "has_pending_risk_acceptance": bool(pending_ra_objs),
+                "has_expired_risk_acceptance": bool(expired_ra_objs),
             }
-            if treatment in accepted_treatments:
+            if active_ra_objs:
+                sc_entry["accepted_via_risk_acceptance"] = True
+                accepted_risk_scenarios.append(sc_entry)
+            elif treatment in {"accept", "accepted"} and sc_acceptances:
+                # Linked Risk Acceptance(s) exist (expired, revoked, rejected, or pending) with zero active acceptances.
+                sc_entry["accepted_via_risk_acceptance"] = False
+                unaccepted_risk_scenarios.append(sc_entry)
+                for pend_acc in pending_ra_objs:
+                    pending_risk_acceptances.append(
+                        {
+                            "scenario_id": sc_id,
+                            "scenario_name": sc_entry["name"],
+                            "risk_acceptance": pend_acc.to_summary(as_of_date=ref_date),
+                        }
+                    )
+                for exp_acc in expired_ra_objs:
+                    expired_risk_acceptances.append(
+                        {
+                            "scenario_id": sc_id,
+                            "scenario_name": sc_entry["name"],
+                            "risk_acceptance": exp_acc.to_summary(as_of_date=ref_date),
+                        }
+                    )
+            elif treatment in accepted_treatments:
                 accepted_risk_scenarios.append(sc_entry)
             else:
                 unaccepted_risk_scenarios.append(sc_entry)
+                for pend_acc in pending_ra_objs:
+                    pending_risk_acceptances.append(
+                        {
+                            "scenario_id": sc_id,
+                            "scenario_name": sc_entry["name"],
+                            "risk_acceptance": pend_acc.to_summary(as_of_date=ref_date),
+                        }
+                    )
+                for exp_acc in expired_ra_objs:
+                    expired_risk_acceptances.append(
+                        {
+                            "scenario_id": sc_id,
+                            "scenario_name": sc_entry["name"],
+                            "risk_acceptance": exp_acc.to_summary(as_of_date=ref_date),
+                        }
+                    )
+
+        app_risk_acceptances = (
+            [
+                acc.to_summary(as_of_date=ref_date)
+                for acc in risk_acceptance_dict.get_acceptances_for_scenarios(app_scenario_ids)
+            ]
+            if app_scenario_ids
+            and risk_acceptance_dict
+            and hasattr(risk_acceptance_dict, "get_acceptances_for_scenarios")
+            else []
+        )
 
         blockers: list[str] = []
         warnings: list[str] = []
@@ -7276,6 +7492,28 @@ class ExamplesManager:
         if unaccepted_risk_scenarios:
             blockers.append(
                 f"{len(unaccepted_risk_scenarios)} Risk Scenario(s) are still open and require formal treatment/acceptance."
+            )
+
+        if pending_risk_acceptances:
+            pending_ra_ids = {
+                item["risk_acceptance"]["id"]
+                for item in pending_risk_acceptances
+                if (item.get("risk_acceptance") or {}).get("id")
+            }
+            blockers.append(
+                f"{len(pending_ra_ids) or len(pending_risk_acceptances)} Risk Acceptance(s) are still pending approval "
+                "('created' or 'submitted'). Submit and accept them via '--risk-acceptance-action' or in CISO Assistant before Go-Live."
+            )
+
+        if expired_risk_acceptances:
+            expired_ra_ids = {
+                item["risk_acceptance"]["id"]
+                for item in expired_risk_acceptances
+                if (item.get("risk_acceptance") or {}).get("id")
+            }
+            blockers.append(
+                f"{len(expired_ra_ids) or len(expired_risk_acceptances)} Risk Acceptance(s) have expired (as of {ref_date.isoformat()}) "
+                "and must be renewed or re-treated before Go-Live."
             )
 
         unevaluated_declined_controls = self._find_unevaluated_declined_controls(
@@ -7467,6 +7705,17 @@ class ExamplesManager:
             "not_applicable_without_justification": not_applicable_without_justification,
             "accepted_risk_scenarios": accepted_risk_scenarios,
             "unaccepted_risk_scenarios": unaccepted_risk_scenarios,
+            "risk_acceptances": app_risk_acceptances,
+            "pending_risk_acceptances": pending_risk_acceptances,
+            "expired_risk_acceptances": expired_risk_acceptances,
+            "eligible_approvers": self._get_eligible_approvers_list(
+                data.get("user_dict"),
+                (
+                    perimeter_dict.get_folder_uuid_from_perimeter_id(perimeter_id)
+                    if hasattr(perimeter_dict, "get_folder_uuid_from_perimeter_id")
+                    else None
+                ),
+            ),
             "selected_implementation_groups": selected_igs,
             "carryover": carryover,
         }
@@ -7667,13 +7916,33 @@ class ExamplesManager:
         )
         earliest_waived_exp = waived_exps[0] if waived_exps else "N/A"
 
+        # Compute effective hosting carryover (including track-trigger answers when activate_tracks=True)
+        # before the dry_run branch so dry_run reports the exact same writes as live execution.
+        effective_hosting_answers = dict(hosting_answers)
+        if activate_tracks and inferred_tracks:
+            track_to_hosting_q = {
+                "baseline": "urn:intuitem:risk:req_node:appsec:hosting:q4",
+                "custom_app": "urn:intuitem:risk:req_node:appsec:hosting:q5",
+                "cots_app": "urn:intuitem:risk:req_node:appsec:hosting:q6",
+                "infra": "urn:intuitem:risk:req_node:appsec:hosting:q7",
+                "internet_facing": "urn:intuitem:risk:req_node:appsec:hosting:q8",
+                "internal_internet_exposed": "urn:intuitem:risk:req_node:appsec:hosting:q8b",
+                "saas_app": "urn:intuitem:risk:req_node:appsec:hosting:q9",
+            }
+            for trk in inferred_tracks:
+                q_urn = track_to_hosting_q.get(str(trk).strip().lower())
+                if q_urn and q_urn not in effective_hosting_answers:
+                    effective_hosting_answers[q_urn] = f"{q_urn}:c1"
+
         actions: list[str] = []
         if lifecycle_target_ra:
             actions.append(f"Flip {lifecycle_q_label} from 'To be built' (c1) to 'Existing app' (c2).")
-        if hosting_ra and hosting_answers:
+        if hosting_ra and effective_hosting_answers:
             actions.append(
-                f"Carry over {len(hosting_answers)} design_hosting answer(s) into hosting ({', '.join(sorted(hosting_answers.keys()))})."
+                f"Carry over {len(effective_hosting_answers)} design_hosting answer(s) into hosting ({', '.join(sorted(effective_hosting_answers.keys()))})."
             )
+        if activate_tracks and "saas_uncertified" in [str(t).strip().lower() for t in inferred_tracks]:
+            actions.append("Carry over uncertified SaaS track trigger onto saas_contract_compliance (q2/q3).")
         actions.append(
             f"Update selected_implementation_groups to: {target_igs}."
         )
@@ -7717,7 +7986,7 @@ class ExamplesManager:
                 "dry_run": True,
                 "readiness": readiness,
                 "actions": actions,
-                "carried_over_answers": hosting_answers,
+                "carried_over_answers": effective_hosting_answers,
                 "selected_implementation_groups": target_igs,
                 "asset_lifecycle_stage": "active",
                 "preserved_controls_count": readiness["total_controls"],
@@ -7736,24 +8005,28 @@ class ExamplesManager:
         if lifecycle_target_ra:
             existing_obs = str(lifecycle_target_ra.get_requirement_json().get("observation") or "").strip()
             merged_obs = f"{existing_obs}\n{promo_note}".strip() if existing_obs else promo_note
-            lifecycle_target_ra.update_answers(lifecycle_update, observation=merged_obs, merge=True)
+            lc_res = lifecycle_target_ra.update_answers(lifecycle_update, observation=merged_obs, merge=True)
+            if lc_res is None or (isinstance(lc_res, dict) and lc_res.get("error")):
+                return {
+                    "app_name": app_name,
+                    "governance_mode": active_mode,
+                    "promoted": False,
+                    "blocked": False,
+                    "forced": force and not readiness["ready"],
+                    "conditional_go_live": is_conditional,
+                    "gate_status": readiness.get("gate_status", "ready"),
+                    "dry_run": False,
+                    "readiness": readiness,
+                    "actions": actions,
+                    "carried_over_answers": effective_hosting_answers,
+                    "selected_implementation_groups": readiness.get("selected_implementation_groups", []),
+                    "asset_lifecycle_stage": readiness.get("asset_lifecycle_stage"),
+                    "preserved_controls_count": readiness["total_controls"],
+                    "error": f"Failed to update {lifecycle_q_label} to 'Existing app' in CISO Assistant: {lc_res}",
+                    "message": f"Promotion failed for '{app_name}': unable to update {lifecycle_q_label}.",
+                }
 
         # 2. Carry over design_hosting -> hosting answers (and trigger conditional track answers when activate_tracks=True)
-        effective_hosting_answers = dict(hosting_answers)
-        if activate_tracks and inferred_tracks:
-            track_to_hosting_q = {
-                "baseline": "urn:intuitem:risk:req_node:appsec:hosting:q4",
-                "custom_app": "urn:intuitem:risk:req_node:appsec:hosting:q5",
-                "cots_app": "urn:intuitem:risk:req_node:appsec:hosting:q6",
-                "infra": "urn:intuitem:risk:req_node:appsec:hosting:q7",
-                "internet_facing": "urn:intuitem:risk:req_node:appsec:hosting:q8",
-                "internal_internet_exposed": "urn:intuitem:risk:req_node:appsec:hosting:q8b",
-                "saas_app": "urn:intuitem:risk:req_node:appsec:hosting:q9",
-            }
-            for trk in inferred_tracks:
-                q_urn = track_to_hosting_q.get(str(trk).strip().lower())
-                if q_urn and q_urn not in effective_hosting_answers:
-                    effective_hosting_answers[q_urn] = f"{q_urn}:c1"
         if hosting_ra and effective_hosting_answers:
             hosting_ra.update_answers(effective_hosting_answers, merge=True)
 
@@ -7876,9 +8149,9 @@ class ExamplesManager:
             "dry_run": False,
             "readiness": readiness,
             "actions": actions,
-            "carried_over_answers": hosting_answers,
+            "carried_over_answers": effective_hosting_answers,
             "selected_implementation_groups": target_igs,
-            "asset_lifecycle_stage": synced_stage or "active",
+            "asset_lifecycle_stage": synced_stage if synced_stage is not None else readiness.get("asset_lifecycle_stage"),
             "preserved_controls_count": readiness["total_controls"],
             "fulfilled_synced_count": fulfilled_synced_count,
             "fulfilled_sync_warnings": fulfilled_sync_warnings,
@@ -8043,7 +8316,9 @@ class ExamplesManager:
         owner_ids: list[str] = []
         if owner_email:
             email_clean = str(owner_email).strip().lower()
-            u_id = user_dict.get_user_id_from_email(email_clean) if hasattr(user_dict, "get_user_id_from_email") else None
+            u_id = user_dict.get_id_from_email(email_clean) if hasattr(user_dict, "get_id_from_email") else None
+            if not u_id and hasattr(user_dict, "get_user_id_from_email"):
+                u_id = user_dict.get_user_id_from_email(email_clean)
             actor_id = self.resolve_actor_id(user_id=u_id, user_email=email_clean, folder_id=folder_id) if hasattr(self, "resolve_actor_id") else None
             resolved = actor_id or u_id
             if resolved:
@@ -8141,6 +8416,781 @@ class ExamplesManager:
             "security_exception": exc_summary,
             "evaluation": evaluation_result,
         }
+
+    # -----------------------------------------------------------------------
+    # Formal Risk Acceptance Management (Native /api/risk-acceptances/)
+    # -----------------------------------------------------------------------
+
+    def _get_perimeter_risk_scenarios(
+        self,
+        data: dict[str, Any],
+        app_name: str,
+    ) -> tuple[str, str, set[str], dict[str, dict[str, Any]]]:
+        """Return (perimeter_id, folder_id, perimeter_ra_ids, scenarios_by_id) for an application."""
+        perimeter_dict = data["perimeter_dict"]
+        risk_assessment_dict = data["risk_assessment_dict"]
+        risk_scenario_dict = data["risk_scenario_dict"]
+
+        perimeter_id = perimeter_dict.get_id_from_name(app_name)
+        if not perimeter_id:
+            raise ValueError(f"Application perimeter '{app_name}' was not found in CISO Assistant.")
+        folder_id = (
+            perimeter_dict.get_folder_uuid_from_perimeter_id(perimeter_id)
+            if hasattr(perimeter_dict, "get_folder_uuid_from_perimeter_id")
+            else None
+        ) or self.get_or_create_folder()
+
+        ra_coll = (
+            risk_assessment_dict.get_risk_assessments()
+            if hasattr(risk_assessment_dict, "get_risk_assessments")
+            else risk_assessment_dict.get_assessments()
+        )
+        ra_items = ra_coll.values() if isinstance(ra_coll, dict) else ra_coll
+        perimeter_ra_ids = {
+            r_assess.get_id()
+            for r_assess in ra_items
+            if r_assess.get_perimeter_id() == perimeter_id
+        }
+
+        sc_coll = (
+            risk_scenario_dict.get_risk_scenarios()
+            if hasattr(risk_scenario_dict, "get_risk_scenarios")
+            else {}
+        )
+        sc_items = sc_coll.values() if isinstance(sc_coll, dict) else sc_coll
+        scenarios_by_id: dict[str, dict[str, Any]] = {}
+        for sc in sc_items:
+            sc_json = sc.get_json() if hasattr(sc, "get_json") else (sc if isinstance(sc, dict) else {})
+            sc_ra = sc_json.get("risk_assessment")
+            sc_ra_id = sc_ra.get("id") if isinstance(sc_ra, dict) else sc_ra
+            if sc_ra_id not in perimeter_ra_ids:
+                continue
+            sc_id = str(sc_json.get("id") or "").strip()
+            if sc_id:
+                scenarios_by_id[sc_id] = sc_json
+
+        return perimeter_id, folder_id, perimeter_ra_ids, scenarios_by_id
+
+    @staticmethod
+    def _get_eligible_approvers_list(user_dict: Any, folder_id: str | None) -> list[dict[str, Any]]:
+        """Safely retrieve eligible Risk Acceptance approvers for ``folder_id``."""
+        if user_dict is None or not hasattr(user_dict, "get_approvers_for_folder"):
+            return []
+        try:
+            approvers = user_dict.get_approvers_for_folder(folder_id=folder_id)
+            if isinstance(approvers, list):
+                return approvers
+        except Exception:
+            pass
+        return []
+
+    @classmethod
+    def _format_risk_acceptance_api_error(
+        cls,
+        action_label: str,
+        res: Any,
+        folder_id: str | None = None,
+        approver_email: str | None = None,
+        user_dict: Any = None,
+    ) -> str:
+        """Format CISO Assistant API error payloads into concise, actionable messages."""
+        if not isinstance(res, dict):
+            return f"Failed to {action_label} in CISO Assistant: {res}"
+        details = res.get("details")
+        if isinstance(details, dict):
+            parts: list[str] = []
+            approver_err = False
+            for field, errs in details.items():
+                err_txt = "; ".join(str(e) for e in errs) if isinstance(errs, list) else str(errs)
+                if field == "approver" and "not allowed to approve" in err_txt.lower():
+                    approver_err = True
+                parts.append(f"{field}: {err_txt}")
+            detail_msg = " | ".join(parts) if parts else str(res)
+            if approver_err:
+                eligible = cls._get_eligible_approvers_list(user_dict, folder_id)
+                eligible_emails = [str(a.get("email")) for a in eligible if a.get("email")]
+                hint = (
+                    f" Eligible approvers in this domain: {', '.join(eligible_emails)}."
+                    if eligible_emails
+                    else " Assign the user to '<Domain> - Approver' (or 'Global - Approver' / 'Global - Administrator') in CISO Assistant."
+                )
+                who = f" '{approver_email}'" if approver_email else ""
+                return (
+                    f"Failed to {action_label}: approver{who} is not allowed to approve Risk Acceptances in this domain.{hint}"
+                )
+            return f"Failed to {action_label} in CISO Assistant (HTTP {res.get('error')}): {detail_msg}"
+        return f"Failed to {action_label} in CISO Assistant: {res}"
+
+    @staticmethod
+    def _resolve_risk_acceptance_approver_id(
+        user_dict: Any,
+        approver_identifier: str | None,
+        fallback_to_admin: bool = False,
+        create_if_missing: bool = False,
+    ) -> str | None:
+        """Resolve an approver email, full name, or UUID to a CISO Assistant User UUID."""
+        raw = str(approver_identifier or "").strip()
+        uuid_re = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+        if raw:
+            if user_dict is not None:
+                if hasattr(user_dict, "get_id_from_email"):
+                    uid = user_dict.get_id_from_email(raw) or user_dict.get_id_from_email(raw.lower())
+                    if isinstance(uid, str) and uid:
+                        return uid
+                if hasattr(user_dict, "get_user_id_from_email"):
+                    uid = user_dict.get_user_id_from_email(raw) or user_dict.get_user_id_from_email(raw.lower())
+                    if isinstance(uid, str) and uid:
+                        return uid
+                if hasattr(user_dict, "get_users"):
+                    raw_lower = raw.lower()
+                    for u in user_dict.get_users() or []:
+                        u_email = str(u.get_email() or "").strip().lower() if hasattr(u, "get_email") else ""
+                        u_name = str(u.get_full_name() or "").strip().lower() if hasattr(u, "get_full_name") else ""
+                        u_id = str(u.get_id() or "").strip() if hasattr(u, "get_id") else ""
+                        if raw_lower in {u_email, u_name, u_id.lower()} and u_id:
+                            return u_id
+                if hasattr(user_dict, "get_id_from_name"):
+                    uid = user_dict.get_id_from_name(raw)
+                    if isinstance(uid, str) and uid:
+                        return uid
+                if create_if_missing and "@" in raw and hasattr(user_dict, "create_user_if_missing"):
+                    created = user_dict.create_user_if_missing(
+                        email=raw.lower(),
+                        first_name="",
+                        last_name="",
+                        is_third_party=False,
+                    )
+                    created_id = created.get("id") if isinstance(created, dict) else None
+                    if isinstance(created_id, str) and created_id:
+                        return created_id
+                    if hasattr(user_dict, "get_id_from_email"):
+                        uid = user_dict.get_id_from_email(raw.lower())
+                        if isinstance(uid, str) and uid:
+                            return uid
+            if uuid_re.match(raw):
+                return raw
+            raise ValueError(
+                f"Risk Acceptance approver '{approver_identifier}' was not found in CISO Assistant users."
+            )
+
+        if fallback_to_admin and user_dict is not None and hasattr(user_dict, "get_users"):
+            for u in user_dict.get_users() or []:
+                if hasattr(u, "is_admin") and u.is_admin() and hasattr(u, "get_id") and u.get_id():
+                    return str(u.get_id())
+        return None
+
+    def get_risk_acceptances(
+        self,
+        app_name: str | None = None,
+        as_of_date: str | None = None,
+    ) -> dict[str, Any]:
+        """List Risk Acceptances (application-scoped when ``app_name`` is provided, or workspace-wide)."""
+        from datetime import date, datetime, timezone
+
+        ref_date = (
+            date.fromisoformat(str(as_of_date).strip()[:10])
+            if as_of_date
+            else datetime.now(timezone.utc).date()
+        )
+        data = self._init_data(force_reload=True)
+        risk_scenario_dict = data["risk_scenario_dict"]
+        risk_acceptance_dict = data.get("risk_acceptance_dict") or RiskAcceptanceDict(acceptances_list=[])
+
+        sc_coll = (
+            risk_scenario_dict.get_risk_scenarios()
+            if hasattr(risk_scenario_dict, "get_risk_scenarios")
+            else {}
+        )
+        sc_items = sc_coll.values() if isinstance(sc_coll, dict) else sc_coll
+        all_scenarios_by_id: dict[str, dict[str, Any]] = {}
+        for sc in sc_items:
+            sc_json = sc.get_json() if hasattr(sc, "get_json") else (sc if isinstance(sc, dict) else {})
+            sid = str(sc_json.get("id") or "").strip()
+            if sid:
+                all_scenarios_by_id[sid] = sc_json
+
+        clean_app = str(app_name or "").strip()
+        if clean_app and clean_app.lower() != "all":
+            perimeter_id, folder_id, _, app_scenarios = self._get_perimeter_risk_scenarios(data, clean_app)
+            matched = risk_acceptance_dict.get_acceptances_for_scenarios(set(app_scenarios.keys()))
+            scoped_scenarios = app_scenarios
+        else:
+            perimeter_id = None
+            folder_id = None
+            matched = list(risk_acceptance_dict.get_risk_acceptances().values())
+            scoped_scenarios = all_scenarios_by_id
+
+        summaries: list[dict[str, Any]] = []
+        for acc in matched:
+            s = acc.to_summary(as_of_date=ref_date)
+            s["risk_scenario_names"] = [
+                all_scenarios_by_id[sid].get("name", sid)
+                for sid in s.get("risk_scenarios", [])
+                if sid in all_scenarios_by_id
+            ]
+            summaries.append(s)
+
+        accepted_treatments = {"accept", "accepted", "mitigate", "mitigated", "avoid", "avoided", "transfer", "transferred"}
+        scenario_entries: list[dict[str, Any]] = []
+        for sid, sc_json in scoped_scenarios.items():
+            linked_accs = risk_acceptance_dict.get_acceptances_for_scenario(sid)
+            active_accs = [a for a in linked_accs if a.is_active_acceptance(as_of_date=ref_date)]
+            pending_accs = [a for a in linked_accs if a.is_pending()]
+            expired_accs = [a for a in linked_accs if a.is_accepted() and a.is_expired(as_of_date=ref_date)]
+            treatment = str(sc_json.get("treatment") or "open").strip().lower()
+            is_treated = bool(active_accs) or (
+                treatment in accepted_treatments and not (treatment in {"accept", "accepted"} and linked_accs)
+            )
+            scenario_entries.append(
+                {
+                    "id": sid,
+                    "name": sc_json.get("name", ""),
+                    "treatment": treatment,
+                    "current_level": sc_json.get("current_level"),
+                    "is_accepted": is_treated,
+                    "has_active_risk_acceptance": bool(active_accs),
+                    "has_pending_risk_acceptance": bool(pending_accs),
+                    "has_expired_risk_acceptance": bool(expired_accs),
+                    "risk_acceptance_ids": [a.get_id() for a in linked_accs],
+                }
+            )
+
+        return {
+            "app_name": clean_app or "all",
+            "perimeter_id": perimeter_id,
+            "folder_id": folder_id,
+            "as_of_date": ref_date.isoformat(),
+            "total": len(summaries),
+            "active_count": sum(1 for s in summaries if s.get("is_active_acceptance")),
+            "pending_count": sum(1 for s in summaries if s.get("is_pending")),
+            "expired_count": sum(1 for s in summaries if s.get("is_accepted") and s.get("is_expired")),
+            "closed_count": sum(1 for s in summaries if s.get("state") in {"rejected", "revoked"}),
+            "open_scenarios_count": sum(1 for sc in scenario_entries if not sc.get("is_accepted")),
+            "risk_acceptances": summaries,
+            "risk_scenarios": scenario_entries,
+            "eligible_approvers": self._get_eligible_approvers_list(data.get("user_dict"), folder_id),
+        }
+
+    def get_domain_approvers(
+        self,
+        domain_name: str | None = None,
+        app_name: str | None = None,
+    ) -> dict[str, Any]:
+        """List eligible Risk Acceptance approvers and all users for a domain or application."""
+        data = self._init_data(force_reload=True)
+        user_dict = data.get("user_dict")
+        folder_id: str | None = None
+        resolved_domain_name = domain_name or self.folder_name
+
+        if app_name and str(app_name).strip():
+            perimeter_dict = data.get("perimeter_dict")
+            pid = perimeter_dict.get_id_from_name(str(app_name).strip()) if perimeter_dict else None
+            if pid and hasattr(perimeter_dict, "get_folder_uuid_from_perimeter_id"):
+                folder_id = perimeter_dict.get_folder_uuid_from_perimeter_id(pid) or None
+
+        if not folder_id:
+            folder_id = self.get_or_create_folder(domain_name)
+
+        domain_dict = data.get("domain_dict")
+        if domain_dict and hasattr(domain_dict, "get_name_from_id") and folder_id:
+            resolved_domain_name = domain_dict.get_name_from_id(folder_id) or resolved_domain_name
+
+        user_groups = utils.get_all_results("/api/user-groups/", force_reload=False) or []
+        eligible = (
+            user_dict.get_approvers_for_folder(folder_id=folder_id, user_groups=user_groups)
+            if user_dict is not None and hasattr(user_dict, "get_approvers_for_folder")
+            else []
+        )
+        if not isinstance(eligible, list):
+            eligible = []
+
+        all_users: list[dict[str, Any]] = []
+        if user_dict is not None and hasattr(user_dict, "get_users"):
+            for u in user_dict.get_users() or []:
+                uid = str(u.get_id() or "") if hasattr(u, "get_id") else ""
+                u_json = u.get_json() if hasattr(u, "get_json") else {}
+                raw_groups = u_json.get("user_groups") or [] if isinstance(u_json, dict) else []
+                group_names = [
+                    str(g.get("str") or g.get("name") or g.get("id") or "")
+                    if isinstance(g, dict)
+                    else str(g)
+                    for g in raw_groups
+                ]
+                can_approve = (
+                    bool(user_dict.user_can_approve_in_folder(uid, folder_id=folder_id, user_groups=user_groups))
+                    if uid and hasattr(user_dict, "user_can_approve_in_folder")
+                    else False
+                )
+                all_users.append(
+                    {
+                        "id": uid,
+                        "email": str(u.get_email() or "") if hasattr(u, "get_email") else "",
+                        "full_name": str(u.get_full_name() or "") if hasattr(u, "get_full_name") else "",
+                        "is_admin": bool(u.is_admin()) if hasattr(u, "is_admin") else False,
+                        "can_approve": can_approve,
+                        "groups": group_names,
+                    }
+                )
+        all_users.sort(key=lambda item: str(item.get("email") or "").lower())
+
+        return {
+            "domain_name": resolved_domain_name,
+            "folder_id": folder_id,
+            "eligible_approvers": eligible,
+            "all_users": all_users,
+        }
+
+    def provision_risk_approver(
+        self,
+        user_email: str,
+        domain_name: str | None = None,
+        app_name: str | None = None,
+        role_profile: str = "ciso",
+        first_name: str = "",
+        last_name: str = "",
+    ) -> dict[str, Any]:
+        """Create (if missing) a user and grant them CISO / Risk Approver permissions in CISO Assistant.
+
+        Supported ``role_profile`` values:
+        - ``"ciso"`` (default): ``<Domain> - Domain manager`` + ``<Domain> - Approver``
+          so the CISO can log into CISO Assistant, fill everything in the domain, and approve Risk Acceptances.
+        - ``"approver"``: ``<Domain> - Approver`` (view + approve/reject/revoke Risk Acceptances).
+        - ``"global_ciso"``: ``Global - Analyst`` + ``Global - Approver`` across all domains.
+        """
+        clean_email = str(user_email or "").strip().lower()
+        if not clean_email or "@" not in clean_email:
+            raise ValueError("A valid email address is required to grant Risk Approver / CISO access.")
+
+        norm_profile = str(role_profile or "ciso").strip().lower()
+        if norm_profile not in RISK_APPROVER_ROLE_PROFILES:
+            raise ValueError(
+                f"Invalid role_profile '{role_profile}'. Expected one of: {', '.join(RISK_APPROVER_ROLE_PROFILES)}."
+            )
+
+        data = self._init_data(force_reload=True)
+        user_dict: UserDict = data["user_dict"]
+
+        folder_id: str | None = None
+        resolved_domain_name = domain_name or self.folder_name
+        if norm_profile != "global_ciso":
+            if app_name and str(app_name).strip():
+                perimeter_dict = data.get("perimeter_dict")
+                pid = perimeter_dict.get_id_from_name(str(app_name).strip()) if perimeter_dict else None
+                if pid and hasattr(perimeter_dict, "get_folder_uuid_from_perimeter_id"):
+                    folder_id = perimeter_dict.get_folder_uuid_from_perimeter_id(pid) or None
+            if not folder_id:
+                folder_id = self.get_or_create_folder(domain_name)
+            domain_dict = data.get("domain_dict")
+            if domain_dict and hasattr(domain_dict, "get_name_from_id") and folder_id:
+                resolved_domain_name = domain_dict.get_name_from_id(folder_id) or resolved_domain_name
+        else:
+            resolved_domain_name = "Global"
+
+        user_id = user_dict.get_id_from_email(clean_email)
+        user_created = False
+        if not user_id:
+            user_res = user_dict.create_user_if_missing(
+                email=clean_email,
+                first_name=first_name,
+                last_name=last_name,
+                is_third_party=False,
+            )
+            if isinstance(user_res, dict):
+                user_id = user_res.get("id")
+            if not user_id:
+                user_id = user_dict.get_id_from_email(clean_email)
+            if not user_id:
+                raise RuntimeError(f"Failed to create user '{clean_email}' in CISO Assistant.")
+            user_created = True
+
+        role_res = (
+            user_dict.ensure_user_role_profile(
+                user_id=user_id,
+                folder_id=folder_id,
+                role_profile=norm_profile,
+            )
+            if hasattr(user_dict, "ensure_user_role_profile")
+            else {"success": user_dict.ensure_user_is_risk_approver(user_id, folder_id=folder_id), "added_groups": []}
+        )
+        if not isinstance(role_res, dict) or not role_res.get("success"):
+            raise RuntimeError(
+                f"Failed to grant '{norm_profile}' permissions to '{clean_email}' in domain '{resolved_domain_name}'."
+            )
+
+        eligible = self._get_eligible_approvers_list(user_dict, folder_id)
+        return {
+            "provisioned": True,
+            "user_id": user_id,
+            "user_email": clean_email,
+            "user_created": user_created,
+            "domain_name": resolved_domain_name,
+            "folder_id": folder_id,
+            "role_profile": norm_profile,
+            "added_groups": list(role_res.get("added_groups") or []),
+            "can_approve": bool(role_res.get("can_approve", True)),
+            "eligible_approvers": eligible,
+        }
+
+    def _ensure_approver_permissions_for_acceptance(
+        self,
+        user_dict: Any,
+        approver_id: str | None,
+        folder_id: str | None,
+        approver_email: str | None,
+        grant_approver_role: bool = True,
+        approver_role_profile: str = "approver",
+    ) -> bool:
+        """Validate or provision Risk Acceptance approval permissions for ``approver_id`` in ``folder_id``."""
+        if not approver_id or user_dict is None:
+            return False
+
+        norm_profile = str(approver_role_profile or "approver").strip().lower()
+        if norm_profile not in RISK_APPROVER_ROLE_PROFILES:
+            raise ValueError(
+                f"Invalid approver_role_profile '{approver_role_profile}'. "
+                f"Expected one of: {', '.join(RISK_APPROVER_ROLE_PROFILES)}."
+            )
+
+        # Check first whether the user can already approve Risk Acceptances in this domain.
+        # Avoids unnecessary PATCH /api/users/ calls (which fail for non-admin callers)
+        # and avoids over-privileging an existing Approver / Business Owner into Domain Manager.
+        can_already_approve = (
+            user_dict.user_can_approve_in_folder(approver_id, folder_id=folder_id)
+            if hasattr(user_dict, "user_can_approve_in_folder")
+            else True
+        )
+        if can_already_approve:
+            return False
+
+        if grant_approver_role:
+            if norm_profile in ("ciso", "global_ciso"):
+                if hasattr(user_dict, "ensure_user_role_profile"):
+                    res = user_dict.ensure_user_role_profile(
+                        approver_id,
+                        folder_id=folder_id,
+                        role_profile=norm_profile,
+                    )
+                    if isinstance(res, dict) and res.get("success"):
+                        return bool(res.get("added_groups")) or True
+                elif hasattr(user_dict, "ensure_user_is_risk_approver"):
+                    if user_dict.ensure_user_is_risk_approver(approver_id, folder_id=folder_id):
+                        return True
+                eligible = self._get_eligible_approvers_list(user_dict, folder_id)
+                eligible_emails = [str(a.get("email")) for a in eligible if a.get("email")]
+                hint = f" Eligible approvers in this domain: {', '.join(eligible_emails)}." if eligible_emails else ""
+                raise ValueError(
+                    f"Approver '{approver_email or approver_id}' could not be granted '{norm_profile}' permissions "
+                    f"in this domain.{hint}"
+                )
+
+            if hasattr(user_dict, "ensure_user_is_risk_approver"):
+                granted = user_dict.ensure_user_is_risk_approver(approver_id, folder_id=folder_id)
+                if not granted:
+                    eligible = self._get_eligible_approvers_list(user_dict, folder_id)
+                    eligible_emails = [str(a.get("email")) for a in eligible if a.get("email")]
+                    hint = f" Eligible approvers in this domain: {', '.join(eligible_emails)}." if eligible_emails else ""
+                    raise ValueError(
+                        f"Approver '{approver_email or approver_id}' does not have Risk Acceptance approval "
+                        f"permissions in this domain and could not be added to '<Domain> - Approver'.{hint}"
+                    )
+                return True
+
+        eligible = self._get_eligible_approvers_list(user_dict, folder_id)
+        eligible_emails = [str(a.get("email")) for a in eligible if a.get("email")]
+        hint = f" Eligible approvers in this domain: {', '.join(eligible_emails)}." if eligible_emails else ""
+        raise ValueError(
+            f"Approver '{approver_email or approver_id}' is not allowed to approve Risk Acceptances "
+            f"in this domain (requires '<Domain> - Approver', 'Global - Approver', or 'Global - Administrator').{hint}"
+        )
+
+    def create_risk_acceptance(
+        self,
+        app_name: str,
+        name: str = "",
+        scenario_ids: list[str] | None = None,
+        approver_email: str | None = None,
+        expiry_date: str | None = None,
+        justification: str = "",
+        description: str = "",
+        submit: bool = False,
+        auto_accept: bool = False,
+        grant_approver_role: bool = True,
+        approver_role_profile: str = "approver",
+    ) -> dict[str, Any]:
+        """Create a formal Risk Acceptance for one or more Risk Scenarios of an application.
+
+        When ``scenario_ids`` is omitted or ``["open"]``, targets all currently open/unaccepted
+        Risk Scenarios of ``app_name``. When ``submit=True`` (or ``auto_accept=True``), submits
+        the Risk Acceptance immediately; when ``auto_accept=True``, also invokes ``/accept/``.
+        """
+        from datetime import date
+
+        norm_expiry = None
+        if expiry_date is not None and str(expiry_date).strip():
+            try:
+                norm_expiry = date.fromisoformat(str(expiry_date).strip()[:10]).isoformat()
+            except ValueError as exc:
+                raise ValueError(
+                    f"Invalid 'expiry_date' value '{expiry_date}'. Expected YYYY-MM-DD."
+                ) from exc
+
+        clean_justification = str(justification or "").strip()
+        if len(clean_justification) > 500:
+            raise ValueError("Risk Acceptance 'justification' cannot exceed 500 characters.")
+
+        data = self._init_data(force_reload=True)
+        user_dict = data.get("user_dict")
+        risk_acceptance_dict = data.get("risk_acceptance_dict") or RiskAcceptanceDict(acceptances_list=[])
+
+        perimeter_id, folder_id, _, app_scenarios = self._get_perimeter_risk_scenarios(data, app_name)
+        if not app_scenarios:
+            raise ValueError(
+                f"No Risk Scenarios found for application '{app_name}'. "
+                f"Evaluate design decisions ('--evaluate-design {app_name}') or generate risks first."
+            )
+
+        accepted_treatments = {"accept", "accepted", "mitigate", "mitigated", "avoid", "avoided", "transfer", "transferred"}
+        raw_targets = [str(s).strip() for s in (scenario_ids or []) if str(s or "").strip()]
+        target_ids: list[str] = []
+        if not raw_targets or [t.lower() for t in raw_targets] in (["open"], ["all_open"]):
+            for sid, sc_json in app_scenarios.items():
+                treatment = str(sc_json.get("treatment") or "open").strip().lower()
+                linked_accs = risk_acceptance_dict.get_acceptances_for_scenario(sid)
+                active_accs = [a for a in linked_accs if a.is_active_acceptance()]
+                is_stale_accept = treatment in {"accept", "accepted"} and bool(linked_accs) and not active_accs
+                if (treatment not in accepted_treatments and not active_accs) or is_stale_accept:
+                    target_ids.append(sid)
+            if not target_ids:
+                raise ValueError(
+                    f"Application '{app_name}' has no open/unaccepted Risk Scenarios to accept."
+                )
+        else:
+            name_to_id = {
+                str(sc_json.get("name") or "").strip().lower(): sid
+                for sid, sc_json in app_scenarios.items()
+            }
+            for token in raw_targets:
+                if token in app_scenarios:
+                    resolved_sid = token
+                elif token.lower() in name_to_id:
+                    resolved_sid = name_to_id[token.lower()]
+                else:
+                    raise ValueError(
+                        f"Risk Scenario '{token}' does not belong to application '{app_name}'."
+                    )
+                if resolved_sid not in target_ids:
+                    target_ids.append(resolved_sid)
+
+        approver_id = self._resolve_risk_acceptance_approver_id(
+            user_dict=user_dict,
+            approver_identifier=approver_email,
+            fallback_to_admin=bool(auto_accept),
+            create_if_missing=bool(grant_approver_role),
+        )
+
+        approver_role_granted = self._ensure_approver_permissions_for_acceptance(
+            user_dict=user_dict,
+            approver_id=approver_id,
+            folder_id=folder_id,
+            approver_email=approver_email,
+            grant_approver_role=grant_approver_role,
+            approver_role_profile=approver_role_profile,
+        )
+
+        final_name = str(name or "").strip() or f"Risk Acceptance - {app_name}"
+        res = risk_acceptance_dict.create_risk_acceptance(
+            name=final_name,
+            folder=folder_id,
+            risk_scenarios=target_ids,
+            approver=approver_id,
+            expiry_date=norm_expiry,
+            description=description,
+            justification=clean_justification,
+            submit=bool(submit or auto_accept),
+        )
+        if isinstance(res, dict) and res.get("error"):
+            raise RuntimeError(
+                self._format_risk_acceptance_api_error(
+                    "create Risk Acceptance",
+                    res,
+                    folder_id=folder_id,
+                    approver_email=approver_email,
+                    user_dict=user_dict,
+                )
+            )
+
+        created_id = str(res.get("id") or "") if isinstance(res, dict) else ""
+        if auto_accept and created_id:
+            # Ensure state is submitted before accept if backend did not transition via submit=True
+            if str(res.get("state") or "").strip().lower() == "created":
+                sub_res = risk_acceptance_dict.submit_risk_acceptance(created_id)
+                if isinstance(sub_res, dict) and sub_res.get("error"):
+                    raise RuntimeError(f"Created Risk Acceptance '{created_id}' but failed to submit: {sub_res}")
+            acc_res = risk_acceptance_dict.accept_risk_acceptance(created_id)
+            if isinstance(acc_res, dict) and acc_res.get("error"):
+                raise RuntimeError(
+                    f"Created & submitted Risk Acceptance '{created_id}' but failed to accept "
+                    f"(verify approver permissions): {acc_res}"
+                )
+            res = acc_res
+
+        summary = RiskAcceptance(res).to_summary() if isinstance(res, dict) else {}
+        summary["risk_scenario_names"] = [
+            app_scenarios[sid].get("name", sid) for sid in target_ids if sid in app_scenarios
+        ]
+        return {
+            "app_name": app_name,
+            "perimeter_id": perimeter_id,
+            "created": True,
+            "approver_role_granted": approver_role_granted,
+            "risk_acceptance": summary,
+            "targeted_scenarios": [
+                {"id": sid, "name": app_scenarios[sid].get("name", sid)} for sid in target_ids
+            ],
+        }
+
+    def update_risk_acceptance(
+        self,
+        acceptance_id: str,
+        app_name: str | None = None,
+        name: str | None = None,
+        scenario_ids: list[str] | None = None,
+        approver_email: str | None = None,
+        expiry_date: str | None = None,
+        justification: str | None = None,
+        description: str | None = None,
+        submit: bool | None = None,
+        grant_approver_role: bool = True,
+        approver_role_profile: str = "approver",
+    ) -> dict[str, Any]:
+        """Update fields of an existing Risk Acceptance."""
+        from datetime import date
+
+        norm_expiry = None
+        if expiry_date is not None:
+            exp_clean = str(expiry_date).strip()
+            if exp_clean:
+                try:
+                    norm_expiry = date.fromisoformat(exp_clean[:10]).isoformat()
+                except ValueError as exc:
+                    raise ValueError(
+                        f"Invalid 'expiry_date' value '{expiry_date}'. Expected YYYY-MM-DD."
+                    ) from exc
+            else:
+                norm_expiry = ""
+
+        data = self._init_data(force_reload=True)
+        user_dict = data.get("user_dict")
+        risk_acceptance_dict = data.get("risk_acceptance_dict") or RiskAcceptanceDict(acceptances_list=[])
+
+        folder_id: str | None = None
+        existing_acc = risk_acceptance_dict.get_by_id(acceptance_id)
+        if existing_acc is not None:
+            folder_id = existing_acc.get_folder_id() or None
+        if not folder_id and app_name:
+            perimeter_dict = data.get("perimeter_dict")
+            if perimeter_dict is not None:
+                pid = perimeter_dict.get_id_from_name(app_name)
+                if pid and hasattr(perimeter_dict, "get_folder_uuid_from_perimeter_id"):
+                    folder_id = perimeter_dict.get_folder_uuid_from_perimeter_id(pid) or None
+
+        approver_id = None
+        approver_role_granted = False
+        if approver_email is not None:
+            approver_id = (
+                self._resolve_risk_acceptance_approver_id(
+                    user_dict,
+                    approver_email,
+                    create_if_missing=bool(grant_approver_role),
+                )
+                if str(approver_email).strip()
+                else ""
+            )
+            if approver_id:
+                approver_role_granted = self._ensure_approver_permissions_for_acceptance(
+                    user_dict=user_dict,
+                    approver_id=approver_id,
+                    folder_id=folder_id,
+                    approver_email=approver_email,
+                    grant_approver_role=grant_approver_role,
+                    approver_role_profile=approver_role_profile,
+                )
+
+        res = risk_acceptance_dict.update_risk_acceptance(
+            acceptance_id=acceptance_id,
+            name=name,
+            risk_scenarios=scenario_ids,
+            approver=approver_id,
+            expiry_date=norm_expiry,
+            description=description,
+            justification=justification,
+            submit=submit,
+        )
+        if isinstance(res, dict) and res.get("error"):
+            raise RuntimeError(
+                self._format_risk_acceptance_api_error(
+                    f"update Risk Acceptance '{acceptance_id}'",
+                    res,
+                    folder_id=folder_id,
+                    approver_email=approver_email,
+                    user_dict=user_dict,
+                )
+            )
+
+        summary = RiskAcceptance(res).to_summary() if isinstance(res, dict) else {}
+        return {
+            "app_name": app_name,
+            "updated": True,
+            "approver_role_granted": approver_role_granted,
+            "risk_acceptance": summary,
+        }
+
+    def transition_risk_acceptance(
+        self,
+        acceptance_id: str,
+        action: str,
+        app_name: str | None = None,
+    ) -> dict[str, Any]:
+        """Transition a Risk Acceptance through its native workflow (submit, accept, reject, revoke, draft)."""
+        norm_action = str(action or "").strip().lower()
+        if norm_action not in RISK_ACCEPTANCE_ACTIONS:
+            raise ValueError(
+                f"Invalid risk acceptance action '{action}'. "
+                f"Expected one of: {', '.join(RISK_ACCEPTANCE_ACTIONS)}."
+            )
+        data = self._init_data(force_reload=True)
+        risk_acceptance_dict = data.get("risk_acceptance_dict") or RiskAcceptanceDict(acceptances_list=[])
+        res = risk_acceptance_dict.transition_risk_acceptance(acceptance_id, norm_action)
+        if not isinstance(res, dict) or res.get("error"):
+            raise RuntimeError(
+                f"Failed to execute '{norm_action}' on Risk Acceptance '{acceptance_id}': {res}"
+            )
+        summary = RiskAcceptance(res).to_summary() if isinstance(res, dict) else {"id": acceptance_id}
+        return {
+            "app_name": app_name,
+            "action": norm_action,
+            "transitioned": True,
+            "risk_acceptance": summary,
+        }
+
+    def delete_risk_acceptance(
+        self,
+        acceptance_id: str,
+        app_name: str | None = None,
+    ) -> dict[str, Any]:
+        """Delete a Risk Acceptance by UUID."""
+        data = self._init_data(force_reload=True)
+        risk_acceptance_dict = data.get("risk_acceptance_dict") or RiskAcceptanceDict(acceptances_list=[])
+        deleted = risk_acceptance_dict.delete_risk_acceptance(acceptance_id)
+        if not deleted:
+            raise RuntimeError(f"Failed to delete Risk Acceptance '{acceptance_id}'.")
+        return {
+            "app_name": app_name,
+            "deleted": True,
+            "id": acceptance_id,
+        }
+
 
 
 

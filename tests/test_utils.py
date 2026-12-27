@@ -114,6 +114,112 @@ class TestFormatAuditName(unittest.TestCase):
         self.assertEqual(utils.format_audit_name("", ""), "Compliance Assessment")
 
 
+class TestPerUserAuthContextAndCaching(unittest.TestCase):
+    """Test suite for per-user AuthContext propagation, token validation, and cache isolation."""
+
+    def tearDown(self):
+        utils.evict_cached_token(None)
+        utils.clear_get_all_results_cache(all_users=True)
+
+    def test_auth_context_overrides_headers_and_resets(self):
+        """Verify auth_context binds user token to get_auth_headers and resets cleanly."""
+        default_headers = utils.get_auth_headers()
+        self.assertEqual(default_headers["Authorization"], utils.HEADERS["Authorization"])
+
+        user_ctx = utils.AuthContext(
+            token="user-knox-token-abc",
+            user_id="user-1",
+            email="alice@company.com",
+            is_sso=True,
+            is_admin=False,
+        )
+        with utils.auth_context(user_ctx):
+            scoped_headers = utils.get_auth_headers()
+            self.assertEqual(scoped_headers["Authorization"], "Token user-knox-token-abc")
+            self.assertEqual(scoped_headers["Content-Type"], "application/json")
+            multipart_headers = utils.get_auth_headers(content_type=None)
+            self.assertEqual(multipart_headers["Authorization"], "Token user-knox-token-abc")
+            self.assertNotIn("Content-Type", multipart_headers)
+
+        # After exiting context, headers revert to default
+        self.assertEqual(utils.get_auth_headers()["Authorization"], utils.HEADERS["Authorization"])
+
+    @patch("requests.request")
+    def test_get_all_results_cache_isolated_per_user(self, mock_request):
+        """Verify cached GET results for User A are never leaked to User B."""
+        ctx_a = utils.AuthContext(token="tok-a", user_id="user-a", email="a@company.com", is_admin=True)
+        ctx_b = utils.AuthContext(token="tok-b", user_id="user-b", email="b@company.com", is_admin=False)
+
+        resp_a = unittest.mock.MagicMock(status_code=200)
+        resp_a.json.return_value = {"results": [{"id": "secret-domain-1"}], "next": None}
+        resp_b = unittest.mock.MagicMock(status_code=200)
+        resp_b.json.return_value = {"results": [{"id": "user-b-domain-2"}], "next": None}
+        mock_request.side_effect = [resp_a, resp_b]
+
+        with utils.auth_context(ctx_a):
+            res_a = utils.get_all_results("/api/folders/")
+            self.assertEqual(res_a, [{"id": "secret-domain-1"}])
+
+        with utils.auth_context(ctx_b):
+            res_b = utils.get_all_results("/api/folders/")
+            self.assertEqual(res_b, [{"id": "user-b-domain-2"}])
+
+        # Clearing cache inside User A context must not clear User B's cache
+        with utils.auth_context(ctx_a):
+            utils.clear_get_all_results_cache()
+
+        with utils.auth_context(ctx_b):
+            res_b_cached = utils.get_all_results("/api/folders/")
+            self.assertEqual(res_b_cached, [{"id": "user-b-domain-2"}])
+        self.assertEqual(mock_request.call_count, 2)
+
+    @patch("requests.get")
+    def test_validate_user_token_local_and_sso_and_cache(self, mock_get):
+        """Verify validate_user_token handles local accounts, Entra ID SSO, invalid tokens, and unreachable backend."""
+        sso_resp = unittest.mock.MagicMock(status_code=200)
+        sso_resp.json.return_value = {
+            "id": "u-sso-1",
+            "email": "alice@corp.com",
+            "first_name": "Alice",
+            "last_name": "Corp",
+            "is_active": True,
+            "is_admin": False,
+            "is_sso": True,
+            "is_local": False,
+            "roles": ["BI-RL-DOM"],
+            "accessible_domains": ["dom-1"],
+        }
+        mock_get.return_value = sso_resp
+
+        status, ctx = utils.validate_user_token("sso-knox-123", auth_source="cookie")
+        self.assertEqual(status, "ok")
+        self.assertIsNotNone(ctx)
+        self.assertEqual(ctx.email, "alice@corp.com")
+        self.assertEqual(ctx.display_name, "Alice Corp")
+        self.assertTrue(ctx.is_sso)
+        self.assertFalse(ctx.is_admin)
+
+        # Second call hits cache without another HTTP request
+        status2, ctx2 = utils.validate_user_token("sso-knox-123", auth_source="cookie")
+        self.assertEqual(status2, "ok")
+        self.assertEqual(ctx2.user_id, "u-sso-1")
+        self.assertEqual(mock_get.call_count, 1)
+
+        # Evict and verify invalid 401
+        utils.evict_cached_token("sso-knox-123")
+        bad_resp = unittest.mock.MagicMock(status_code=401)
+        mock_get.return_value = bad_resp
+        status3, ctx3 = utils.validate_user_token("sso-knox-123", auth_source="cookie")
+        self.assertEqual(status3, "invalid")
+        self.assertIsNone(ctx3)
+
+        # Network error -> unreachable (not invalid)
+        import requests as req_lib
+        mock_get.side_effect = req_lib.ConnectionError("connection refused")
+        status4, ctx4 = utils.validate_user_token("another-token", auth_source="cookie")
+        self.assertEqual(status4, "unreachable")
+        self.assertIsNone(ctx4)
+
 
 if __name__ == "__main__":
     unittest.main()

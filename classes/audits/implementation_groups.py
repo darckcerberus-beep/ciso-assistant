@@ -18,6 +18,12 @@ def _match_choice(choice: dict[str, Any], answer_val: Any) -> bool:
     if not a_str:
         return False
 
+    # Support pipe-delimited multi-choice strings from YAML profiles (e.g. "Choice A | Choice B")
+    if "|" in a_str:
+        parts = [p.strip() for p in a_str.split("|") if p.strip()]
+        if len(parts) > 1:
+            return any(_match_choice(choice, part) for part in parts)
+
     norm_ans = a_str.lower()
     c_urn = str(choice.get("urn", "")).strip().lower()
     c_ref = str(choice.get("ref_id", "")).strip().lower()
@@ -41,31 +47,33 @@ def _get_node_choices(node: dict[str, Any], q_key: str | None = None) -> list[di
     if not isinstance(node, dict):
         return []
     questions = node.get("questions", {})
-    q_items = questions.values() if isinstance(questions, dict) else (questions if isinstance(questions, list) else [])
+    if isinstance(questions, dict):
+        q_pairs = [(str(k), v) for k, v in questions.items() if isinstance(v, dict)]
+    elif isinstance(questions, list):
+        q_pairs = [(str(v.get("urn") or v.get("ref_id") or ""), v) for v in questions if isinstance(v, dict)]
+    else:
+        q_pairs = []
 
     if q_key:
         norm_q = str(q_key).strip().lower()
-        for q in q_items:
-            if not isinstance(q, dict):
-                continue
+        for dict_key, q in q_pairs:
+            k_low = dict_key.strip().lower()
+            k_short = k_low.rsplit(":", 1)[-1] if ":" in k_low else k_low
             q_ref = str(q.get("ref_id", "")).strip().lower()
-            q_urn = str(q.get("urn", "")).strip().lower()
+            q_urn = str(q.get("urn", "")).strip().lower() or k_low
             q_text = str(q.get("text", "")).strip().lower()
             if (
-                norm_q == q_ref
-                or norm_q == q_urn
-                or norm_q == q_text
-                or (q_ref and norm_q.endswith(f":{q_ref}"))
-                or (q_ref and norm_q.endswith(q_ref))
-                or (q_urn and norm_q in q_urn)
-                or (q_text and (norm_q in q_text or q_text in norm_q))
+                norm_q == k_low
+                or (k_short and (norm_q == k_short or norm_q.endswith(f":{k_short}")))
+                or (q_ref and (norm_q == q_ref or norm_q.endswith(f":{q_ref}")))
+                or (q_urn and norm_q == q_urn)
+                or (q_text and (norm_q == q_text or norm_q in q_text or q_text in norm_q))
             ):
                 return [c for c in q.get("choices", []) if isinstance(c, dict)]
 
     all_choices: list[dict[str, Any]] = []
-    for q in q_items:
-        if isinstance(q, dict):
-            all_choices.extend([c for c in q.get("choices", []) if isinstance(c, dict)])
+    for _, q in q_pairs:
+        all_choices.extend([c for c in q.get("choices", []) if isinstance(c, dict)])
     return all_choices
 
 
@@ -81,34 +89,56 @@ def _check_dep_match(
     dep_q_ref = str(dep.get("question_ref_id", "")).strip().lower()
     dep_q_text = str(dep.get("question_text", "")).strip().lower()
 
-    q_matched = False
+    # Extract requirement segment from dependency (e.g., 'hosting' or 'saas_contract_compliance')
+    dep_req_ref = ""
+    if dep_q_ref and ":" in dep_q_ref:
+        dep_req_ref = dep_q_ref.rsplit(":", 1)[0].strip().lower()
+    elif dep_q_urn and ":" in dep_q_urn:
+        parts = dep_q_urn.split(":")
+        if len(parts) >= 2:
+            dep_req_ref = parts[-2].strip().lower()
+
     norm_q = str(q_ident or "").strip().lower()
     norm_req = str(req_ident or "").strip().lower()
+    norm_req_short = norm_req.rsplit(":", 1)[-1] if ":" in norm_req else norm_req
 
+    # Prevent cross-requirement leakage (e.g. access_control_and_rbac:q2 matching saas_contract_compliance:q2)
+    if norm_req_short and dep_req_ref and norm_req_short != dep_req_ref:
+        return False
+
+    q_matched = False
     if matched_choice:
         mc_urn = str(matched_choice.get("urn", "")).strip().lower()
-        if dep_q_urn and (mc_urn == dep_q_urn or mc_urn.startswith(f"{dep_q_urn}:")):
-            q_matched = True
-        elif dep_q_ref and (
-            f":{dep_q_ref}:" in mc_urn
-            or mc_urn.endswith(f":{dep_q_ref}")
-            or mc_urn.startswith(f"{dep_q_ref}:")
-        ):
-            q_matched = True
+        if mc_urn:
+            if dep_q_urn and (mc_urn == dep_q_urn or mc_urn.startswith(f"{dep_q_urn}:")):
+                q_matched = True
+            elif dep_q_ref and (
+                f":{dep_q_ref}:" in mc_urn
+                or mc_urn.endswith(f":{dep_q_ref}")
+                or mc_urn.startswith(f"{dep_q_ref}:")
+            ):
+                q_matched = True
+            elif dep_q_urn:
+                # matched_choice carries an explicit URN belonging to a different question
+                return False
 
     if not q_matched:
-        if dep_q_urn and (norm_q == dep_q_urn or norm_q in dep_q_urn or dep_q_urn in norm_q):
-            q_matched = True
-        elif dep_q_ref and (
-            norm_q == dep_q_ref
-            or norm_q.endswith(f":{dep_q_ref}")
-            or norm_q.endswith(dep_q_ref)
-            or (norm_req and f"{norm_req}:{norm_q}".endswith(dep_q_ref))
+        dep_q_short = dep_q_urn.rsplit(":", 1)[-1] if ":" in dep_q_urn else ""
+        if dep_q_urn and norm_q and (
+            norm_q == dep_q_urn
+            or (dep_q_short and norm_q == dep_q_short and (not dep_req_ref or norm_req_short == dep_req_ref))
+            or (norm_req_short and f"{norm_req_short}:{norm_q}" == dep_q_ref)
         ):
             q_matched = True
-        elif dep_q_text and (norm_q == dep_q_text or norm_q in dep_q_text or dep_q_text in norm_q):
+        elif dep_q_ref and norm_q and (
+            norm_q == dep_q_ref
+            or norm_q.endswith(f":{dep_q_ref}")
+            or (norm_req_short and f"{norm_req_short}:{norm_q}" == dep_q_ref)
+        ):
             q_matched = True
-        elif not q_ident and dep_q_ref and norm_req and (norm_req in dep_q_ref or dep_q_ref in norm_req):
+        elif dep_q_text and norm_q and (norm_q == dep_q_text or norm_q in dep_q_text or dep_q_text in norm_q):
+            q_matched = True
+        elif not norm_q and dep_req_ref and norm_req_short == dep_req_ref:
             q_matched = True
 
     if not q_matched:
@@ -951,6 +981,27 @@ def determine_implementation_groups_triggered_by_others(
                 triggered_canonical_set.discard(c_grp)
         candidate_dependencies = []
 
+    # Hydrate delegate contacts onto candidate_dependencies regardless of question processing order
+    for d in candidate_dependencies:
+        c_grp = d.get("canonical_group_name")
+        t_grp = d.get("target_implementation_group")
+        del_val = (
+            delegate_answers.get(t_grp)
+            or delegate_answers.get(c_grp)
+            or delegate_answers.get(_canonical(t_grp or ""))
+            or delegate_answers.get(ref_map.get(str(t_grp).lower(), ""))
+        )
+        if del_val:
+            d["delegate"] = del_val
+            d["delegate_contact"] = del_val
+            d["suggested_assignee"] = del_val
+            d["suggestion"] = del_val
+            d["suggested_delegate"] = del_val
+            d["delegate_suggestion"] = del_val
+            is_email = bool(re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", str(del_val).strip()))
+            d["is_directly_assignable"] = is_email
+            d["suggestion_type"] = "user_email" if is_email else "team_or_role"
+
     pending_dependencies: list[dict[str, Any]] = []
     for d in candidate_dependencies:
         c_grp = d.get("canonical_group_name")
@@ -961,22 +1012,6 @@ def determine_implementation_groups_triggered_by_others(
             and _canonical(t_grp or "") not in active_canonical_set
         ):
             dep_copy = dict(d)
-            del_val = (
-                delegate_answers.get(t_grp)
-                or delegate_answers.get(c_grp)
-                or delegate_answers.get(_canonical(t_grp or ""))
-                or delegate_answers.get(ref_map.get(str(t_grp).lower(), ""))
-            )
-            if del_val:
-                dep_copy["delegate"] = del_val
-                dep_copy["delegate_contact"] = del_val
-                dep_copy["suggested_assignee"] = del_val
-                dep_copy["suggestion"] = del_val
-                dep_copy["suggested_delegate"] = del_val
-                dep_copy["delegate_suggestion"] = del_val
-                is_email = bool(re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", str(del_val).strip()))
-                dep_copy["is_directly_assignable"] = is_email
-                dep_copy["suggestion_type"] = "user_email" if is_email else "team_or_role"
             pending_dependencies.append(dep_copy)
 
     pending_triggered_groups: list[str] = list({
@@ -1320,19 +1355,27 @@ def _resolve_design_hosting_control_tracks(answers: Any) -> list[str]:
             elif ans.endswith(":q1:c3") or ans == "c3" or "saas" in ans or "third-party" in ans:
                 delivery = "saas"
         elif is_q2:
-            if (
-                ans.endswith(":q2:c3")
-                or ans == "c3"
-                or "internal use" in ans
-                or "internet-exposed" in ans
-                or "work-from-home" in ans
-                or "contractor" in ans
-                or "app proxy" in ans
-                or "internal_internet_exposed" in ans
-            ):
-                internal_internet_exposed = True
-            elif ans.endswith(":q2:c2") or ans == "c2" or "internet-facing" in ans or "public web" in ans or "public / external" in ans:
-                internet_facing = True
+            ans_parts = [p.strip() for p in re.split(r"[|;]", ans) if p.strip()] if ("|" in ans or ";" in ans) else [ans]
+            for part in ans_parts:
+                if (
+                    part.endswith(":q2:c3")
+                    or part == "c3"
+                    or "internal use" in part
+                    or "internet-exposed" in part
+                    or "work-from-home" in part
+                    or "contractor" in part
+                    or "app proxy" in part
+                    or "internal_internet_exposed" in part
+                ):
+                    internal_internet_exposed = True
+                if (
+                    part.endswith(":q2:c2")
+                    or part == "c2"
+                    or "internet-facing" in part
+                    or "public web" in part
+                    or "public / external" in part
+                ):
+                    internet_facing = True
         elif is_q3:
             if ans.endswith(":q3:c2") or ans == "c2" or ans.startswith("no") or "not certified" in ans:
                 saas_uncertified = True

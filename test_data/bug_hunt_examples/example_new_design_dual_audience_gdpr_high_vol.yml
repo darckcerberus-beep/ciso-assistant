@@ -1,0 +1,90 @@
+# Bug-Hunt Example 1: Greenfield Dual-Audience App with Low Business Sensitivity + High-Volume GDPR Data
+# Exposes:
+#   1. ExamplesManager._resolve_application_impact_from_ras returning Impact 1 (P4) instead of Impact 4 (P1)
+#      because it returns on the first answer (q1=Public) instead of running derive_confidentiality_impact
+#      (2D matrix + GDPR HR/payment + 1.5x >100k volume multiplier).
+#   2. Dual-audience multiple_choice (design_hosting:q2) dropping 'internet_facing' in
+#      _resolve_design_hosting_control_tracks (if/elif bug) and dropping 'internal_internet_exposed'
+#      in _match_choice (no '|'/'|' splitting), plus crashing update_asset_criticality on list answers.
+#   3. _extract_design_hosting_carryover dropping 'c2' on pipe-delimited design_hosting:q2.
+application:
+  order: 201
+  id: example_new_design_dual_audience_gdpr_high_vol
+  name: Example-NewDesign-DualAudience-GDPR
+  label: "Example-NewDesign-DualAudience-GDPR (To Be Built / Public Business Data + High-Volume GDPR / Dual-Audience Custom)"
+  description: >
+    Greenfield customer loyalty & employee support portal (To be built). Business catalog data is Public
+    with negligible commercial leak impact, but the portal processes HR/financial & payment records for
+    >100,000 GDPR data subjects (Impact 4 via GDPR volume scaling). Exposed both publicly (B2C customers)
+    and to WFH staff/contractors (Azure App Proxy).
+  classification: Secret
+  hosting: Custom software
+  compliance_target: Security by Design Edge Case
+  expected_risk: High
+  framework_ref: appsec
+  framework_name: Application Security Assessment Framework (AppSec)
+  framework_yaml: YML/appsec.yml
+  user:
+    email: greenfield.architect@example-corp.com
+    first_name: Elena
+    last_name: Design
+answers:
+- requirement: application_lifecycle
+  question: What is the current lifecycle stage of the application?
+  answer: To be built
+  result: compliant
+  observation: Greenfield application entering Security by Design Phase 1.
+- requirement: stakeholder_identification
+  question: Is there a designated business contact? (Designated business owner or product sponsor accountable for business processes, functionality, and risk acceptance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated IT contact? (Technical lead or engineer responsible for maintenance, infrastructure, deployment, and operational support)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated data owner? (Data steward or governance officer responsible for information classification, access authorization, and regulatory compliance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is the information about stakeholders updated in LeanIX / CMDB? (Stakeholder assignments registered and kept current in the enterprise inventory or service catalog)
+  answer: 'Yes'
+  result: compliant
+- requirement: data_classification
+  question: What primary category of retail, commercial, or operational data is handled by the application?
+  answer: Public storefront & marketing data (e.g. published product catalogs, descriptions, size guides, active retail prices, delivery and returns policies)
+  result: compliant
+- requirement: data_classification
+  question: What would be the estimated business, legal, or operational impact if the application's data were exposed, breached, or leaked?
+  answer: Negligible / Zero impact (Information is intended for public consumption; disclosure causes zero organizational or financial harm)
+  result: compliant
+- requirement: data_classification
+  question: What category of personal data is processed by the application under GDPR?
+  answer: HR and financial details about employees and customer payment data
+  result: compliant
+- requirement: data_classification
+  question: What is the volume of data subjects (individuals) whose personal data is processed?
+  answer: High volume / Large scale processing under GDPR (More than 100,000 individuals, or systemic nationwide monitoring)
+  result: compliant
+- requirement: availability_classification
+  question: What is the required operational availability tier and Maximum Tolerable Downtime (MTD) for the application?
+  answer: High / Business-Critical (Outage 4-24 hours tolerable; order fulfillment, logistics, core ERP, or customer support platforms)
+  result: compliant
+- requirement: design_hosting
+  question: What is the planned delivery and hosting model for this new application?
+  answer: Custom software created and deployed by my teams (In-house development)
+  result: compliant
+- requirement: design_hosting
+  question: Who will be the intended users and what will be the network exposure of the new application?
+  answer: Public / External users (B2C customers, B2B partners, or public APIs) — Internet-facing | Internal users (incl. work-from-home) and/or outsourced contractors (e.g. accounting, call centers) — Internet-exposed
+  result: compliant
+  observation: Dual-audience exposure requiring both Cloudflare WAF/Pentest (internet_facing) and Azure App Proxy/VPN (internal_internet_exposed).
+expected_evaluation:
+  impact_level: 4
+  availability_impact: 3
+  expected_design_tracks:
+  - baseline
+  - custom_app
+  - infra
+  - internet_facing
+  - internal_internet_exposed

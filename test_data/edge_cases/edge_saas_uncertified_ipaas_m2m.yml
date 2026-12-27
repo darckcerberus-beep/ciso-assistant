@@ -89,7 +89,7 @@ answers:
   result: partially_compliant
 - requirement: saas_audit_and_compliance
   question: How is independent penetration testing governed and performed on the SaaS platform?
-  answer: They refuse (the SaaS vendor refuses penetration testing rights and does not provide independent third-party pentest attestations)
+  answer: They refuse (the SaaS vendor refuses penetration testing and provides no reports)
   result: non_compliant
   observation: Pentest clause is actually in negotiation, but saas_audit_and_compliance:q2 lacks a c_planned / In Negotiation choice.
 - requirement: saas_network_security

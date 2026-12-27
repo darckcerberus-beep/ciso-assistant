@@ -1,0 +1,41 @@
+# Bug-Hunt Example 6: YAML Answer Types & Ambiguous Choice/Observation Edge Cases
+# Exposes:
+#   1. YAML list multiple_choice answer (['Public / External ...', 'Internal users ...']) crashing
+#      answers_import._resolve_choice_value with AttributeError: 'list' object has no attribute 'strip'.
+#   2. Unquoted YAML boolean `true` crashing _resolve_choice_value with AttributeError and `false`
+#      being silently dropped by `if answer_raw:`.
+#   3. Observation-only row wiping all existing saved answers on the requirement via merge=False.
+#   4. Substring false-positive choice matches ("No" -> GDPR High Volume; "Public" -> Critical Avail;
+#      "Low" -> "We are allowed to pentest...").
+application:
+  order: 206
+  id: example_answers_import_edge_types
+  name: Example-AnswersImport-EdgeTypes
+  label: "Example-AnswersImport-EdgeTypes (YAML List / Bool / Observation-Only / Substring Edge Cases)"
+  description: >
+    Minimal answers profile exercising valid YAML data types (list for multiple_choice, unquoted
+    booleans true/false, observation-only row) that expose parsing and resolution bugs in answers_import.py.
+  classification: Confidential
+  hosting: Custom software
+  compliance_target: Answers Import Edge-Type Audit
+  expected_risk: Medium
+  framework_ref: appsec
+  framework_name: Application Security Assessment Framework (AppSec)
+  framework_yaml: YML/appsec.yml
+answers:
+- requirement: hosting
+  question: Who are the intended users and what is the network exposure of the application?
+  answer:
+  - Public / External users (B2C customers, B2B partners, or public APIs) — Internet-facing
+  - Internal users (incl. work-from-home) and/or outsourced contractors (e.g. accounting, call centers) — Internet-exposed
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated business contact? (Designated business owner or product sponsor accountable for business processes, functionality, and risk acceptance)
+  answer: true
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated IT contact? (Technical lead or engineer responsible for maintenance, infrastructure, deployment, and operational support)
+  answer: false
+  result: non_compliant
+- requirement: data_classification
+  observation: Auditor note only — must not erase existing data_classification answers.

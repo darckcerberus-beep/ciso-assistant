@@ -89,7 +89,7 @@ answers:
   observation: Bought COTS customer support portal deployed on company cloud infrastructure.
 - requirement: hosting
   question: What is the network exposure of the application?
-  answer: Internet-facing (Public Web / Mobile API)
+  answer: Public / External users (B2C customers, B2B partners, or public APIs) — Internet-facing
   result: compliant
   observation: Internet-facing web portal accessible by external corporate clients.
 - requirement: hosting

@@ -82,7 +82,7 @@ answers:
   observation: Hosted on legacy VMware ESXi cluster in corporate on-premises datacenter.
 - requirement: hosting
   question: What is the network exposure of the application?
-  answer: Internal / Restricted Network only
+  answer: Internal network / M2M systems only (no remote or Internet access)
   result: compliant
   observation: Accessible only via corporate intranet and legacy LAN subnets.
 - requirement: hosting

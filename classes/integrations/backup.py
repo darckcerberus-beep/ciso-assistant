@@ -241,13 +241,57 @@ class BackupManager:
 
         utils.log(f"Restoring workspace snapshot created at {content.get('created_at')} from {content.get('source_url')}...", level=logging.INFO)
 
+        endpoint_map = [
+            ("perimeters", "/api/perimeters/"),
+            ("assets", "/api/assets/"),
+            ("compliance_assessments", "/api/compliance-assessments/"),
+            ("applied_controls", "/api/applied-controls/"),
+            ("risk_assessments", "/api/risk-assessments/"),
+            ("risk_scenarios", "/api/risk-scenarios/"),
+            ("findings_assessments", "/api/findings-assessments/"),
+            ("findings", "/api/findings/"),
+        ]
+        restored_counts: dict[str, int] = {}
+        failed_counts: dict[str, int] = {}
+        errors: list[dict[str, Any]] = []
+
+        for key, endpoint in endpoint_map:
+            items = snap_data.get(key)
+            if not isinstance(items, list):
+                continue
+            ok_count = 0
+            err_count = 0
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                resp = utils.get_return(endpoint, method="POST", payload=item)
+                if resp and not (isinstance(resp, dict) and resp.get("error")):
+                    ok_count += 1
+                else:
+                    err_count += 1
+                    errors.append({"resource": key, "item": item.get("name") or item.get("id"), "error": resp})
+            restored_counts[key] = ok_count
+            if err_count:
+                failed_counts[key] = err_count
+
+        total_restored = sum(restored_counts.values())
+        total_failed = sum(failed_counts.values())
+        if total_failed == 0:
+            restore_status = "success"
+        elif total_restored > 0:
+            restore_status = "partial_failure"
+        else:
+            restore_status = "failed"
+
         restored_summary = {
             "snapshot_file": path.name,
             "created_at": content.get("created_at"),
             "source_url": content.get("source_url"),
             "expected_counts": counts,
-            "restored_counts": {k: len(v) for k, v in snap_data.items() if isinstance(v, list)},
-            "status": "success",
+            "restored_counts": restored_counts,
+            "failed_counts": failed_counts,
+            "errors": errors,
+            "status": restore_status,
         }
 
         # If an ExamplesManager was provided, trigger full data reload
@@ -593,6 +637,7 @@ class BackupManager:
             snap_cas = filtered_snap_cas
 
         total_updated_ras = 0
+        total_failed_ras = 0
         total_restored_answers = 0
         total_remapped_answers = 0
         processed_cas = 0
@@ -685,7 +730,13 @@ class BackupManager:
                     if snap_q_urn in remap_rules or (req_ref and f"{req_ref}:{snap_q_urn.rsplit(':', 1)[-1]}" in remap_rules):
                         rule = remap_rules.get(snap_q_urn) or remap_rules.get(f"{req_ref}:{snap_q_urn.rsplit(':', 1)[-1]}")
                         target_q_urn = rule if isinstance(rule, str) else rule.get("target_question") or rule.get("target_urn")
-                        choice_override = rule.get("choices", {}).get(snap_choice_text) if isinstance(rule, dict) else None
+                        choice_override = None
+                        if isinstance(rule, dict):
+                            choices_map = rule.get("choices") or {}
+                            if isinstance(snap_choice_text, list):
+                                choice_override = [choices_map.get(v, v) for v in snap_choice_text]
+                            elif snap_choice_text is not None:
+                                choice_override = choices_map.get(snap_choice_text)
                         if target_q_urn in live_questions:
                             target_q = live_questions[target_q_urn]
                             res_val, _ = _resolve_choice_value(target_q, choice_override or snap_choice_text or snap_ans_val)
@@ -781,10 +832,6 @@ class BackupManager:
                     needs_update = True
 
                 if needs_update:
-                    total_updated_ras += 1
-                    total_restored_answers += ra_restored_count
-                    total_remapped_answers += ra_remapped_count
-
                     update_info = {
                         "requirement_assessment_id": live_ra["id"],
                         "requirement_ref_id": req_ref,
@@ -797,13 +844,20 @@ class BackupManager:
 
                     if not dry_run:
                         resp = utils.get_return(f"/api/requirement-assessments/{live_ra['id']}/", method="PATCH", payload=payload)
-                        if resp and not resp.get("error"):
+                        if resp and not (isinstance(resp, dict) and resp.get("error")):
                             update_info["status"] = "success"
+                            total_updated_ras += 1
+                            total_restored_answers += ra_restored_count
+                            total_remapped_answers += ra_remapped_count
                         else:
                             update_info["status"] = "failed"
                             update_info["error"] = resp
+                            total_failed_ras += 1
                     else:
                         update_info["status"] = "dry_run_preview"
+                        total_updated_ras += 1
+                        total_restored_answers += ra_restored_count
+                        total_remapped_answers += ra_remapped_count
 
                     ca_details["updates"].append(update_info)
 
@@ -813,14 +867,22 @@ class BackupManager:
         if not dry_run and manager and hasattr(manager, "_init_data"):
             manager._init_data(force_reload=True)
 
+        if total_failed_ras == 0:
+            restore_status = "success"
+        elif total_updated_ras > 0:
+            restore_status = "partial_failure"
+        else:
+            restore_status = "failed"
+
         res_summary = {
-            "status": "success",
+            "status": restore_status,
             "dry_run": dry_run,
             "snapshot_file": path.name,
             "framework": fw_name,
             "library_version": fw_ver,
             "compliance_assessments_processed": processed_cas,
             "total_requirements_updated": total_updated_ras,
+            "total_requirements_failed": total_failed_ras,
             "total_answers_restored": total_restored_answers,
             "remapped_answers_count": total_remapped_answers,
             "unmapped_questions_count": len(unmapped_questions),
@@ -972,14 +1034,24 @@ class BackupManager:
                     "changed_questions": changed_qs,
                 })
 
-        # 3. Application Answer & Compliance Differences
-        cas_a = {ca.get("name", ca.get("id")): ca for ca in data_a.get("compliance_assessments", [])}
-        cas_b = {ca.get("name", ca.get("id")): ca for ca in data_b.get("compliance_assessments", [])}
+        # 3. Application Answer & Compliance Differences (match by ID first, fallback to name)
+        cas_b_by_id = {ca.get("id"): ca for ca in data_b.get("compliance_assessments", []) if ca.get("id")}
+        cas_b_by_name = {ca.get("name"): ca for ca in data_b.get("compliance_assessments", []) if ca.get("name")}
+        paired_cas = []
+        for ca_a in data_a.get("compliance_assessments", []):
+            ca_b = None
+            if ca_a.get("id") and ca_a["id"] in cas_b_by_id:
+                ca_b = cas_b_by_id[ca_a["id"]]
+            elif ca_a.get("name") and ca_a["name"] in cas_b_by_name:
+                ca_b = cas_b_by_name[ca_a["name"]]
+            if ca_b is not None:
+                paired_cas.append((ca_a.get("name") or ca_b.get("name") or ca_a.get("id"), ca_a, ca_b))
+        paired_cas.sort(key=lambda t: str(t[0] or ""))
 
         app_diffs = []
-        for ca_name in sorted(set(cas_a.keys()) & set(cas_b.keys())):
-            a_ras = {r.get("requirement_ref_id"): r for r in cas_a[ca_name].get("assessments", [])}
-            b_ras = {r.get("requirement_ref_id"): r for r in cas_b[ca_name].get("assessments", [])}
+        for ca_name, ca_a, ca_b in paired_cas:
+            a_ras = {r.get("requirement_ref_id"): r for r in ca_a.get("assessments", [])}
+            b_ras = {r.get("requirement_ref_id"): r for r in ca_b.get("assessments", [])}
 
             changed_answers = []
             for r_ref in sorted(set(a_ras.keys()) & set(b_ras.keys())):

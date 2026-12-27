@@ -88,7 +88,7 @@ answers:
   observation: Bought commercial software (COTS) package deployed and operated on internal servers.
 - requirement: hosting
   question: What is the network exposure of the application?
-  answer: Internal / Restricted Network only
+  answer: Internal network / M2M systems only (no remote or Internet access)
   result: compliant
   observation: Internal restricted warehouse VLAN; no public exposure.
 - requirement: hosting

@@ -1,0 +1,85 @@
+# Bug-Hunt Example 4: Greenfield Uncertified SaaS AI/LLM Tool (To Be Built -> Promote with activate_tracks)
+# Exposes:
+#   1. _extract_design_hosting_carryover omits design_hosting:q3 (SaaS certification status) when
+#      building carryover answers for hosting/saas_contract_compliance.
+#   2. promote_to_production(dry_run=True, activate_tracks=True) omits hosting:q4/q9 and
+#      saas_contract_compliance:q2/q3 writes from both 'actions' and 'carried_over_answers'.
+#   3. AppSec YAML has 3 SaaS risk scenarios (saas_unverified_security_posture,
+#      saas_unremediated_nonconformity_and_remedy_gap, saas_missing_governance_and_policies) with
+#      ZERO threat overlap against their linked vulnerabilities.
+application:
+  order: 204
+  id: example_saas_uncertified_new_design_ai
+  name: Example-NewDesign-Uncertified-SaaS-AI
+  label: "Example-NewDesign-Uncertified-SaaS-AI (To Be Built / Confidential / Uncertified SaaS GenAI)"
+  description: >
+    New third-party SaaS GenAI knowledge assistant undergoing Security by Design onboarding.
+    Vendor is not ISO 27001 / SOC 2 Type II certified (design_hosting:q3=c2), triggering
+    both saas_app and saas_uncertified design-phase controls.
+  classification: Confidential
+  hosting: SaaS
+  compliance_target: SbD Uncertified SaaS Onboarding
+  expected_risk: High
+  framework_ref: appsec
+  framework_name: Application Security Assessment Framework (AppSec)
+  framework_yaml: YML/appsec.yml
+  user:
+    email: ai.product@example-corp.com
+    first_name: Nadia
+    last_name: SaaS
+answers:
+- requirement: application_lifecycle
+  question: What is the current lifecycle stage of the application?
+  answer: To be built
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated business contact? (Designated business owner or product sponsor accountable for business processes, functionality, and risk acceptance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated IT contact? (Technical lead or engineer responsible for maintenance, infrastructure, deployment, and operational support)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated data owner? (Data steward or governance officer responsible for information classification, access authorization, and regulatory compliance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is the information about stakeholders updated in LeanIX / CMDB? (Stakeholder assignments registered and kept current in the enterprise inventory or service catalog)
+  answer: 'Yes'
+  result: compliant
+- requirement: data_classification
+  question: What primary category of retail, commercial, or operational data is handled by the application?
+  answer: Confidential commercial, merchant, or customer data (e.g. supplier purchase costs and margins, unreleased pricing strategies, detailed inventory forecasts, customer support conversations, order & return records)
+  result: compliant
+- requirement: data_classification
+  question: What would be the estimated business, legal, or operational impact if the application's data were exposed, breached, or leaked?
+  answer: Moderate to severe harm (Loss of competitive advantage, supplier disputes, customer churn, breach of commercial contracts, or standard regulatory scrutiny)
+  result: compliant
+- requirement: data_classification
+  question: What category of personal data is processed by the application under GDPR?
+  answer: Contact data of employees
+  result: compliant
+- requirement: data_classification
+  question: What is the volume of data subjects (individuals) whose personal data is processed?
+  answer: Low volume (Fewer than 1,000 individuals / data subjects)
+  result: compliant
+- requirement: availability_classification
+  question: What is the required operational availability tier and Maximum Tolerable Downtime (MTD) for the application?
+  answer: Low / Non-Critical (Outage > 72 hours tolerable; non-essential reporting, archives, or experimental tools)
+  result: compliant
+- requirement: design_hosting
+  question: What is the planned delivery and hosting model for this new application?
+  answer: SaaS (Third-party software hosted and operated by a vendor)
+  result: compliant
+- requirement: design_hosting
+  question: Is the planned SaaS vendor ISO/IEC 27001 or SOC 2 Type II certified?
+  answer: No - Not certified (or certification unverified; full Uncertified SaaS vendor security controls apply)
+  result: compliant
+expected_evaluation:
+  impact_level: 3
+  availability_impact: 1
+  expected_design_tracks:
+  - baseline
+  - saas_app
+  - saas_uncertified

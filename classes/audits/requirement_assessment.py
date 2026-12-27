@@ -88,9 +88,19 @@ class RequirementAssessment:
         return self.json_object.get('answers', {})
 
     def has_selected_answer(self):
-        """Return whether at least one question in this requirement was answered."""
+        """Return whether at least one question in this requirement has a non-empty answer."""
         answers = self.get_answers()
-        return isinstance(answers, dict) and any(answer is not None for answer in answers.values())
+        if not isinstance(answers, dict):
+            return False
+        for answer in answers.values():
+            if answer is None:
+                continue
+            if isinstance(answer, str) and not answer.strip():
+                continue
+            if isinstance(answer, (list, tuple, set, dict)) and len(answer) == 0:
+                continue
+            return True
+        return False
 
     def get_associated_reference_controls(self):
         """Return the reference controls attached to the underlying requirement."""
@@ -121,8 +131,16 @@ class RequirementAssessment:
         return False
 
     def get_asset_id_list(self):
-        """Return the asset IDs linked to the requirement assessment."""
-        return self.json_object.get('assets', [])
+        """Return the asset UUID strings linked to the requirement assessment."""
+        raw_assets = self.json_object.get('assets', [])
+        if not isinstance(raw_assets, list):
+            return []
+        asset_ids = []
+        for asset in raw_assets:
+            aid = asset.get('id', '') if isinstance(asset, dict) else str(asset)
+            if aid:
+                asset_ids.append(str(aid))
+        return asset_ids
 
     def get_applied_controls(self):
         """Return the applied controls attached to this requirement assessment."""
@@ -586,23 +604,20 @@ class RequirementAssessmentDict:
         for ra in self.requirement_assessments.values():
             if ra.has_selected_answer():
                 for question, answer in ra.get_requirement_json().get('answers', {}).items():
+                    ans_vals = answer if isinstance(answer, (list, tuple)) else [answer]
                     for criteria_question, criteria_mapping in criticality_mapping.items():
                         if criteria_question == "quantity_multiplier":
                             continue
-                        if answer in criteria_mapping:
-                            utils.log(
-                                f"Updating asset criticality for criteria question: {criteria_question} "
-                                f"in requirement assessment ID: {ra.get_id()}"
-                            )
-                            utils.log(
-                                f"Question: {question}, Answer: {answer}, "
-                                f"Mapped Criticality: {criteria_mapping[answer]}"
-                            )
-                            asset_ids = ra.get_asset_id_list()
-                            utils.log(f"Associated asset IDs: {asset_ids}")
-                            for asset_id in asset_ids:
-                                utils.log(f"Updating criticality for asset ID: {asset_id}")
-                                asset_dict.update_asset_criticality(asset_id, 'criticality', criteria_mapping[answer])
+                        for single_ans in ans_vals:
+                            if isinstance(single_ans, (str, int, float)) and single_ans in criteria_mapping:
+                                utils.log(
+                                    f"Updating asset criticality for criteria question: {criteria_question} "
+                                    f"in requirement assessment ID: {ra.get_id()}"
+                                )
+                                asset_ids = ra.get_asset_id_list()
+                                for asset_id in asset_ids:
+                                    utils.log(f"Updating {criteria_question} for asset ID: {asset_id}")
+                                    asset_dict.update_asset_criticality(asset_id, criteria_question, criteria_mapping[single_ans])
 
     def create_applied_controls(self, perimeter_dict, reference_control_dict, compliance_assessment_dict):
         """Generate applied controls based on requirement assessment results."""

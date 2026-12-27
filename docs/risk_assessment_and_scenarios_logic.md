@@ -36,6 +36,7 @@ flowchart TD
 | `RiskMatrix` / `RiskMatrixDict` | Wraps $4 \times 4$ (or custom) risk matrices and resolves matrix IDs by framework library ID. |
 | `Vulnerability` / `VulnerabilityDict` | Manages `/api/vulnerabilities/` and provisions asset-scoped vulnerabilities from framework YAML definitions. |
 | `Threat` / `ThreatDict` | Manages `/api/threats/` and idempotently provisions library threats before linking to scenarios and findings. |
+| `RiskAcceptance` / `RiskAcceptanceDict` ([`classes/core/risk_acceptance.py`](../classes/core/risk_acceptance.py)) | Manages `/api/risk-acceptances/` and native approval workflow transitions (`submit`, `accept`, `reject`, `revoke`, `draft`), expiry validation, and Go-Live gate clearance for open Risk Scenarios. |
 
 ---
 
@@ -103,3 +104,22 @@ $$\text{scaled\_likelihood} = \min\left(4, \max\left(1, 4 - \left\lfloor\frac{\t
 ### Step 5: Downstream Applied Control Priority & Audit Findings
 - **Control Priority**: `AppliedControlDict.update_priority_for_requirement_assessment(...)` maps scenario `current_level` (`4..1`) to control `priority` (`1..4`). See [Control Priority Logic](control_priority_logic.md).
 - **Audit Findings (`create_findings_assessments`)**: Creates findings for gaps (`non_compliant`, `partially_compliant`, or score $<100\%$), while skipping planned-only (`c_planned`) gaps on pre-production (`To be built`) applications. See [Design-Phase Controls Guide](design_phase_controls_guide.md).
+
+---
+
+## 5. Formal Risk Acceptance Workflow (`/api/risk-acceptances/`)
+
+When a Risk Scenario remains open (e.g., from a declined or exception-waived control in Security by Design, or from a residual production gap), the orchestrator supports CISO Assistant's native **Risk Acceptance** lifecycle (`created` → `submitted` → `accepted` / `rejected` / `revoked`):
+
+- **CLI Commands (`main.py`)**:
+  - `python3 main.py --list-risk-acceptances <APP_NAME|all>` — list Risk Acceptances and open Risk Scenarios.
+  - `python3 main.py --create-risk-acceptance <APP_NAME> [--ra-name "..."] [--ra-scenarios open|<id_or_name,...>] [--ra-approver user@example.com] [--ra-expiry YYYY-MM-DD] [--ra-justification "..."] [--ra-submit] [--ra-accept]`
+  - `python3 main.py --risk-acceptance-action <ACCEPTANCE_ID> --ra-action <submit|accept|reject|revoke|draft|delete>`
+- **Web REST API (`web/app.py`) & SbD UI**:
+  - `GET /api/risk-acceptances` & `GET /api/risk-acceptances/<app_name>` — inspect Risk Acceptances and scenario treatment status.
+  - `POST /api/risk-acceptances` — create or update a Risk Acceptance (supports `scenario_ids: ["open"]` to target all open scenarios).
+  - `POST /api/risk-acceptances/<acceptance_id>/<submit|accept|reject|revoke|draft>` — execute workflow transitions.
+  - `DELETE /api/risk-acceptances/<acceptance_id>` — delete a Risk Acceptance.
+- **Go-Live Gate Enforcement**:
+  - Active (`state == "accepted"`, non-expired) Risk Acceptances satisfy the Go-Live treatment requirement for their linked Risk Scenarios.
+  - Pending (`created` / `submitted`) or expired (`expiry_date < as_of_date`) Risk Acceptances explicitly block Go-Live until approved, renewed, or re-treated.

@@ -11,6 +11,12 @@ from .. import utils
 
 LOGGER = logging.getLogger(__name__)
 
+RISK_APPROVER_ROLE_PROFILES = (
+    "approver",
+    "ciso",
+    "global_ciso",
+)
+
 
 class User:
     """Represents a single system user."""
@@ -44,8 +50,12 @@ class User:
             return True
         user_groups = self.json_object.get('user_groups', [])
         for group in user_groups:
-            name = group.get('str', '') if isinstance(group, dict) else str(group)
-            if 'admin' in name.lower():
+            name = (
+                group.get('str') or group.get('name') or ''
+                if isinstance(group, dict)
+                else str(group or '')
+            ).strip().lower()
+            if name == 'administrator' or name.endswith('- administrator') or name.endswith(':administrator'):
                 return True
         return False
 
@@ -74,10 +84,11 @@ class UserDict:
                 return u.get_id()
         return None
     def get_id_from_email(self, email):
+        norm = (email or "").strip().lower()
         for u in self.users:
-            if u.get_email() == email:
+            if u.get_email().strip().lower() == norm:
                 return u.get_id()
-        return None    
+        return None
     def get_name_from_id(self, id):
         for u in self.users:
             if u.get_id() == id:
@@ -130,12 +141,22 @@ class UserDict:
         return None
 
     def is_protected_user(self, user_id=None, email=None) -> bool:
-        """Check if a user is an administrator, superuser, or internal (non-third-party) account that must be protected."""
+        """Check if a user is an administrator, superuser, or internal (non-third-party) account that must be protected.
+
+        Fails closed when ``user_id`` is not found in the local cache by fetching the user
+        record from the API before permitting deletion.
+        """
         user = None
         if user_id:
             user = self.get_user_by_id(user_id)
-        elif email:
+        if not user and email:
             user = self.get_user_by_email(email)
+        if not user and user_id:
+            fetched = utils.get_return(f"/api/users/{user_id}/", log_errors=False)
+            if isinstance(fetched, dict) and fetched.get("id") and not fetched.get("error"):
+                user = User(fetched)
+            else:
+                return True
         if not user:
             return False
         return user.is_superuser() or user.is_admin() or not user.is_third_party()
@@ -226,6 +247,18 @@ class UserDict:
                 existing_group_ids.append(str(gid))
 
         user_groups = utils.get_all_results("/api/user-groups/", force_reload=False)
+        if folder_id:
+            has_folder_groups = any(
+                isinstance(g, dict)
+                and (
+                    str((g.get("folder") or {}).get("id") or "")
+                    if isinstance(g.get("folder"), dict)
+                    else str(g.get("folder") or "")
+                ) == str(folder_id)
+                for g in (user_groups or [])
+            )
+            if not has_folder_groups:
+                user_groups = utils.get_all_results("/api/user-groups/", force_reload=True)
         target_group_id = self._find_respondent_group_id(
             folder_id=folder_id,
             prefer_third_party=prefer_third_party_group,
@@ -350,6 +383,402 @@ class UserDict:
             if gid and (name.endswith("- reader") or name == "reader"):
                 return str(gid)
         return None
+
+    @staticmethod
+    def _find_approver_group_id(
+        folder_id: str | None = None,
+        user_groups: list | None = None,
+    ) -> str | None:
+        """Find the matching `<Domain> - Approver` UserGroup UUID for a folder (or `Global - Approver` when no folder is given)."""
+        if user_groups is None:
+            user_groups = utils.get_all_results("/api/user-groups/", force_reload=False)
+        if not user_groups:
+            return None
+
+        valid_groups = [g for g in user_groups if isinstance(g, dict)]
+        if folder_id:
+            for g in valid_groups:
+                f = g.get("folder")
+                fid = str(f.get("id") or "") if isinstance(f, dict) else str(f or "")
+                if fid != str(folder_id):
+                    continue
+                name = str(g.get("name") or g.get("str") or "").strip().lower()
+                gid = g.get("id")
+                if gid and (name.endswith("- approver") or name == "approver"):
+                    return str(gid)
+            return None
+
+        for g in valid_groups:
+            f = g.get("folder")
+            fname = str(f.get("str") or "").strip().lower() if isinstance(f, dict) else ""
+            name = str(g.get("name") or g.get("str") or "").strip().lower()
+            gid = g.get("id")
+            if gid and (fname == "global" or name.startswith("global -")) and (
+                name.endswith("- approver") or name == "approver"
+            ):
+                return str(gid)
+        return None
+
+    @staticmethod
+    def _user_data_can_approve_in_folder(
+        user_data: dict,
+        folder_id: str | None = None,
+        user_groups: list | None = None,
+    ) -> bool:
+        """Check whether a raw user payload holds risk-acceptance approval rights in ``folder_id``."""
+        if not isinstance(user_data, dict):
+            return False
+        if bool(user_data.get("is_superuser", False)):
+            return True
+
+        groups_by_id: dict[str, dict] = {}
+        for g in user_groups or []:
+            if isinstance(g, dict) and g.get("id"):
+                groups_by_id[str(g["id"])] = g
+
+        for g in user_data.get("user_groups") or []:
+            if isinstance(g, dict):
+                gid = str(g.get("id") or "")
+                g_name = str(g.get("str") or g.get("name") or "").strip().lower()
+            else:
+                gid = str(g or "").strip()
+                g_name = ""
+
+            meta = groups_by_id.get(gid) or {}
+            if not g_name and meta:
+                g_name = str(meta.get("name") or meta.get("str") or "").strip().lower()
+            if not g_name and not isinstance(g, dict):
+                g_name = gid.lower()
+
+            folder_meta = meta.get("folder")
+            if folder_meta is None and isinstance(g, dict):
+                folder_meta = g.get("folder")
+            if isinstance(folder_meta, dict):
+                g_folder_id = str(folder_meta.get("id") or "")
+                g_folder_name = str(folder_meta.get("str") or "").strip().lower()
+            else:
+                g_folder_id = str(folder_meta or "")
+                g_folder_name = ""
+
+            is_global = g_folder_name == "global" or (
+                not g_folder_id and g_name in ("global - administrator", "global - approver")
+            )
+            is_admin_grp = g_name.endswith("- administrator") or g_name == "administrator"
+            is_approver_grp = g_name.endswith("- approver") or g_name == "approver"
+
+            if is_global and (is_admin_grp or is_approver_grp):
+                return True
+            if folder_id:
+                if is_approver_grp and g_folder_id == str(folder_id):
+                    return True
+            else:
+                if is_global and (is_approver_grp or is_admin_grp):
+                    return True
+        return False
+
+    def user_can_approve_in_folder(
+        self,
+        user_id: str,
+        folder_id: str | None = None,
+        user_groups: list | None = None,
+    ) -> bool:
+        """Return True if the user holds `approve_riskacceptance` in ``folder_id``."""
+        user = self.get_user_by_id(user_id)
+        if not user:
+            return False
+        if user_groups is None:
+            user_groups = utils.get_all_results("/api/user-groups/", force_reload=False) or []
+        return self._user_data_can_approve_in_folder(
+            user.get_json(),
+            folder_id=folder_id,
+            user_groups=user_groups,
+        )
+
+    def get_approvers_for_folder(
+        self,
+        folder_id: str | None = None,
+        user_groups: list | None = None,
+    ) -> list[dict[str, object]]:
+        """Return users eligible to approve Risk Acceptances in ``folder_id``."""
+        if user_groups is None:
+            user_groups = utils.get_all_results("/api/user-groups/", force_reload=False) or []
+        eligible: list[dict[str, object]] = []
+        for u in self.users:
+            if self._user_data_can_approve_in_folder(
+                u.get_json(),
+                folder_id=folder_id,
+                user_groups=user_groups,
+            ):
+                eligible.append(
+                    {
+                        "id": u.get_id(),
+                        "email": u.get_email(),
+                        "full_name": u.get_full_name(),
+                        "is_admin": u.is_admin(),
+                    }
+                )
+        eligible.sort(key=lambda item: str(item.get("email") or "").lower())
+        return eligible
+
+    @staticmethod
+    def _find_domain_manager_group_id(
+        folder_id: str | None = None,
+        user_groups: list | None = None,
+    ) -> str | None:
+        """Find the matching `<Domain> - Domain manager` UserGroup UUID for a folder."""
+        if not folder_id:
+            return None
+        if user_groups is None:
+            user_groups = utils.get_all_results("/api/user-groups/", force_reload=False)
+        if not user_groups:
+            return None
+
+        for g in user_groups:
+            if not isinstance(g, dict):
+                continue
+            f = g.get("folder")
+            fid = str(f.get("id") or "") if isinstance(f, dict) else str(f or "")
+            if fid != str(folder_id):
+                continue
+            name = str(g.get("name") or g.get("str") or "").strip().lower()
+            gid = g.get("id")
+            if gid and (name.endswith("- domain manager") or name == "domain manager"):
+                return str(gid)
+        return None
+
+    @staticmethod
+    def _find_global_analyst_group_id(
+        user_groups: list | None = None,
+    ) -> str | None:
+        """Find the `Global - Analyst` UserGroup UUID."""
+        if user_groups is None:
+            user_groups = utils.get_all_results("/api/user-groups/", force_reload=False)
+        if not user_groups:
+            return None
+
+        for g in user_groups:
+            if not isinstance(g, dict):
+                continue
+            f = g.get("folder")
+            fname = str(f.get("str") or "").strip().lower() if isinstance(f, dict) else ""
+            name = str(g.get("name") or g.get("str") or "").strip().lower()
+            gid = g.get("id")
+            if gid and (fname == "global" or name.startswith("global -")) and (
+                name.endswith("- analyst") or name == "analyst"
+            ):
+                return str(gid)
+        return None
+
+    def ensure_user_role_profile(
+        self,
+        user_id: str,
+        folder_id: str | None = None,
+        role_profile: str = "ciso",
+    ) -> dict[str, object]:
+        """Provision CISO Assistant UserGroups for a target governance role profile.
+
+        Supported ``role_profile`` values:
+        - ``"approver"``: ``<Domain> - Approver`` (or ``Global - Approver`` when ``folder_id`` is None).
+          Grants ``approve_riskacceptance`` + read visibility so the user can approve/reject/revoke Risk Acceptances.
+        - ``"ciso"``: ``<Domain> - Domain manager`` + ``<Domain> - Approver`` (falls back to
+          ``Global - Analyst`` + ``Global - Approver`` when ``folder_id`` is None). Allows the CISO
+          to log into CISO Assistant and fill everything in the domain AND approve Risk Acceptances.
+        - ``"global_ciso"``: ``Global - Analyst`` + ``Global - Approver``. Allows filling everything
+          and approving Risk Acceptances recursively across all domains.
+
+        Preserves all existing user group memberships and clears ``is_third_party=True`` when needed
+        so the user remains an assignable Actor.
+        """
+        norm_profile = str(role_profile or "ciso").strip().lower()
+        if norm_profile not in RISK_APPROVER_ROLE_PROFILES:
+            raise ValueError(
+                f"Invalid role_profile '{role_profile}'. Expected one of: {', '.join(RISK_APPROVER_ROLE_PROFILES)}."
+            )
+        if not user_id:
+            return {
+                "success": False,
+                "role_profile": norm_profile,
+                "added_groups": [],
+                "can_approve": False,
+            }
+
+        user_data = utils.get_return(f"/api/users/{user_id}/", log_errors=False)
+        if not isinstance(user_data, dict) or user_data.get("error"):
+            cached_user = self.get_user_by_id(user_id)
+            user_data = cached_user.get_json() if cached_user else None
+        if not isinstance(user_data, dict):
+            return {
+                "success": False,
+                "role_profile": norm_profile,
+                "added_groups": [],
+                "can_approve": False,
+            }
+
+        user_groups = utils.get_all_results("/api/user-groups/", force_reload=False) or []
+
+        def _resolve_target_groups(groups_catalog: list) -> list[tuple[str, str]]:
+            groups_by_id = {
+                str(g["id"]): str(g.get("name") or g.get("str") or g["id"])
+                for g in groups_catalog
+                if isinstance(g, dict) and g.get("id")
+            }
+            resolved: list[tuple[str, str]] = []
+            if norm_profile == "global_ciso":
+                for gid in (
+                    self._find_global_analyst_group_id(user_groups=groups_catalog),
+                    self._find_approver_group_id(folder_id=None, user_groups=groups_catalog),
+                ):
+                    if gid and all(x[0] != gid for x in resolved):
+                        resolved.append((gid, groups_by_id.get(gid, gid)))
+            elif norm_profile == "ciso":
+                if folder_id:
+                    dm_gid = self._find_domain_manager_group_id(folder_id=folder_id, user_groups=groups_catalog)
+                    app_gid = self._find_approver_group_id(folder_id=folder_id, user_groups=groups_catalog)
+                    for gid in (dm_gid, app_gid):
+                        if gid and all(x[0] != gid for x in resolved):
+                            resolved.append((gid, groups_by_id.get(gid, gid)))
+                else:
+                    for gid in (
+                        self._find_global_analyst_group_id(user_groups=groups_catalog),
+                        self._find_approver_group_id(folder_id=None, user_groups=groups_catalog),
+                    ):
+                        if gid and all(x[0] != gid for x in resolved):
+                            resolved.append((gid, groups_by_id.get(gid, gid)))
+            else:  # "approver"
+                app_gid = self._find_approver_group_id(folder_id=folder_id, user_groups=groups_catalog)
+                if app_gid:
+                    resolved.append((app_gid, groups_by_id.get(app_gid, app_gid)))
+            return resolved
+
+        # For pure "approver" profile, if user already has approval rights (e.g., Global Administrator), no patch needed.
+        if norm_profile == "approver" and self._user_data_can_approve_in_folder(
+            user_data,
+            folder_id=folder_id,
+            user_groups=user_groups,
+        ):
+            return {
+                "success": True,
+                "role_profile": norm_profile,
+                "added_groups": [],
+                "can_approve": True,
+            }
+
+        target_groups = _resolve_target_groups(user_groups)
+        expected_min = 2 if norm_profile in ("ciso", "global_ciso") else 1
+        if len(target_groups) < expected_min:
+            user_groups = utils.get_all_results("/api/user-groups/", force_reload=True) or []
+            target_groups = _resolve_target_groups(user_groups)
+
+        # Ensure an Approver group is present (unless the user already has approval rights)
+        has_approver_target = any(
+            gname.strip().lower().endswith("- approver") or gname.strip().lower() == "approver"
+            for _, gname in target_groups
+        )
+        already_can_approve = self._user_data_can_approve_in_folder(
+            user_data,
+            folder_id=None if norm_profile == "global_ciso" else folder_id,
+            user_groups=user_groups,
+        )
+
+        if not target_groups or (not has_approver_target and not already_can_approve):
+            LOGGER.warning(
+                "Could not find required Approver UserGroup(s) for role_profile='%s' (folder='%s') for user '%s'.",
+                norm_profile,
+                folder_id,
+                user_id,
+            )
+            return {
+                "success": False,
+                "role_profile": norm_profile,
+                "added_groups": [],
+                "can_approve": already_can_approve,
+            }
+
+        existing_group_ids: list[str] = []
+        for g in user_data.get("user_groups") or []:
+            gid = g.get("id") if isinstance(g, dict) else (str(g) if g else "")
+            if gid and gid not in existing_group_ids:
+                existing_group_ids.append(str(gid))
+
+        new_group_ids = list(existing_group_ids)
+        added_group_names: list[str] = []
+        for gid, gname in target_groups:
+            if gid not in new_group_ids:
+                new_group_ids.append(gid)
+                added_group_names.append(gname)
+
+        patch_payload: dict[str, object] = {}
+        if new_group_ids != existing_group_ids:
+            patch_payload["user_groups"] = new_group_ids
+        if user_data.get("is_third_party") is True:
+            patch_payload["is_third_party"] = False
+
+        effective_can_approve = already_can_approve or has_approver_target
+
+        if not patch_payload:
+            return {
+                "success": effective_can_approve,
+                "role_profile": norm_profile,
+                "added_groups": [],
+                "can_approve": effective_can_approve,
+            }
+
+        res = utils.get_return(
+            f"/api/users/{user_id}/",
+            method="PATCH",
+            payload=patch_payload,
+            log_errors=False,
+        )
+        if res and (not isinstance(res, dict) or not res.get("error")):
+            LOGGER.info(
+                "Provisioned role_profile='%s' (added=%s, folder=%s) for user '%s'.",
+                norm_profile,
+                added_group_names,
+                folder_id,
+                user_data.get("email") or user_id,
+            )
+            self.reload()
+            return {
+                "success": effective_can_approve,
+                "role_profile": norm_profile,
+                "added_groups": added_group_names,
+                "can_approve": effective_can_approve,
+            }
+
+        LOGGER.warning(
+            "Failed to provision role_profile='%s' (payload=%s) for user '%s': %s",
+            norm_profile,
+            patch_payload,
+            user_id,
+            res,
+        )
+        return {
+            "success": False,
+            "role_profile": norm_profile,
+            "added_groups": [],
+            "can_approve": already_can_approve,
+        }
+
+    def ensure_user_is_risk_approver(
+        self,
+        user_id: str,
+        folder_id: str | None = None,
+        role_profile: str = "approver",
+    ) -> bool:
+        """Ensure a user has `approve_riskacceptance` rights in ``folder_id``.
+
+        In CISO Assistant, ``POST/PATCH /api/risk-acceptances/`` rejects any ``approver`` who
+        does not belong to ``<Domain> - Approver``, ``Global - Approver``, or
+        ``Global - Administrator``. Delegates to :meth:`ensure_user_role_profile` so callers
+        can grant either ``"approver"`` (domain Approver only), ``"ciso"`` (Domain Manager +
+        Approver), or ``"global_ciso"`` (Global Analyst + Global Approver).
+        """
+        result = self.ensure_user_role_profile(
+            user_id=user_id,
+            folder_id=folder_id,
+            role_profile=role_profile,
+        )
+        return bool(result.get("success"))
 
     def delete_user_by_id(self, user_id, allow_admin=False):
         """Delete user account by ID.

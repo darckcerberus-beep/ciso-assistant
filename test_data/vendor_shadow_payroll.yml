@@ -517,7 +517,7 @@ expected_evaluation:
   impact_level: 4
   confidentiality_impact: 4
   availability_impact: 4
-  scenario_count: 10
+  scenario_count: 12
   excluded_scenarios: []
 
 expected_risk_scenarios:
@@ -595,6 +595,22 @@ expected_risk_scenarios:
   control_priority: 1
 - scenario: Exploitation of undiscovered vulnerabilities due to lack of penetration testing
   likelihood_requirement: AUD.02
+  likelihood_score: 0
+  scaled_likelihood: 4
+  scaled_impact: 4
+  matrix_risk_id: 4
+  risk_level: 5
+  control_priority: 1
+- scenario: Vendor infrastructure and perimeter compromise
+  likelihood_requirement: INF.02
+  likelihood_score: 0
+  scaled_likelihood: 4
+  scaled_impact: 4
+  matrix_risk_id: 4
+  risk_level: 5
+  control_priority: 1
+- scenario: Compromise of vendor application and API interfaces
+  likelihood_requirement: APP.01
   likelihood_score: 0
   scaled_likelihood: 4
   scaled_impact: 4

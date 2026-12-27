@@ -1,0 +1,110 @@
+# Bug-Hunt Example 3: Planned Remediation Scoring Cliffs & _is_planned_only_gap FP/FN
+# Exposes:
+#   1. Inverse c_planned cliff on os_patching: q1=c_planned (automation in progress) + q3=Yes scores
+#      75% (L2), strictly WORSE than q1=No (manual) + q2=Yes (formal manual schedule) + q3=Yes (100% / L1).
+#   2. Double scoring contradiction on authentication_and_mfa: q1=c_planned (SSO planned) hides q2/q3,
+#      capping at 50% (L3) — worse than Direct local + passwords + admin MFA (60% / L2), while letting
+#      a Direct local app with NO password policy and NO MFA (0% / L4) jump to 50% (L3).
+#   3. ComplianceAssessmentDict._is_planned_only_gap:
+#      - False Positive on saas_audit_and_compliance (q1=c_planned, q2=c2 [+50 pts compliant attestation])
+#        because ':c2' is blindly treated as non-compliant.
+#      - False Negative on saas_audit_and_compliance (q1=c_planned, q2=c3 ['They refuse', 0 pts])
+#        because ':c3' is not checked, silently suppressing a real finding.
+application:
+  order: 203
+  id: example_planned_remediation_cliffs_and_findings
+  name: Example-Planned-Cliffs-And-Findings
+  label: "Example-Planned-Cliffs-And-Findings (Confidential / Custom + Planned Remediation Scoring Anomalies)"
+  description: >
+    Existing internal custom application in active modernization: migrating from formal manual OS
+    patching to automated OS patching (os_patching:q1=c_planned) and migrating from local auth with
+    password policy + admin MFA to SSO (authentication_and_mfa:q1=c_planned).
+  classification: Confidential
+  hosting: Custom software
+  compliance_target: Planned Remediation Scoring Audit
+  expected_risk: Medium
+  framework_ref: appsec
+  framework_name: Application Security Assessment Framework (AppSec)
+  framework_yaml: YML/appsec.yml
+  user:
+    email: modernization.lead@example-corp.com
+    first_name: Claire
+    last_name: Modernize
+answers:
+- requirement: application_lifecycle
+  question: What is the current lifecycle stage of the application?
+  answer: Existing app
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated business contact? (Designated business owner or product sponsor accountable for business processes, functionality, and risk acceptance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated IT contact? (Technical lead or engineer responsible for maintenance, infrastructure, deployment, and operational support)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is there a designated data owner? (Data steward or governance officer responsible for information classification, access authorization, and regulatory compliance)
+  answer: 'Yes'
+  result: compliant
+- requirement: stakeholder_identification
+  question: Is the information about stakeholders updated in LeanIX / CMDB? (Stakeholder assignments registered and kept current in the enterprise inventory or service catalog)
+  answer: 'Yes'
+  result: compliant
+- requirement: data_classification
+  question: What primary category of retail, commercial, or operational data is handled by the application?
+  answer: Confidential commercial, merchant, or customer data (e.g. supplier purchase costs and margins, unreleased pricing strategies, detailed inventory forecasts, customer support conversations, order & return records)
+  result: compliant
+- requirement: data_classification
+  question: What would be the estimated business, legal, or operational impact if the application's data were exposed, breached, or leaked?
+  answer: Moderate to severe harm (Loss of competitive advantage, supplier disputes, customer churn, breach of commercial contracts, or standard regulatory scrutiny)
+  result: compliant
+- requirement: data_classification
+  question: What category of personal data is processed by the application under GDPR?
+  answer: Contact data of employees
+  result: compliant
+- requirement: data_classification
+  question: What is the volume of data subjects (individuals) whose personal data is processed?
+  answer: Medium volume (1,000 to 100,000 individuals / data subjects)
+  result: compliant
+- requirement: availability_classification
+  question: What is the required operational availability tier and Maximum Tolerable Downtime (MTD) for the application?
+  answer: High / Business-Critical (Outage 4-24 hours tolerable; order fulfillment, logistics, core ERP, or customer support platforms)
+  result: compliant
+- requirement: hosting
+  question: What is the delivery and hosting model of the application?
+  answer: Custom software created and deployed by my teams (In-house development)
+  result: compliant
+- requirement: hosting
+  question: Who are the intended users and what is the network exposure of the application?
+  answer: Internal network / M2M systems only (no remote or Internet access)
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Application Security Baseline track (SSO federation, administrative MFA, and Role-Based Access Control [RBAC]), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Custom Software Track (code-level session management, input validation, output encoding, debug suppression, and CI/CD SAST/DAST/SCA pipelines), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: hosting
+  question: Can you answer the Infrastructure & Hosting Security Track (secrets vault management, encryption at rest/transit, SIEM logging, backup & DR, and host OS patching), or does somebody else have to?
+  answer: I can answer this track
+  result: compliant
+- requirement: authentication_and_mfa
+  question: How do users authenticate to the application?
+  answer: Remediation planned / In progress (SSO / enterprise federation integration planned and tracked in backlog)
+  result: partially_compliant
+  observation: Local auth already enforces strong passwords + admin MFA, and SSO migration is in progress, yet q2/q3 are hidden and score drops from 60 to 50.
+- requirement: os_patching
+  question: Are operating system (OS) security patches, kernel updates, and host/container security updates applied automatically within formal SLAs? (e.g. Critical <= 14 days, High <= 30 days)
+  answer: Remediation planned / In progress (automated OS patching rollout tracked in backlog)
+  result: partially_compliant
+  observation: Formal manual patching is already in place while Ansible automation rolls out, yet q2 is hidden and score drops from 100 to 75.
+- requirement: os_patching
+  question: Does the application and infrastructure architecture allow no-downtime patching from a business perspective? (e.g., high-availability clusters, rolling updates, or blue-green deployments preventing business downtime during maintenance)
+  answer: 'Yes'
+  result: compliant
+expected_evaluation:
+  impact_level: 3
+  availability_impact: 3

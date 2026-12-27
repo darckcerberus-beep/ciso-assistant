@@ -1,0 +1,79 @@
+# Bug-Hunt Example 5: VDD IaaS Vendor with Public Data + Mission-Critical Availability + Failed INF/APP Controls
+# Exposes:
+#   1. Inverted compliance scoring on VDD profiling nodes PROF.01 (Data Sensitivity) and PROF.02 (Availability):
+#      Tier 4 Public data gets penalized with add_score=25 (25% compliance) while Tier 1 Secret gets 100%!
+#   2. Entire VDD chapters INF.01-INF.06 (harden_infrastructure_and_perimeter) and APP.01-APP.12
+#      (secure_application_apis_and_rbac) have ZERO risk scenarios — failing 100% of them produces 0 risks!
+#   3. VDD chapters DATA and EXIT declare 'info' IG even though zero child nodes belong to 'info'.
+#   4. answers_import._resolve_choice_value matches "No" against PROF.02's "Tier 4 / Low - Non-critical"
+#      via raw substring '"no" in "non-critical"'.
+application:
+  order: 205
+  id: example_vdd_iaas_public_critical_avail
+  name: Example-Vendor-IaaS-Public-24x7
+  label: "Example-Vendor-IaaS-Public-24x7 (VDD / IaaS / Public Data / Critical 24x7 Avail / Failed INF & APP)"
+  description: >
+    Third-party IaaS / CDN edge hosting provider serving public storefront assets 24x7 (Tier 4 Public
+    Confidentiality, Tier 1 Critical Availability) with completely unhardened infrastructure (INF.*)
+    and insecure APIs (APP.*).
+  classification: Public
+  hosting: IaaS / Cloud Infrastructure
+  compliance_target: VDD Structural & Scoring Audit
+  expected_risk: High
+  framework_ref: vendor-due-diligence
+  framework_name: Vendor Due Diligence (VDD) - simple
+  framework_yaml: YML/vendor-due-diligence.yaml
+  user:
+    email: iaas.vendor@example-cloud.com
+    first_name: Viktor
+    last_name: Hosting
+  tprm:
+    criticality: 4
+    maturity: 1
+    trust: 1
+    conclusion: blocker
+answers:
+- requirement: PROF.00
+  question: What primary category of service or product does the vendor provide?
+  answer: IaaS / Cloud Infrastructure / Hosting / Managed Network Provider
+  result: compliant
+- requirement: PROF.00
+  question: Does the vendor provide AI/ML models, generative AI features, or automated decision-making services?
+  answer: No - No AI/ML capabilities are used or provided
+  result: compliant
+- requirement: PROF.00
+  question: Does the vendor process or store Payment Cardholder Data (PCI DSS) or provide payment gateway services?
+  answer: No - Not in PCI DSS scope
+  result: compliant
+- requirement: PROF.00
+  question: Does the vendor develop, build, or supply custom software, mobile apps, SDKs, or firmware to our organization?
+  answer: No - No custom software or code supply
+  result: compliant
+- requirement: PROF.01
+  question: What is the highest sensitivity level of corporate, customer, or personal data handled, accessed, or processed by the vendor?
+  answer: Tier 4 / Public - Publicly available marketing, brochures, or non-sensitive data only
+  result: compliant
+  observation: Profiling node incorrectly awards only 25/100 score for low-sensitivity Public data.
+- requirement: PROF.02
+  question: What is the business criticality and required availability tier of the vendor's service (Maximum Tolerable Downtime / MTD)?
+  answer: Tier 1 / Critical - Mission-critical 24x7 (MTD < 4h; direct operational halt or revenue loss)
+  result: compliant
+- requirement: INF.01
+  question: Are all infrastructure components hardened against recognized benchmarks (e.g., CIS Benchmarks) with default credentials disabled?
+  answer: 'No'
+  result: non_compliant
+- requirement: INF.02
+  question: Is network segmentation (VLANs, VPCs, micro-segmentation, firewall zones) enforced between environments and tenants?
+  answer: 'No'
+  result: non_compliant
+- requirement: APP.01
+  question: Are all customer-facing and internal APIs protected with strong authentication, authorization, and rate limiting?
+  answer: 'No'
+  result: non_compliant
+- requirement: BAK.06
+  question: Are regular, automated, encrypted, and immutable/offline backups performed and tested for recoverability?
+  answer: 'No'
+  result: non_compliant
+expected_evaluation:
+  impact_level: 1
+  availability_impact: 4

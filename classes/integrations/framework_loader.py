@@ -17,7 +17,6 @@ import requests
 import urllib3
 import yaml
 
-from keys import API_TOKEN, BASE_URL
 from .. import utils
 from .backup import BackupManager, DEFAULT_BACKUP_DIR
 
@@ -183,14 +182,15 @@ class FrameworkLoader:
                 "description": lib.get("description", ""),
             })
 
-        results.sort(key=lambda x: (not x["is_loaded"], x["name"].lower()))
+        results.sort(key=lambda x: (not x["is_loaded"], (x.get("name") or "").lower()))
         return results
 
-    def find_stored_library(self, identifier: str) -> dict[str, Any] | None:
+    def find_stored_library(self, identifier: str, allow_partial: bool = True) -> dict[str, Any] | None:
         """Find a stored library in CISO Assistant by ID, ref_id, URN, or name.
 
         Args:
             identifier: UUID, ref_id, URN, or human-readable framework name.
+            allow_partial: If True, fall back to substring matching in name/ref_id.
 
         Returns:
             Raw stored library dictionary, or None if not found.
@@ -203,38 +203,40 @@ class FrameworkLoader:
 
         # 1. Exact ID match
         for lib in all_libs:
-            if str(lib.get("id", "")).lower() == target:
+            if str(lib.get("id") or "").lower() == target:
                 return lib
 
         # 2. Exact ref_id or URN match
         for lib in all_libs:
-            if str(lib.get("ref_id", "")).lower() == target:
+            if str(lib.get("ref_id") or "").lower() == target:
                 return lib
-            if str(lib.get("urn", "")).lower() == target:
+            if str(lib.get("urn") or "").lower() == target:
                 return lib
 
         # 3. Exact name match
         for lib in all_libs:
-            if str(lib.get("name", "")).lower() == target:
+            if str(lib.get("name") or "").lower() == target:
                 return lib
 
-        # 4. Partial substring match in name or ref_id
-        for lib in all_libs:
-            if target in str(lib.get("ref_id", "")).lower() or target in str(lib.get("name", "")).lower():
-                return lib
+        # 4. Partial substring match in name or ref_id (disabled for destructive operations)
+        if allow_partial:
+            for lib in all_libs:
+                if target in str(lib.get("ref_id") or "").lower() or target in str(lib.get("name") or "").lower():
+                    return lib
 
         return None
 
-    def get_framework_status(self, identifier: str) -> dict[str, Any]:
+    def get_framework_status(self, identifier: str, allow_partial: bool = False) -> dict[str, Any]:
         """Inspect the current installation status of a framework in CISO Assistant.
 
         Args:
             identifier: Framework ref_id, name, URN, or ID.
+            allow_partial: Whether to allow substring matching against stored libraries.
 
         Returns:
             Dictionary reporting whether the framework is stored, loaded, its IDs, and versions.
         """
-        stored = self.find_stored_library(identifier)
+        stored = self.find_stored_library(identifier, allow_partial=allow_partial)
         installed_fws = utils.get_all_results("/api/frameworks/", force_reload=True)
 
         target = str(identifier).strip().lower()
@@ -293,27 +295,7 @@ class FrameworkLoader:
         lib_urn = stored.get("urn", "")
         is_already_loaded = bool(stored.get("is_loaded"))
 
-        backup_info = {}
-        if backup_first:
-            backup_info = self.backup_existing_data(
-                backup_type=backup_type,
-                notes=f"Pre-load backup before importing framework '{lib_name}' ({lib_ref})",
-            )
-
-        headers = {
-            "Authorization": f"Token {API_TOKEN}",
-            "Content-Type": "application/json",
-        }
-
-        # If already loaded and force_reload requested, unload first
-        if is_already_loaded and force_reload:
-            LOGGER.info(f"Framework '{lib_name}' is already loaded. Unloading prior version for reload...")
-            unload_url = f"{BASE_URL.rstrip('/')}/api/stored-libraries/{lib_id}/unload/"
-            u_res = requests.post(unload_url, headers=headers, verify=False)
-            if u_res.status_code not in (200, 204):
-                LOGGER.warning(f"Unload returned status {u_res.status_code}: {u_res.text}")
-
-        elif is_already_loaded and not force_reload:
+        if is_already_loaded and not force_reload:
             LOGGER.info(f"Framework '{lib_name}' is already loaded in CISO Assistant.")
             return {
                 "success": True,
@@ -322,12 +304,29 @@ class FrameworkLoader:
                 "framework_name": lib_name,
                 "ref_id": lib_ref,
                 "urn": lib_urn,
-                "backup": backup_info,
+                "backup": {},
                 "message": f"Framework '{lib_name}' is already loaded in CISO Assistant.",
             }
 
+        backup_info = {}
+        if backup_first:
+            backup_info = self.backup_existing_data(
+                backup_type=backup_type,
+                notes=f"Pre-load backup before importing framework '{lib_name}' ({lib_ref})",
+            )
+
+        headers = utils.get_auth_headers(content_type="application/json")
+
+        # If already loaded and force_reload requested, unload first
+        if is_already_loaded and force_reload:
+            LOGGER.info(f"Framework '{lib_name}' is already loaded. Unloading prior version for reload...")
+            unload_url = f"{utils.BASE_URL.rstrip('/')}/api/stored-libraries/{lib_id}/unload/"
+            u_res = requests.post(unload_url, headers=headers, verify=False)
+            if u_res.status_code not in (200, 204):
+                LOGGER.warning(f"Unload returned status {u_res.status_code}: {u_res.text}")
+
         # Call the import action on the stored library
-        import_url = f"{BASE_URL.rstrip('/')}/api/stored-libraries/{lib_id}/import/"
+        import_url = f"{utils.BASE_URL.rstrip('/')}/api/stored-libraries/{lib_id}/import/"
         LOGGER.info(f"Importing stored library '{lib_name}' via {import_url}...")
         res = requests.post(import_url, headers=headers, verify=False)
 
@@ -483,12 +482,11 @@ class FrameworkLoader:
             if existing_status.get("stored_id"):
                 self.unload_framework(existing_status["stored_id"], backup_first=False)
 
-        upload_url = f"{BASE_URL.rstrip('/')}/api/stored-libraries/upload/"
-        headers = {
-            "Authorization": f"Token {API_TOKEN}",
-            "Content-Type": content_type,
-            "Content-Disposition": f"attachment; filename={filename}",
-        }
+        upload_url = f"{utils.BASE_URL.rstrip('/')}/api/stored-libraries/upload/"
+        headers = utils.get_auth_headers(
+            content_type=content_type,
+            extra={"Content-Disposition": f"attachment; filename={filename}"},
+        )
 
         LOGGER.info(f"Uploading framework file {filename} ({len(content_bytes)} bytes) to {upload_url}...")
         res = requests.post(upload_url, data=content_bytes, headers=headers, verify=False)
@@ -526,9 +524,9 @@ class FrameworkLoader:
                 ll_urn = str(ll.get("urn", "")).lower()
                 if (fw_ref and ll_ref == fw_ref.lower()) or (fw_urn and ll_urn == fw_urn.lower()):
                     ll_id = ll.get("id")
-                    update_url = f"{BASE_URL.rstrip('/')}/api/loaded-libraries/{ll_id}/update/"
+                    update_url = f"{utils.BASE_URL.rstrip('/')}/api/loaded-libraries/{ll_id}/update/"
                     LOGGER.info(f"Activating framework update via {update_url}...")
-                    u_res = requests.get(update_url, headers={"Authorization": f"Token {API_TOKEN}"}, verify=False)
+                    u_res = requests.get(update_url, headers=utils.get_auth_headers(content_type=None), verify=False)
                     if u_res.status_code in (200, 201):
                         LOGGER.info(f"Successfully applied update to loaded library '{fw_name}'.")
                         updated = True
@@ -540,20 +538,40 @@ class FrameworkLoader:
                 # Fallback: unload prior version if force_reload, then import
                 if force_reload and existing_status.get("stored_id"):
                     self.unload_framework(existing_status["stored_id"], backup_first=False)
-                import_url = f"{BASE_URL.rstrip('/')}/api/stored-libraries/{stored_id}/import/"
-                i_res = requests.post(import_url, headers={"Authorization": f"Token {API_TOKEN}"}, verify=False)
+                import_url = f"{utils.BASE_URL.rstrip('/')}/api/stored-libraries/{stored_id}/import/"
+                i_res = requests.post(import_url, headers=utils.get_auth_headers(content_type=None), verify=False)
                 if i_res.status_code in (200, 201):
                     LOGGER.info(f"Successfully imported updated framework {fw_name}.")
                 else:
                     LOGGER.error(f"Failed to import updated framework {fw_name}: {i_res.text}")
+                    return {
+                        "success": False,
+                        "action": "import_failed",
+                        "error": i_res.text,
+                        "status_code": i_res.status_code,
+                        "framework_id": stored_id,
+                        "framework_name": res_json.get("name") or fw_name,
+                        "ref_id": res_json.get("ref_id") or fw_ref,
+                        "backup": backup_info,
+                    }
         elif stored_id and not res_json.get("is_loaded"):
             LOGGER.info(f"Library uploaded into catalog. Triggering import on stored library {stored_id}...")
-            import_url = f"{BASE_URL.rstrip('/')}/api/stored-libraries/{stored_id}/import/"
-            i_res = requests.post(import_url, headers={"Authorization": f"Token {API_TOKEN}"}, verify=False)
+            import_url = f"{utils.BASE_URL.rstrip('/')}/api/stored-libraries/{stored_id}/import/"
+            i_res = requests.post(import_url, headers=utils.get_auth_headers(content_type=None), verify=False)
             if i_res.status_code in (200, 201):
                 LOGGER.info(f"Successfully imported framework {fw_name}.")
             else:
                 LOGGER.error(f"Failed to import framework {fw_name}: {i_res.text}")
+                return {
+                    "success": False,
+                    "action": "import_failed",
+                    "error": i_res.text,
+                    "status_code": i_res.status_code,
+                    "framework_id": stored_id,
+                    "framework_name": res_json.get("name") or fw_name,
+                    "ref_id": res_json.get("ref_id") or fw_ref,
+                    "backup": backup_info,
+                }
 
         # Sync caches
         self._sync_cache()
@@ -587,12 +605,12 @@ class FrameworkLoader:
         Returns:
             Dictionary reporting unload operation status and backup metadata.
         """
-        status = self.get_framework_status(identifier)
+        status = self.get_framework_status(identifier, allow_partial=False)
         stored_id = status.get("stored_id")
         fw_name = status.get("framework_name", identifier)
 
         if not stored_id:
-            stored = self.find_stored_library(identifier)
+            stored = self.find_stored_library(identifier, allow_partial=False)
             if stored:
                 stored_id = stored["id"]
                 fw_name = stored.get("name", identifier)
@@ -607,11 +625,8 @@ class FrameworkLoader:
                 notes=f"Pre-unload backup before unloading framework '{fw_name}'",
             )
 
-        headers = {
-            "Authorization": f"Token {API_TOKEN}",
-            "Content-Type": "application/json",
-        }
-        unload_url = f"{BASE_URL.rstrip('/')}/api/stored-libraries/{stored_id}/unload/"
+        headers = utils.get_auth_headers(content_type="application/json")
+        unload_url = f"{utils.BASE_URL.rstrip('/')}/api/stored-libraries/{stored_id}/unload/"
         LOGGER.info(f"Unloading framework '{fw_name}' via {unload_url}...")
         res = requests.post(unload_url, headers=headers, verify=False)
 

@@ -1,15 +1,28 @@
+import contextlib
+import contextvars
 import copy
+from dataclasses import dataclass, field
+import hashlib
 import logging
 import json
 import os
 from pathlib import Path
+import threading
+import time
 from typing import Any
 
 import requests
 import urllib3
 import yaml as pyml
 
-from keys import API_TOKEN, BASE_URL
+try:
+    from keys import API_TOKEN as _KEYS_API_TOKEN, BASE_URL as _KEYS_BASE_URL
+except ImportError:
+    _KEYS_API_TOKEN = ""
+    _KEYS_BASE_URL = "https://localhost:8443"
+
+API_TOKEN = os.getenv("CISO_ASSISTANT_API_TOKEN") or _KEYS_API_TOKEN
+BASE_URL = os.getenv("CISO_ASSISTANT_URL") or _KEYS_BASE_URL
 
 # Suppress warnings for self-signed certificates used by the internal API.
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -149,14 +162,256 @@ def load_json_file(json_file: str) -> dict[str, Any]:
         raise
 
 
-# Build default authentication headers
+# Build default authentication headers (used by CLI and fallback api_key mode)
 HEADERS = {
     "Authorization": f"Token {API_TOKEN}",
     "Content-Type": "application/json",
 }
 
-# Simple in-process cache for paginated GET results to avoid repeated API calls
-_get_all_results_cache: dict[str, list[dict[str, Any]]] = {}
+
+@dataclass(frozen=True)
+class AuthContext:
+    """Per-request / per-task CISO Assistant authentication context."""
+
+    token: str
+    user_id: str = "api_key"
+    email: str = ""
+    display_name: str = ""
+    is_admin: bool = False
+    is_sso: bool = False
+    is_local: bool = False
+    is_auditee: bool = False
+    roles: tuple[str, ...] = field(default_factory=tuple)
+    accessible_domains: tuple[str, ...] = field(default_factory=tuple)
+    auth_source: str = "cookie"  # "cookie", "header", or "api_key"
+
+    def to_public_dict(self) -> dict[str, Any]:
+        """Return a safe JSON-serializable summary (never exposing the raw token)."""
+        return {
+            "id": self.user_id,
+            "email": self.email,
+            "display_name": self.display_name or self.email or self.user_id,
+            "is_admin": self.is_admin,
+            "is_sso": self.is_sso,
+            "is_local": self.is_local,
+            "is_auditee": self.is_auditee,
+            "roles": list(self.roles),
+            "accessible_domains": list(self.accessible_domains),
+            "auth_source": self.auth_source,
+        }
+
+
+_AUTH_CONTEXT: contextvars.ContextVar[AuthContext | None] = contextvars.ContextVar(
+    "ciso_auth_context", default=None
+)
+
+# Short-TTL cache for validated CISO Assistant tokens (keyed by SHA-256 digest, never raw token)
+_TOKEN_CACHE_TTL_SECONDS = float(os.getenv("ORCHESTRATOR_TOKEN_CACHE_TTL", "15"))
+_TOKEN_CACHE_MAX_ENTRIES = 256
+_token_validation_cache: dict[str, tuple[float, AuthContext]] = {}
+_token_validation_lock = threading.RLock()
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def get_auth_context() -> AuthContext | None:
+    """Return the active per-request/per-task AuthContext, or None for default CLI/global mode."""
+    return _AUTH_CONTEXT.get()
+
+
+def set_auth_context(ctx: AuthContext | None) -> contextvars.Token:
+    """Set the active AuthContext for the current execution context."""
+    return _AUTH_CONTEXT.set(ctx)
+
+
+def reset_auth_context(token: contextvars.Token) -> None:
+    """Reset the active AuthContext using a previously acquired contextvars token."""
+    _AUTH_CONTEXT.reset(token)
+
+
+@contextlib.contextmanager
+def auth_context(ctx: AuthContext | None):
+    """Context manager to temporarily bind a per-user AuthContext."""
+    tok = _AUTH_CONTEXT.set(ctx)
+    try:
+        yield ctx
+    finally:
+        _AUTH_CONTEXT.reset(tok)
+
+
+def get_auth_headers(
+    content_type: str | None = "application/json",
+    extra: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Return HTTP headers authenticated for the active user context (or default HEADERS)."""
+    ctx = _AUTH_CONTEXT.get()
+    headers = dict(HEADERS)
+    if ctx is not None and ctx.token:
+        headers["Authorization"] = f"Token {ctx.token}"
+    if content_type is None:
+        headers = {k: v for k, v in headers.items() if k.lower() != "content-type"}
+    else:
+        headers["Content-Type"] = content_type
+    if extra:
+        headers.update(extra)
+    return headers
+
+
+def get_current_user_cache_scope() -> str:
+    """Return a stable cache namespace for the current user to prevent cross-user data leaks."""
+    ctx = _AUTH_CONTEXT.get()
+    if ctx is not None:
+        return f"user:{ctx.user_id}"
+    return "default"
+
+
+def evict_cached_token(token: str | None = None) -> None:
+    """Evict a specific token (or all tokens if None) from the token validation cache."""
+    with _token_validation_lock:
+        if token is None:
+            _token_validation_cache.clear()
+        else:
+            clean_token = (token or "").strip()
+            if clean_token:
+                _token_validation_cache.pop(_hash_token(clean_token), None)
+
+
+def build_auth_context_from_user_payload(
+    token: str,
+    user_payload: dict[str, Any],
+    auth_source: str = "cookie",
+) -> AuthContext:
+    """Build an AuthContext from a CISO Assistant /api/iam/current-user/ JSON payload."""
+    email = str(user_payload.get("email") or "").strip()
+    first = str(user_payload.get("first_name") or "").strip()
+    last = str(user_payload.get("last_name") or "").strip()
+    display_name = f"{first} {last}".strip() or email or str(user_payload.get("id") or "")
+    roles_raw = user_payload.get("roles") or []
+    roles = tuple(str(r) for r in roles_raw if r)
+    domains_raw = user_payload.get("accessible_domains") or []
+    domains = tuple(str(d) for d in domains_raw if d)
+    return AuthContext(
+        token=token,
+        user_id=str(user_payload.get("id") or email or "unknown"),
+        email=email,
+        display_name=display_name,
+        is_admin=bool(user_payload.get("is_admin")),
+        is_sso=bool(user_payload.get("is_sso")),
+        is_local=bool(user_payload.get("is_local")),
+        is_auditee=bool(user_payload.get("is_auditee")),
+        roles=roles,
+        accessible_domains=domains,
+        auth_source=auth_source,
+    )
+
+
+def validate_user_token(
+    token: str,
+    auth_source: str = "cookie",
+    use_cache: bool = True,
+) -> tuple[str, AuthContext | None]:
+    """Validate a CISO Assistant Knox token via GET /api/iam/current-user/.
+
+    Works identically for local accounts (test) and Entra ID SSO accounts (prod),
+    since CISO Assistant issues a Knox token cookie after both authentication flows.
+
+    Returns:
+        Tuple of (status, AuthContext | None) where status is one of:
+        - "ok": token is valid and active
+        - "invalid": token is rejected (401/403) or user inactive
+        - "unreachable": CISO Assistant backend could not be reached or returned 5xx
+    """
+    clean_token = (token or "").strip()
+    if not clean_token:
+        return "invalid", None
+
+    token_hash = _hash_token(clean_token)
+    now = time.time()
+    if use_cache and _TOKEN_CACHE_TTL_SECONDS > 0:
+        with _token_validation_lock:
+            cached = _token_validation_cache.get(token_hash)
+            if cached and (now - cached[0] < _TOKEN_CACHE_TTL_SECONDS):
+                ctx = cached[1]
+                if ctx.auth_source != auth_source:
+                    ctx = AuthContext(
+                        token=ctx.token,
+                        user_id=ctx.user_id,
+                        email=ctx.email,
+                        display_name=ctx.display_name,
+                        is_admin=ctx.is_admin,
+                        is_sso=ctx.is_sso,
+                        is_local=ctx.is_local,
+                        is_auditee=ctx.is_auditee,
+                        roles=ctx.roles,
+                        accessible_domains=ctx.accessible_domains,
+                        auth_source=auth_source,
+                    )
+                return "ok", ctx
+
+    url = f"{BASE_URL.rstrip('/')}/api/iam/current-user/"
+    try:
+        response = requests.get(
+            url,
+            headers={
+                "Authorization": f"Token {clean_token}",
+                "Content-Type": "application/json",
+            },
+            verify=False,
+            timeout=10,
+        )
+    except requests.RequestException as exc:
+        LOGGER.warning("Unable to reach CISO Assistant for session validation: %s", exc)
+        return "unreachable", None
+
+    if response.status_code in (401, 403):
+        evict_cached_token(clean_token)
+        return "invalid", None
+
+    if response.status_code != 200:
+        LOGGER.warning(
+            "Unexpected status %s validating session against /api/iam/current-user/",
+            response.status_code,
+        )
+        return "unreachable", None
+
+    try:
+        payload = response.json()
+    except Exception:
+        LOGGER.warning("Invalid JSON from /api/iam/current-user/")
+        return "unreachable", None
+
+    if not isinstance(payload, dict) or not payload.get("id"):
+        evict_cached_token(clean_token)
+        return "invalid", None
+
+    if payload.get("is_active") is False:
+        evict_cached_token(clean_token)
+        return "invalid", None
+
+    ctx = build_auth_context_from_user_payload(clean_token, payload, auth_source=auth_source)
+    if use_cache and _TOKEN_CACHE_TTL_SECONDS > 0:
+        with _token_validation_lock:
+            if len(_token_validation_cache) >= _TOKEN_CACHE_MAX_ENTRIES:
+                # Evict expired entries first, then oldest entry
+                expired = [
+                    k for k, (ts, _) in _token_validation_cache.items()
+                    if now - ts >= _TOKEN_CACHE_TTL_SECONDS
+                ]
+                for k in expired:
+                    _token_validation_cache.pop(k, None)
+                if len(_token_validation_cache) >= _TOKEN_CACHE_MAX_ENTRIES:
+                    oldest_key = min(_token_validation_cache, key=lambda k: _token_validation_cache[k][0])
+                    _token_validation_cache.pop(oldest_key, None)
+            _token_validation_cache[token_hash] = (now, ctx)
+
+    return "ok", ctx
+
+
+# Simple in-process cache for paginated GET results, scoped by user to prevent cross-user leaks
+_get_all_results_cache: dict[tuple[str, str], list[dict[str, Any]]] = {}
+_get_all_results_cache_lock = threading.RLock()
 
 
 def log(message: str, level: int = logging.INFO) -> None:
@@ -225,7 +480,7 @@ def get_return(
             url,
             json=payload,
             params=params,
-            headers=HEADERS,
+            headers=get_auth_headers(),
             verify=False,
         )
 
@@ -246,7 +501,11 @@ def get_return(
                     serialized_params,
                     serialized_payload,
                 )
-            return {"error": 400, "details": response.json()}
+            try:
+                details = response.json()
+            except Exception:
+                details = response.text
+            return {"error": 400, "details": details}
 
         if response.status_code == 403:
             if log_errors:
@@ -258,6 +517,9 @@ def get_return(
             return {"error": 403, "details": details}
 
         if response.status_code == 401:
+            active_ctx = _AUTH_CONTEXT.get()
+            if active_ctx and active_ctx.token:
+                evict_cached_token(active_ctx.token)
             if log_errors:
                 LOGGER.error(f"Unauthorized (401) on {endpoint}: {response.text}")
             try:
@@ -273,8 +535,13 @@ def get_return(
 
         response.raise_for_status()
 
-        # A 204 response indicates success without a body.
-        result = response.json() if response.status_code != 204 else True
+        # A 204 response or empty 2xx body indicates success without a JSON payload.
+        if response.status_code == 204 or (
+            isinstance(getattr(response, "text", None), str) and not response.text.strip()
+        ):
+            result = True
+        else:
+            result = response.json()
         LOGGER.debug(f"API response: {method} {endpoint} returned status {response.status_code}")
         return result
 
@@ -303,7 +570,7 @@ def download_file(endpoint: str, target_path: str | Path, params: dict[str, Any]
         response = requests.get(
             url,
             params=params,
-            headers=HEADERS,
+            headers=get_auth_headers(),
             verify=False,
             stream=True,
         )
@@ -343,7 +610,7 @@ def upload_file(
         return {"error": 404, "details": f"File not found: {file_path}"}
 
     # For multipart uploads, exclude 'Content-Type: application/json' so requests sets boundary
-    upload_headers = {k: v for k, v in HEADERS.items() if k.lower() != "content-type"}
+    upload_headers = get_auth_headers(content_type=None)
 
     LOGGER.info(f"Uploading {file_path} to {endpoint} (field={field_name})...")
     try:
@@ -401,15 +668,21 @@ def get_all_results(endpoint: str, params: dict[str, Any] | None = None, force_r
         except Exception:
             cache_key = endpoint
 
-    if not force_reload and cache_key in _get_all_results_cache:
-        LOGGER.debug(f"Using cached results for {cache_key}")
-        return list(_get_all_results_cache[cache_key])
+    user_scope = get_current_user_cache_scope()
+    scoped_key = (user_scope, cache_key)
+
+    if not force_reload:
+        with _get_all_results_cache_lock:
+            if scoped_key in _get_all_results_cache:
+                LOGGER.debug(f"Using cached results for {cache_key} (scope={user_scope})")
+                return list(_get_all_results_cache[scoped_key])
 
     LOGGER.info(f"Fetching all results from {endpoint}")
     results: list[dict[str, Any]] = []
     current_url = endpoint
     first_run = True
     page_count = 0
+    had_error = False
 
     while current_url:
         page_count += 1
@@ -417,8 +690,9 @@ def get_all_results(endpoint: str, params: dict[str, Any] | None = None, force_r
         data = get_return(current_url, params=params) if first_run else get_return(current_url)
         first_run = False
 
-        if not data or not isinstance(data, dict):
-            LOGGER.debug(f"No data returned from {current_url}")
+        if not data or not isinstance(data, dict) or data.get("error"):
+            had_error = True
+            LOGGER.debug(f"No valid data returned from {current_url}")
             break
 
         page_results = data.get("results", [])
@@ -430,16 +704,32 @@ def get_all_results(endpoint: str, params: dict[str, Any] | None = None, force_r
             LOGGER.debug(f"Pagination detected, fetching next page from: {current_url}")
 
     LOGGER.info(f"Completed fetching all results from {endpoint}: {len(results)} total results across {page_count} pages")
-    _get_all_results_cache[cache_key] = list(results)
+    if not had_error:
+        with _get_all_results_cache_lock:
+            _get_all_results_cache[scoped_key] = list(results)
     return results
 
 
-def clear_get_all_results_cache() -> None:
+def clear_get_all_results_cache(user_scope: str | None = None, all_users: bool = False) -> None:
     """Clear the in-memory cache used by `get_all_results`.
 
-    Callers that need to ensure fresh reads across the process can call this helper.
+    When an active per-user AuthContext is bound and `all_users` is False,
+    only that user's cached entries are cleared so other users' caches remain isolated.
     """
-    _get_all_results_cache.clear()
+    with _get_all_results_cache_lock:
+        if all_users:
+            _get_all_results_cache.clear()
+            return
+        scope = user_scope
+        if scope is None:
+            ctx = _AUTH_CONTEXT.get()
+            if ctx is None:
+                _get_all_results_cache.clear()
+                return
+            scope = f"user:{ctx.user_id}"
+        keys_to_drop = [k for k in _get_all_results_cache if k[0] == scope]
+        for k in keys_to_drop:
+            _get_all_results_cache.pop(k, None)
 
 
 _DISCOVERED_FRAMEWORKS_CACHE: list[dict[str, Any]] | None = None
@@ -619,6 +909,8 @@ def capture_counts(data: dict) -> dict[str, int]:
         counts["findings"] = len(data["finding_dict"].get_findings())
     if "security_exception_dict" in data:
         counts["security_exceptions"] = len(data["security_exception_dict"].get_security_exceptions())
+    if "risk_acceptance_dict" in data:
+        counts["risk_acceptances"] = len(data["risk_acceptance_dict"].get_risk_acceptances())
     return counts
 
 

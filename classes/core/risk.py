@@ -505,9 +505,12 @@ class RiskMatrixDict:
         Returns:
             str or None: Matrix UUID if found, None otherwise.
         """
+        if not library_id:
+            return None
         for rm in self.risk_matrices.values():
-            library = rm.get_json().get('library') or {}
-            if library.get('id') == library_id:
+            library = rm.get_json().get('library')
+            lib_id = library.get('id') if isinstance(library, dict) else library
+            if lib_id == library_id:
                 return rm.get_json().get('id')
         return None
 
@@ -788,12 +791,8 @@ class VulnerabilityDict:
         existing_id = None
         if ref_id:
             existing_id = self.get_id_by_ref_id(ref_id)
-            if existing_id:
-                return self.vulnerabilities[existing_id].get_json()
         if not existing_id:
             existing_id = self.get_id_by_name(name)
-
-        existing_id = self.get_id_by_name(name)
         if existing_id:
             if assets:
                 self.ensure_assets_for_vulnerability(existing_id, assets)

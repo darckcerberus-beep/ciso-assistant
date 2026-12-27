@@ -79,19 +79,37 @@ def read_answers_file(file_path):
 
 
 def _split_multi_values(answer):
-    """Split a raw answer string on the supported multi-value separators."""
+    """Split a raw answer string or list on the supported multi-value separators."""
+    if isinstance(answer, (list, tuple)):
+        out = []
+        for item in answer:
+            if item is None:
+                continue
+            out.extend(_split_multi_values(item))
+        return out
+    answer_str = str(answer).strip()
     for separator in _MULTI_VALUE_SEPARATORS:
-        if separator in answer:
-            return [part.strip() for part in answer.split(separator) if part.strip()]
-    return [answer.strip()]
+        if separator in answer_str:
+            return [part.strip() for part in answer_str.split(separator) if part.strip()]
+    return [answer_str] if answer_str else []
+
+
+_QUESTION_STOP_WORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "do", "does", "for", "from",
+    "has", "have", "how", "in", "is", "it", "of", "on", "or", "that", "the", "this",
+    "to", "what", "when", "where", "which", "who", "will", "with", "your", "application",
+}
 
 
 def _resolve_question_urn(questions, identifier):
-    """Resolve a question URN from an explicit URN or exact question text."""
+    """Resolve a question URN from an explicit URN or exact/semantic question text."""
     if identifier in questions:
         return identifier
 
-    identifier_normalized = identifier.strip().lower()
+    identifier_normalized = str(identifier or "").strip().lower()
+    if not identifier_normalized:
+        return None
+
     for question_urn, question in questions.items():
         if question_urn.strip().lower() == identifier_normalized:
             return question_urn
@@ -100,37 +118,49 @@ def _resolve_question_urn(questions, identifier):
 
     # Prefix/substring fallback for questions with detailed guidance, clarifications, or conditional prefixes
     identifier_clean = identifier_normalized.rstrip("?:.,; ").strip()
-    for question_urn, question in questions.items():
-        q_text = str(question.get("text", "")).strip().lower()
-        q_clean = q_text.rstrip("?:.,; ").strip()
-        if (
-            q_text.startswith(identifier_normalized)
-            or identifier_normalized.startswith(q_text)
-            or identifier_normalized in q_text
-            or q_text in identifier_normalized
-            or q_clean.startswith(identifier_clean)
-            or identifier_clean.startswith(q_clean)
-            or identifier_clean in q_clean
-            or q_clean in identifier_clean
-        ):
-            return question_urn
+    if identifier_clean:
+        for question_urn, question in questions.items():
+            q_text = str(question.get("text", "")).strip().lower()
+            q_clean = q_text.rstrip("?:.,; ").strip()
+            if not q_clean:
+                continue
+            if (
+                q_text.startswith(identifier_normalized)
+                or identifier_normalized.startswith(q_text)
+                or identifier_normalized in q_text
+                or q_text in identifier_normalized
+                or q_clean.startswith(identifier_clean)
+                or identifier_clean.startswith(q_clean)
+                or identifier_clean in q_clean
+                or q_clean in identifier_clean
+            ):
+                return question_urn
 
-    # Keyword overlap fallback when question wording is merged or rephrased
-    identifier_words = set(identifier_clean.replace("(", " ").replace(")", " ").replace("/", " ").split())
-    best_urn = None
-    best_overlap = 0
-    for question_urn, question in questions.items():
-        q_text = str(question.get("text", "")).strip().lower()
-        q_words = set(q_text.rstrip("?:.,; ").replace("(", " ").replace(")", " ").replace("/", " ").split())
-        overlap = len(identifier_words & q_words)
-        if overlap > best_overlap:
-            best_overlap = overlap
-            best_urn = question_urn
-    if best_overlap >= 4:
-        return best_urn
+        # Content-word overlap fallback (excluding generic stop-words) when wording is rephrased
+        def _content_words(text: str) -> set[str]:
+            tokens = text.replace("(", " ").replace(")", " ").replace("/", " ").replace(",", " ").split()
+            return {t for t in tokens if len(t) > 2 and t not in _QUESTION_STOP_WORDS}
+
+        identifier_words = _content_words(identifier_clean)
+        best_urn = None
+        best_overlap = 0
+        for question_urn, question in questions.items():
+            q_text = str(question.get("text", "")).strip().lower()
+            q_clean = q_text.rstrip("?:.,; ").strip()
+            if not q_clean:
+                continue
+            q_words = _content_words(q_clean)
+            overlap = len(identifier_words & q_words)
+            if overlap > best_overlap:
+                best_overlap = overlap
+                best_urn = question_urn
+        if best_overlap >= 4:
+            return best_urn
 
     if len(questions) == 1:
-        return next(iter(questions.keys()))
+        only_urn, only_q = next(iter(questions.items()))
+        if str(only_q.get("text", "")).strip():
+            return only_urn
 
     return None
 
@@ -140,12 +170,40 @@ def resolve_question_urn(identifier, questions):
     return _resolve_question_urn(questions, identifier)
 
 
+def _normalize_scalar_answer(val) -> str:
+    """Convert YAML scalar values (including bool/int) to canonical string representations."""
+    if isinstance(val, bool):
+        return "Yes" if val else "No"
+    return str(val).strip()
+
+
+def _is_boolean_choice_question(choices: list[dict]) -> bool:
+    """Return True if the question's choices represent a Yes/No or True/False decision."""
+    if not choices:
+        return False
+    has_yes = False
+    has_no = False
+    for c in choices:
+        val = str(c.get("value", "")).strip().lower()
+        if val in ("yes", "true", "compliant") or val.startswith(("yes ", "yes-", "yes —", "yes:")):
+            has_yes = True
+        if val in ("no", "false", "non-compliant") or val.startswith(("no ", "no-", "no —", "no:", "no,")):
+            has_no = True
+    return has_yes and has_no
+
+
 def _resolve_choice_value(question, raw_answer):
-    """Resolve one or more choice URNs for a choice-type question's raw answer text."""
+    """Resolve one or more choice URNs for a choice-type question's raw answer text or list."""
     choices = question.get("choices", []) or []
     question_type = question.get("type")
-    raw_values = _split_multi_values(raw_answer) if question_type == "multiple_choice" else [raw_answer.strip()]
+    if question_type == "multiple_choice":
+        raw_values = [_normalize_scalar_answer(v) for v in _split_multi_values(raw_answer)]
+    elif isinstance(raw_answer, (list, tuple)):
+        raw_values = [_normalize_scalar_answer(v) for v in raw_answer if v is not None]
+    else:
+        raw_values = [_normalize_scalar_answer(raw_answer)]
 
+    is_bool_q = _is_boolean_choice_question(choices)
     resolved_urns = []
     unresolved = []
     for raw_value in raw_values:
@@ -158,20 +216,24 @@ def _resolve_choice_value(question, raw_answer):
             if str(choice.get("value", "")).strip().lower() == raw_value_normalized:
                 match = choice.get("urn")
                 break
-        if not match:
-            candidates = [
+        if not match and raw_value_normalized:
+            # Prefer unambiguous prefix matches (never raw substring matches like "no" in "non-critical" or "low" in "allowed")
+            prefix_candidates = [
                 choice.get("urn")
                 for choice in choices
-                if raw_value_normalized in str(choice.get("value", "")).strip().lower()
-                or str(choice.get("value", "")).strip().lower().startswith(raw_value_normalized)
+                if str(choice.get("value", "")).strip().lower().startswith(raw_value_normalized)
+                and (
+                    len(str(choice.get("value", "")).strip()) == len(raw_value_normalized)
+                    or str(choice.get("value", "")).strip()[len(raw_value_normalized)] in " -—:,(/"
+                )
             ]
-            if len(candidates) == 1:
-                match = candidates[0]
-            elif not candidates and raw_value_normalized in ("yes", "compliant", "true"):
+            if len(prefix_candidates) == 1:
+                match = prefix_candidates[0]
+            elif not prefix_candidates and is_bool_q and raw_value_normalized in ("yes", "compliant", "true"):
                 compliant = [c.get("urn") for c in choices if c.get("compute_result") or (c.get("add_score", 0) > 0)]
                 if compliant:
                     match = compliant[0]
-            elif not candidates and raw_value_normalized in ("no", "non-compliant", "false"):
+            elif not prefix_candidates and is_bool_q and raw_value_normalized in ("no", "non-compliant", "false"):
                 non_compliant = [c.get("urn") for c in choices if not c.get("compute_result") or (c.get("add_score", 0) == 0)]
                 if non_compliant:
                     match = non_compliant[-1]
@@ -243,7 +305,7 @@ def import_compliance_answers(answers_path, compliance_assessment_id, requiremen
                 continue
 
         answer_raw = row.get("answer")
-        if answer_raw:
+        if answer_raw is not None and answer_raw != "" and answer_raw != []:
             questions = ra.get_questions()
             question_identifier = row.get("question")
             if question_identifier:
@@ -310,19 +372,28 @@ def import_compliance_answers(answers_path, compliance_assessment_id, requiremen
         ra = entry["ra"]
         if not entry["answers"] and entry["result"] is None and entry["observation"] is None:
             continue
-        questions = ra.get_questions()
-        final_answers = {}
-        for q_urn in questions:
-            if q_urn in entry["answers"]:
-                final_answers[q_urn] = entry["answers"][q_urn]
-            else:
-                final_answers[q_urn] = None
-        response = ra.update_answers(
-            answers=final_answers,
-            result=entry["result"],
-            observation=entry["observation"],
-            merge=False,
-        )
+        if entry["answers"]:
+            questions = ra.get_questions()
+            final_answers = {}
+            for q_urn in questions:
+                if q_urn in entry["answers"]:
+                    final_answers[q_urn] = entry["answers"][q_urn]
+                else:
+                    final_answers[q_urn] = None
+            response = ra.update_answers(
+                answers=final_answers,
+                result=entry["result"],
+                observation=entry["observation"],
+                merge=False,
+            )
+        else:
+            # Observation/result-only update: do not wipe existing saved answers
+            response = ra.update_answers(
+                answers={},
+                result=entry["result"],
+                observation=entry["observation"],
+                merge=True,
+            )
         if response is not None:
             updated += 1
         else:

@@ -2365,12 +2365,12 @@ objects:
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q1:c1
                 value: "Yes - OS patching is automatic"
-                add_score: 50
+                add_score: 40
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q1:c_planned
                 value: "Remediation planned – Process/SLA defined and scheduled for rollout"
-                add_score: 25
+                add_score: 20
                 compute_result: true
                 color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q1:c2
@@ -2383,17 +2383,19 @@ objects:
             text: "If OS patching is not automatic, is there a formal patching schedule compliant with requirements? (e.g. documented recurring maintenance windows adhering to Critical <= 14 days, High <= 30 days)"
             depends_on:
               question: urn:intuitem:risk:req_node:appsec:os_patching:q1
-              answers: ["urn:intuitem:risk:req_node:appsec:os_patching:q1:c2"]
+              answers:
+                - "urn:intuitem:risk:req_node:appsec:os_patching:q1:c2"
+                - "urn:intuitem:risk:req_node:appsec:os_patching:q1:c_planned"
               condition: any
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q2:c1
                 value: "Yes"
-                add_score: 50
+                add_score: 20
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q2:c_planned
                 value: "Remediation planned – Process/SLA defined and scheduled for rollout"
-                add_score: 25
+                add_score: 10
                 compute_result: true
                 color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q2:c2
@@ -2407,12 +2409,12 @@ objects:
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q3:c1
                 value: "Yes"
-                add_score: 50
+                add_score: 60
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q3:c_planned
                 value: "Remediation planned – Process/SLA defined and scheduled for rollout"
-                add_score: 25
+                add_score: 30
                 compute_result: true
                 color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q3:c2
@@ -4248,6 +4250,7 @@ objects:
       threats:
         - urn:intuitem:risk:threat:appsec:undetected_intrusion
         - urn:intuitem:risk:threat:appsec:data_loss
+        - urn:intuitem:risk:threat:appsec:unauthorized_access
       vulnerabilities:
         - urn:intuitem:risk:vulnerability:appsec:unverified_saas_security
       reference_controls:
@@ -4478,6 +4481,7 @@ objects:
       threats:
         - urn:intuitem:risk:threat:appsec:unauthorized_access
         - urn:intuitem:risk:threat:appsec:data_loss
+        - urn:intuitem:risk:threat:appsec:data_exfiltration
       vulnerabilities:
         - urn:intuitem:risk:vulnerability:appsec:contractual_gap
       reference_controls:
@@ -4634,6 +4638,7 @@ objects:
       threats:
         - urn:intuitem:risk:threat:appsec:undetected_intrusion
         - urn:intuitem:risk:threat:appsec:data_loss
+        - urn:intuitem:risk:threat:appsec:unauthorized_access
       vulnerabilities:
         - urn:intuitem:risk:vulnerability:appsec:unverified_saas_security
       reference_controls:

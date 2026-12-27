@@ -89,7 +89,7 @@ answers:
   observation: Custom software developed in-house by internal productivity engineering team.
 - requirement: hosting
   question: What is the network exposure of the application?
-  answer: Internal / Restricted Network only
+  answer: Internal network / M2M systems only (no remote or Internet access)
   result: compliant
   observation: Restricted internal corporate LAN / VPN access only.
 - requirement: hosting

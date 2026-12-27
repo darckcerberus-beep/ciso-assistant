@@ -430,7 +430,7 @@ class TestExamplesManager(unittest.TestCase):
                 email="alice.secure@example-core.com",
                 first_name="Alice",
                 last_name="Secure",
-                is_third_party=True,
+                is_third_party=False,
             )
             mock_data["entity_dict"].create_entity.assert_called_once_with(
                 name="App-Secure-Core",
@@ -619,7 +619,7 @@ class TestExamplesManager(unittest.TestCase):
             self.assertEqual(ca_post_call[0][0], "/api/compliance-assessments/")
             self.assertEqual(
                 ca_post_call[1]["payload"]["selected_implementation_groups"],
-                ["Application information", "Custom applications"],
+                ["baseline", "custom_app"],
             )
             field_vis = ca_post_call[1]["payload"].get("field_visibility", {})
             self.assertIn("applied_controls", field_vis)

@@ -172,11 +172,13 @@ class TestBackupManager(unittest.TestCase):
         snap_file.write_text(json.dumps(snap_content), encoding="utf-8")
 
         mock_mgr = MagicMock()
-        res = self.manager.restore_workspace_snapshot(snap_file, manager=mock_mgr)
+        with patch("classes.integrations.backup.utils.get_return", return_value={"id": "restored-ok"}) as mock_api:
+            res = self.manager.restore_workspace_snapshot(snap_file, manager=mock_mgr)
 
         self.assertEqual(res.get("status"), "success")
         self.assertEqual(res.get("expected_counts"), {"assets": 2})
         self.assertEqual(res.get("restored_counts"), {"assets": 2})
+        self.assertEqual(mock_api.call_count, 2)
         mock_mgr._init_data.assert_called_with(force_reload=True)
 
     def test_restore_workspace_snapshot_invalid_schema(self):

@@ -156,6 +156,39 @@ class TestWebUI(unittest.TestCase):
         self.assertIn("domain-filter", html)
         self.assertIn("Offline Simulation Studio", html)
         self.assertIn("Disaster Recovery & Backups", html)
+        self.assertIn('const API_PREFIX = "";', html)
+
+    def test_index_route_forwarded_prefix(self):
+        """Test GET / honors valid X-Forwarded-Prefix (enforcing session auth when proxied) and ignores unsafe values."""
+        # Unauthenticated proxied request redirects to CISO Assistant login (works for local & Entra ID SSO)
+        unauth = self.client.get("/", headers={"X-Forwarded-Prefix": "/orchestrator/"})
+        self.assertEqual(unauth.status_code, 302)
+        self.assertEqual(unauth.headers["Location"], "/login?next=%2Forchestrator%2F")
+
+        # Authenticated proxied request renders UI with injected API_PREFIX
+        from classes import utils as _utils
+        mock_ctx = _utils.AuthContext(
+            token="valid-knox-token",
+            user_id="u-admin-1",
+            email="admin@company.com",
+            display_name="Admin User",
+            is_admin=True,
+            is_sso=True,
+            auth_source="cookie",
+        )
+        with patch("classes.utils.validate_user_token", return_value=("ok", mock_ctx)):
+            self.client.set_cookie("token", "valid-knox-token")
+            response = self.client.get("/", headers={"X-Forwarded-Prefix": "/orchestrator/"})
+            self.assertEqual(response.status_code, 200)
+            html = response.get_data(as_text=True)
+            self.assertIn('const API_PREFIX = "/orchestrator";', html)
+            self.assertIn("Entra ID SSO", html)
+            self.assertIn("Admin User", html)
+            self.client.delete_cookie("token")
+
+        unsafe = self.client.get("/", headers={"X-Forwarded-Prefix": "//evil.example"})
+        self.assertEqual(unsafe.status_code, 200)
+        self.assertIn('const API_PREFIX = "";', unsafe.get_data(as_text=True))
 
     def test_status_endpoint(self):
         """Test GET /api/status returns connected state and summary."""
@@ -904,6 +937,240 @@ class TestWebUI(unittest.TestCase):
             data = response.get_json()
             self.assertEqual(data["version_transition"], "v35 -> v35")
             self.assertFalse(data["has_differences"])
+
+
+@unittest.skipUnless(HAS_FLASK, "Flask is not installed")
+class TestPerUserSessionAuth(unittest.TestCase):
+    """Tests for unified CISO Assistant per-user session authentication (local accounts & Entra ID SSO)."""
+
+    def setUp(self):
+        from classes import utils as _utils
+        self.utils = _utils
+        if TASK_MANAGER:
+            TASK_MANAGER.clear_queue()
+        self.mock_manager = MagicMock()
+        self.mock_manager.folder_name = "Examples"
+        self.mock_manager.test_connection.return_value = (True, "Connected")
+        self.mock_manager.get_status.return_value = []
+        self.mock_manager.get_installed_frameworks.return_value = []
+        self.mock_manager.get_available_frameworks.return_value = []
+        self.mock_manager.get_example_applications.return_value = []
+        self.mock_manager.get_domains.return_value = []
+        self.mock_manager.list_backups.return_value = []
+        self.mock_manager.get_governance_mode.return_value = {"governance_mode": "lightweight"}
+
+        self.sso_non_admin = _utils.AuthContext(
+            token="sso-user-token",
+            user_id="user-sso-1",
+            email="analyst@corp.com",
+            display_name="Corp Analyst",
+            is_admin=False,
+            is_sso=True,
+            is_local=False,
+            roles=("BI-RL-DOM",),
+            accessible_domains=("dom-corp-1",),
+            auth_source="cookie",
+        )
+        self.local_admin = _utils.AuthContext(
+            token="local-admin-token",
+            user_id="user-local-admin",
+            email="admin@test.local",
+            display_name="Local Admin",
+            is_admin=True,
+            is_sso=False,
+            is_local=True,
+            roles=("BI-RL-ADM",),
+            accessible_domains=("dom-global",),
+            auth_source="cookie",
+        )
+
+    def tearDown(self):
+        if TASK_MANAGER:
+            TASK_MANAGER.clear_queue()
+        self.utils.evict_cached_token(None)
+        self.utils.clear_get_all_results_cache(all_users=True)
+
+    def test_strict_session_mode_blocks_unauthenticated_requests(self):
+        """In AUTH_MODE='session', unauthenticated requests never fall back to static API_TOKEN."""
+        app = create_app({"TESTING": True, "AUTH_MODE": "session"}, manager=self.mock_manager)
+        client = app.test_client()
+
+        # Direct API call -> 401 JSON
+        api_res = client.get("/api/status")
+        self.assertEqual(api_res.status_code, 401)
+        api_data = api_res.get_json()
+        self.assertTrue(api_data["auth_required"])
+        self.assertIn("/login", api_data["login_url"])
+
+        # Proxied API call -> 401 JSON with same-origin login_url
+        proxied_api = client.get("/api/status", headers={"X-Forwarded-Prefix": "/orchestrator"})
+        self.assertEqual(proxied_api.status_code, 401)
+        self.assertEqual(proxied_api.get_json()["login_url"], "/login?next=%2Forchestrator%2F")
+
+        # Proxied HTML page -> 302 redirect to CISO Assistant login
+        proxied_html = client.get("/", headers={"X-Forwarded-Prefix": "/orchestrator"})
+        self.assertEqual(proxied_html.status_code, 302)
+        self.assertEqual(proxied_html.headers["Location"], "/login?next=%2Forchestrator%2F")
+
+        # Direct HTML page -> 401 sign-in page
+        direct_html = client.get("/")
+        self.assertEqual(direct_html.status_code, 401)
+        self.assertIn("CISO Assistant Sign-In Required", direct_html.get_data(as_text=True))
+
+    def test_invalid_token_never_falls_back_to_api_key(self):
+        """Even in auto mode on loopback, an invalid/expired token cookie returns 401 instead of using API_TOKEN."""
+        app = create_app({"TESTING": True, "AUTH_MODE": "auto"}, manager=self.mock_manager)
+        client = app.test_client()
+        client.set_cookie("token", "expired-or-bogus-token")
+
+        with patch("classes.utils.validate_user_token", return_value=("invalid", None)):
+            res = client.get("/api/status")
+            self.assertEqual(res.status_code, 401)
+            self.assertTrue(res.get_json()["auth_required"])
+
+    def test_backend_unreachable_returns_503_not_login_loop(self):
+        """When CISO Assistant cannot be reached during token validation, return 503 instead of 302 redirect."""
+        app = create_app({"TESTING": True, "AUTH_MODE": "session"}, manager=self.mock_manager)
+        client = app.test_client()
+        client.set_cookie("token", "some-token")
+
+        with patch("classes.utils.validate_user_token", return_value=("unreachable", None)):
+            res_api = client.get("/api/status", headers={"X-Forwarded-Prefix": "/orchestrator"})
+            self.assertEqual(res_api.status_code, 503)
+            self.assertTrue(res_api.get_json()["backend_unreachable"])
+
+            res_html = client.get("/", headers={"X-Forwarded-Prefix": "/orchestrator"})
+            self.assertEqual(res_html.status_code, 503)
+
+    def test_local_and_sso_sessions_propagate_user_token_and_enforce_rbac(self):
+        """Verify both local and Entra ID SSO tokens authenticate, expose /api/auth/me, and enforce admin RBAC."""
+        app = create_app({"TESTING": True, "AUTH_MODE": "session"}, manager=self.mock_manager)
+        client = app.test_client()
+
+        def _fake_validate(tok, auth_source="cookie", use_cache=True):
+            if tok == "sso-user-token":
+                return "ok", self.sso_non_admin
+            if tok == "local-admin-token":
+                return "ok", self.local_admin
+            return "invalid", None
+
+        with patch("classes.utils.validate_user_token", side_effect=_fake_validate):
+            # 1. Entra ID SSO non-admin user via cookie
+            client.set_cookie("token", "sso-user-token")
+            me_res = client.get("/api/auth/me", headers={"X-Forwarded-Prefix": "/orchestrator"})
+            self.assertEqual(me_res.status_code, 200)
+            me = me_res.get_json()
+            self.assertTrue(me["authenticated"])
+            self.assertEqual(me["user"]["email"], "analyst@corp.com")
+            self.assertTrue(me["user"]["is_sso"])
+            self.assertFalse(me["user"]["is_admin"])
+            self.assertEqual(me["logout_url"], "/logout")
+
+            # Admin-only endpoints are forbidden (403) for non-admin SSO user
+            self.assertEqual(client.get("/api/backups").status_code, 403)
+            self.assertEqual(client.post("/api/backups/create", json={"type": "snapshot"}).status_code, 403)
+            self.assertEqual(client.get("/api/framework-snapshots").status_code, 403)
+            self.assertEqual(client.post("/api/frameworks/load", json={"target": "appsec"}).status_code, 403)
+            self.assertEqual(client.post("/api/sbd-governance-mode", json={"mode": "full"}).status_code, 403)
+
+            # Read-only governance mode and domain-scoped endpoints are allowed for non-admin user
+            self.assertEqual(client.get("/api/sbd-governance-mode").status_code, 200)
+            self.assertEqual(client.get("/api/domains").status_code, 200)
+
+            # 2. Local admin user via Authorization header
+            client.delete_cookie("token")
+            hdr = {"Authorization": "Token local-admin-token"}
+            admin_me = client.get("/api/auth/me", headers=hdr).get_json()
+            self.assertTrue(admin_me["user"]["is_admin"])
+            self.assertTrue(admin_me["user"]["is_local"])
+            self.assertEqual(client.get("/api/backups", headers=hdr).status_code, 200)
+
+    def test_status_cache_and_background_tasks_isolated_per_user(self):
+        """Verify /api/status cache and BackgroundTaskManager propagate auth context and isolate tasks per user."""
+        app = create_app({"TESTING": True, "AUTH_MODE": "session"}, manager=self.mock_manager)
+        client = app.test_client()
+
+        captured_tokens: list[str] = []
+
+        def _status_per_user(wait_seconds=0):
+            ctx = self.utils.get_auth_context()
+            return [{"name": f"App-For-{ctx.user_id}", "exists": True}]
+
+        def _create_domain_recording_token(**kwargs):
+            ctx = self.utils.get_auth_context()
+            captured_tokens.append(ctx.token if ctx else "NO_CTX")
+            return {"id": "dom-new", "name": kwargs.get("name")}
+
+        self.mock_manager.get_status.side_effect = _status_per_user
+        self.mock_manager.create_domain.side_effect = _create_domain_recording_token
+
+        sso_user_b = self.utils.AuthContext(
+            token="sso-user-b-token",
+            user_id="user-sso-2",
+            email="other@corp.com",
+            display_name="Other Analyst",
+            is_admin=False,
+            is_sso=True,
+            auth_source="header",
+        )
+
+        def _fake_validate(tok, auth_source="cookie", use_cache=True):
+            mapping = {
+                "sso-user-token": self.sso_non_admin,
+                "sso-user-b-token": sso_user_b,
+                "local-admin-token": self.local_admin,
+            }
+            ctx = mapping.get(tok)
+            return ("ok", ctx) if ctx else ("invalid", None)
+
+        with patch("classes.utils.validate_user_token", side_effect=_fake_validate):
+            # Status cache must be isolated between User A and User B
+            res_a = client.get("/api/status", headers={"Authorization": "Token sso-user-token"}).get_json()
+            res_b = client.get("/api/status", headers={"Authorization": "Token sso-user-b-token"}).get_json()
+            self.assertEqual(res_a["applications"][0]["name"], "App-For-user-sso-1")
+            self.assertEqual(res_b["applications"][0]["name"], "App-For-user-sso-2")
+
+            # Background task created by User A executes with User A's token!
+            post_res = client.post(
+                "/api/domains",
+                json={"name": "UserA-Domain"},
+                headers={"Authorization": "Token sso-user-token"},
+            )
+            self.assertEqual(post_res.status_code, 200)
+            task_id = post_res.get_json()["task_id"]
+
+            for _ in range(100):
+                time.sleep(0.02)
+                t = TASK_MANAGER.get_task(task_id)
+                if t and t["status"] in ("completed", "failed"):
+                    break
+
+            self.assertEqual(captured_tokens, ["sso-user-token"])
+
+            # User A can view their task; User B gets 404 and doesn't see it in /api/tasks; Admin can see it
+            self.assertEqual(
+                client.get(f"/api/tasks/{task_id}", headers={"Authorization": "Token sso-user-token"}).status_code,
+                200,
+            )
+            self.assertEqual(
+                client.get(f"/api/tasks/{task_id}", headers={"Authorization": "Token sso-user-b-token"}).status_code,
+                404,
+            )
+            b_tasks = client.get("/api/tasks", headers={"Authorization": "Token sso-user-b-token"}).get_json()
+            self.assertNotIn(task_id, [t["id"] for t in b_tasks])
+
+            self.assertEqual(
+                client.get(f"/api/tasks/{task_id}", headers={"Authorization": "Token local-admin-token"}).status_code,
+                200,
+            )
+
+            # Logout endpoint evicts token cache cleanly
+            logout_res = client.post(
+                "/api/auth/logout",
+                headers={"Authorization": "Token sso-user-token", "X-Forwarded-Prefix": "/orchestrator"},
+            )
+            self.assertEqual(logout_res.status_code, 200)
+            self.assertEqual(logout_res.get_json()["logout_url"], "/logout")
 
 
 if __name__ == "__main__":
