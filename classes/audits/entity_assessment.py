@@ -274,19 +274,23 @@ class EntityAssessment:
                     break
 
                 actor_str = _normalize(actor.get('str'))
-                if actor_str in representative_aliases:
-                    actor_ids.append(str(actor.get('id')))
-                    break
-                if any(alias and (alias in actor_str or actor_str in alias) for alias in representative_aliases):
-                    actor_ids.append(str(actor.get('id')))
-                    break
+                if actor_str and actor_id:
+                    if actor_str in representative_aliases:
+                        actor_ids.append(str(actor_id))
+                        break
+                    if any(alias and (alias in actor_str) for alias in representative_aliases):
+                        actor_ids.append(str(actor_id))
+                        break
             else:
                 for assignment in assignment_records:
                     for actor in assignment.get('actor', []) or []:
                         if not isinstance(actor, dict):
                             continue
                         actor_str = _normalize(actor.get('str'))
-                        if (actor_str in representative_aliases or any(alias and (alias in actor_str or actor_str in alias) for alias in representative_aliases)) and actor.get('id'):
+                        if actor_str and actor.get('id') and (
+                            actor_str in representative_aliases
+                            or any(alias and (alias in actor_str) for alias in representative_aliases)
+                        ):
                             actor_ids.append(str(actor['id']))
                             break
                     else:
@@ -382,8 +386,11 @@ class EntityAssessment:
         selected_groups = ca_data.get("selected_implementation_groups", []) if isinstance(ca_data, dict) else []
         fw_id = None
         if isinstance(ca_data, dict):
-            fw_info = ca_data.get("framework", {})
-            fw_id = fw_info.get("id") if isinstance(fw_info, dict) else str(fw_info)
+            fw_info = ca_data.get("framework")
+            if isinstance(fw_info, dict):
+                fw_id = fw_info.get("id")
+            elif fw_info:
+                fw_id = str(fw_info)
 
         matched_identifiers = set()
         if selected_groups:
@@ -421,13 +428,14 @@ class EntityAssessment:
             if assessment_id != compliance_assessment_id:
                 continue
 
-            req = requirement_assessment.get('requirement', {}) if isinstance(requirement_assessment, dict) else {}
+            raw_req = requirement_assessment.get('requirement') if isinstance(requirement_assessment, dict) else {}
+            req = raw_req if isinstance(raw_req, dict) else {}
             assessable = requirement_assessment.get('assessable', True) and req.get('assessable', True) and req.get('display_mode') != 'splash'
             if not assessable:
                 continue
 
             if matched_identifiers:
-                req_igs = [str(g).strip().lower() for g in req.get('implementation_groups', []) if g]
+                req_igs = [str(g).strip().lower() for g in (req.get('implementation_groups') or []) if g]
                 if not any(g in matched_identifiers for g in req_igs):
                     continue
 
@@ -799,16 +807,18 @@ class EntityAssessmentDict:
             return None
 
         entity = utils.get_return(f'/api/entities/{entity_id}/')
-        if not isinstance(entity, dict):
+        if not isinstance(entity, dict) or entity.get('error'):
             return None
 
-        folder = entity.get('folder', {})
+        folder = entity.get('folder')
         if isinstance(folder, dict):
             return folder.get('id')
+        return str(folder) if folder else None
+
     def delete_entity_assessment(self, assessment_id):
         """Delete an entity assessment by ID."""
         res = utils.get_return(f"/api/entity-assessments/{assessment_id}/", method="DELETE")
-        if res:
+        if res is True or (isinstance(res, dict) and not res.get("error")):
             self.reload()
             return True
         return False
@@ -962,6 +972,14 @@ class EntityAssessmentDict:
                 payload['compliance_assessment'] = compliance_assessment_id
             if representative_ids:
                 payload['representatives'] = representative_ids
+            if criticality is not None:
+                payload['criticality'] = criticality
+            if maturity is not None:
+                payload['maturity'] = maturity
+            if trust is not None:
+                payload['trust'] = trust
+            if conclusion is not None:
+                payload['conclusion'] = conclusion
 
             response = utils.get_return(
                 '/api/entity-assessments/',

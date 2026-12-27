@@ -47,9 +47,11 @@ def sync_requirement_assignment_scope(assignment_id: str, target_requirement_ass
         return False
 
     current_ids = set()
-    for ra in assignment.get("requirement_assessments", []):
+    for ra in (assignment.get("requirement_assessments") or []):
         if isinstance(ra, dict):
-            current_ids.add(str(ra.get("id", "")))
+            ra_id = ra.get("id")
+            if ra_id:
+                current_ids.add(str(ra_id))
         elif ra:
             current_ids.add(str(ra))
     target_ids = {str(r) for r in target_requirement_assessment_ids if r}
@@ -59,19 +61,32 @@ def sync_requirement_assignment_scope(assignment_id: str, target_requirement_ass
 
     status_val = assignment.get("status", "draft")
     was_in_progress = (status_val == "in_progress")
+    was_submitted = (status_val == "submitted")
 
     if was_in_progress:
         # Valid CISO Assistant workflow transitions: in_progress -> submitted -> draft
-        utils.get_return(
+        sub_res = utils.get_return(
             f"/api/requirement-assignments/{assignment_id}/set_status/",
             method="POST",
             payload={"status": "submitted"},
         )
-        utils.get_return(
+        if not isinstance(sub_res, dict) or sub_res.get("error"):
+            return False
+        draft_res = utils.get_return(
             f"/api/requirement-assignments/{assignment_id}/set_status/",
             method="POST",
             payload={"status": "draft"},
         )
+        if not isinstance(draft_res, dict) or draft_res.get("error"):
+            return False
+    elif was_submitted:
+        draft_res = utils.get_return(
+            f"/api/requirement-assignments/{assignment_id}/set_status/",
+            method="POST",
+            payload={"status": "draft"},
+        )
+        if not isinstance(draft_res, dict) or draft_res.get("error"):
+            return False
 
     payload = {"requirement_assessments": sorted(list(target_ids))}
     patch_res = utils.get_return(
@@ -79,11 +94,14 @@ def sync_requirement_assignment_scope(assignment_id: str, target_requirement_ass
         method="PATCH",
         payload=payload,
     )
+    patch_ok = isinstance(patch_res, dict) and not patch_res.get("error")
+    if not patch_ok:
+        return False
 
     if was_in_progress:
-        start_requirement_assignment(assignment_id)
+        return bool(start_requirement_assignment(assignment_id))
 
-    return isinstance(patch_res, dict) and not patch_res.get("error")
+    return True
 
 
 class RequirementAssignment:
@@ -112,10 +130,18 @@ class RequirementAssignment:
 
     def get_requirement_assessment_id_list(self):
         """Return the list of requirement assessment IDs included in this assignment."""
-        requirement_assessments = self.json_object.get('requirement_assessments', [])
+        requirement_assessments = self.json_object.get('requirement_assessments') or []
         if not isinstance(requirement_assessments, list):
             return []
-        return [ra.get('id', '') for ra in requirement_assessments if isinstance(ra, dict)]
+        ids = []
+        for ra in requirement_assessments:
+            if isinstance(ra, dict):
+                ra_id = ra.get('id')
+                if ra_id:
+                    ids.append(str(ra_id))
+            elif ra:
+                ids.append(str(ra))
+        return ids
 
     def print_id(self):
         """Log the assignment ID."""

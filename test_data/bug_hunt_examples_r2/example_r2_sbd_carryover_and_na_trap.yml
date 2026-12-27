@@ -1,0 +1,60 @@
+# Round 2 Bug-Hunt Example 5: SbD Single-Choice Carryover, N/A Reopen Trap & Waived Scenario Purge
+# Stress-tests:
+#   - _extract_design_hosting_carryover unwrapping single-choice multiple_choice design_hosting:q2 into scalar str instead of list
+#   - Clearing Not Applicable (N/A) control leaving [N/A] trapped in detail-only commitment_notes
+#   - solo_hybrid fulfilling a natively declined control leaving is_declined=True
+#   - link_controls_for_application deleting Security-Exception-waived interim Risk Scenarios
+
+application:
+  id: r2_sbd_carryover_na_trap
+  name: App-R2-SbD-Carryover-NA-Trap
+  label: "App-R2-SbD-Carryover-NA-Trap (Greenfield Single-Audience Carryover)"
+  description: "Greenfield To-be-built app with single public exposure for testing promote_to_production carryover and SbD commitment edge cases."
+  framework: appsec
+
+answers:
+  - requirement: application_lifecycle
+    question: "What is the current lifecycle stage of the application?"
+    answer: "To be built"
+    result: compliant
+
+  - requirement: data_classification
+    question: "What is the highest sensitivity classification of the business data processed, stored, or transmitted by this application?"
+    answer: "Confidential (Business sensitive / Financial / Strategic data)"
+    result: compliant
+
+  - requirement: data_classification
+    question: "What would be the operational, financial, or reputational impact on the organization if this data were disclosed without authorization?"
+    answer: "High impact (significant operational disruption, financial loss, or regulatory scrutiny)"
+    result: compliant
+
+  - requirement: data_classification
+    question: "Does this application process, store, or transmit personal data subject to GDPR/privacy regulations? If yes, what is the highest sensitivity category?"
+    answer: "No personal data processed"
+    result: compliant
+
+  - requirement: availability_classification
+    question: "What is the Maximum Tolerable Downtime (MTD) and operational impact if this application becomes unavailable?"
+    answer: "Important / Operational (MTD <= 24 hours; significant operational disruption)"
+    result: compliant
+
+  - requirement: design_hosting
+    question: "What is the planned delivery and hosting model of the application?"
+    answer: "Custom software created and deployed by my teams (In-house development)"
+    result: compliant
+
+  # Single-element list on multiple_choice design_hosting:q2 -> carryover unwraps to bare str instead of list!
+  - requirement: design_hosting
+    question: "Who are the intended users and what is the planned network exposure of the application? (Select all that apply — e.g. both Public Internet-Facing and Internal WFH/Contractors for dual-audience apps)"
+    answer:
+      - "Public / External users (B2C customers, B2B partners, or public APIs) — Internet-facing"
+    result: compliant
+
+expected_evaluation:
+  lifecycle_stage: "To be built"
+  carryover_hosting_q2_must_be_list: true
+  expected_design_tracks:
+    - baseline
+    - custom_app
+    - infra
+    - internet_facing

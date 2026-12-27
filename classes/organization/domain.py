@@ -112,9 +112,15 @@ class DomainDict:
         Returns:
             Dict containing created or existing folder data, or None on failure.
         """
-        # Check if the domain already exists
+        # Check if the domain already exists under the same parent_folder
         for d in self.domains:
             if d.get_name() == name:
+                existing_parent = d.get_parent_folder()
+                existing_parent_id = existing_parent.get("id") if isinstance(existing_parent, dict) else existing_parent
+                if parent_folder_id and existing_parent_id and str(existing_parent_id) != str(parent_folder_id):
+                    continue
+                if parent_folder_id and not existing_parent_id:
+                    continue
                 utils.log(f"Domain '{name}' already exists.")
                 return d.json_object if hasattr(d, "json_object") else {"id": d.get_id(), "name": d.get_name()}
 
@@ -139,7 +145,7 @@ class DomainDict:
         for d in self.domains:
             if d.get_name() == name:
                 utils.log(f"Folder '{name}' already exists.")
-                return d
+                return d.json_object if hasattr(d, "json_object") else {"id": d.get_id(), "name": d.get_name()}
         # If the folder does not exist, create it
         payload = {'name': name, "create_iam_groups": True}
         result = utils.get_return("/api/folders/", method="POST", payload=payload)
@@ -151,10 +157,14 @@ class DomainDict:
         else:
             utils.log(f"Failed to create folder '{name}': {result}", level=logging.ERROR)
             return None
+
     def upsert_folder_from_json(self, folder_dict):
-        folders = folder_dict.get('domains', [])
+        folders = (folder_dict.get('domains') or []) if isinstance(folder_dict, dict) else []
         utils.log(f"Upserting folders from JSON: {folders}")
         for folder in folders:
+            if not isinstance(folder, dict):
+                utils.log(f"Invalid folder entry (expected dict): {folder}", level=logging.WARNING)
+                continue
             folder_name = folder.get('name')
             if folder_name:
                 self.upsert_folder(folder_name)

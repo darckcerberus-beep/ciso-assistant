@@ -95,15 +95,31 @@ class Asset:
     def get_folder_id(self):
         folder = self.json_object.get('folder', {})
         if isinstance(folder, dict):
-            return folder.get('id', '')
-        return str(folder)
+            return folder.get('id', '') or ''
+        return str(folder) if folder else ''
 
     def get_max_security_objective(self):
         """Compute the maximum security objective value across all criteria."""
         max_objective = 0
-        for so_list in self.json_object.get('security_objectives', ''):
-            for o_dict in so_list.values():
-                max_objective = max(max_objective, o_dict)
+        raw_so = self.json_object.get('security_objectives')
+        if not raw_so:
+            return 0
+        if isinstance(raw_so, dict):
+            objectives = raw_so.get('objectives') if 'objectives' in raw_so else raw_so
+            if isinstance(objectives, dict):
+                for entry in objectives.values():
+                    if isinstance(entry, dict):
+                        if entry.get('is_enabled', True) and isinstance(entry.get('value'), (int, float)):
+                            max_objective = max(max_objective, entry['value'])
+                    elif isinstance(entry, (int, float)):
+                        max_objective = max(max_objective, entry)
+            return max_objective
+        if isinstance(raw_so, list):
+            for so_item in raw_so:
+                if isinstance(so_item, dict):
+                    for o_val in so_item.values():
+                        if isinstance(o_val, (int, float)):
+                            max_objective = max(max_objective, o_val)
         return max_objective
 
     def get_security_objectives(self):
@@ -125,7 +141,9 @@ class Asset:
                         val = existing_value - 1 if isinstance(existing_value, int) and existing_value > 0 else existing_value
                         security_objectives["objectives"][existing_criteria] = {"value": val, "is_enabled": True}
         elif isinstance(current_security_objectives_list, dict) and "objectives" in current_security_objectives_list:
-            security_objectives["objectives"] = dict(current_security_objectives_list["objectives"])
+            existing_obj = current_security_objectives_list.get("objectives")
+            if isinstance(existing_obj, dict):
+                security_objectives["objectives"] = dict(existing_obj)
 
         security_objectives["objectives"][criteria] = {"value": value, "is_enabled": True}
 
@@ -137,7 +155,11 @@ class Asset:
             payload=payload
         )
         if result and (not isinstance(result, dict) or not result.get("error")):
-            self.json_object = utils.get_return(f"/api/assets/{self.get_id()}/")
+            refreshed = utils.get_return(f"/api/assets/{self.get_id()}/")
+            if isinstance(refreshed, dict) and not refreshed.get("error"):
+                self.json_object = refreshed
+            elif isinstance(result, dict) and not result.get("error"):
+                self.json_object = result
         else:
             utils.log(f"Failed to update security objective: {result}", level=logging.ERROR)
 
@@ -169,6 +191,7 @@ class AssetDict:
 
     def reload(self):
         """Reload all assets from API."""
+        self._lifecycle_stage_map = None
         self.assets = []
         for a in utils.get_all_results("/api/assets/", force_reload=True):
             if not isinstance(a, dict):
@@ -186,20 +209,23 @@ class AssetDict:
             return self._lifecycle_stage_map
 
         stage_map = {}
+        had_error = False
         try:
             terminologies = utils.get_all_results("/api/terminologies/", force_reload=force_reload) or []
             for item in terminologies:
                 if not isinstance(item, dict):
                     continue
-                if item.get("field_path") in ("assetLifecycleStage", "asset_lifecycle_stage"):
+                if item.get("field_path") in ("assetLifecycleStage", "asset_lifecycle_stage", "asset.lifecycle_stage"):
                     name = str(item.get("name") or "").strip().lower()
                     tid = item.get("id")
                     if name and tid:
                         stage_map[name] = tid
         except Exception as exc:
+            had_error = True
             utils.log(f"Unable to fetch assetLifecycleStage terminologies: {exc}", level=logging.WARNING)
 
-        self._lifecycle_stage_map = stage_map
+        if stage_map or not had_error:
+            self._lifecycle_stage_map = stage_map if stage_map else None
         return stage_map
 
     def resolve_lifecycle_stage_id(self, stage_name_or_id):
@@ -255,17 +281,21 @@ class AssetDict:
         return isinstance(res, dict) and not res.get("error")
 
     def create_asset(self, name, asset_type, folder, owner_id=None, lifecycle_stage=None):
-        """Create a new asset if it does not already exist."""
+        """Create a new asset in ``folder`` if it does not already exist in that folder."""
         for a in self.assets:
-            if a.get_name() == name:
+            if a.get_name() == name and (not folder or not a.get_folder_id() or a.get_folder_id() == str(folder)):
                 utils.log("Asset already exists")
                 if lifecycle_stage:
                     self.set_asset_lifecycle_stage(a.get_id(), lifecycle_stage)
                 return a
 
-        if not utils.get_return(f"/api/folders/{folder}/"):
-            utils.log("Folder does not exist", level=logging.WARNING)
-            utils.get_return("/api/folders/", method="POST", payload={'name': folder})
+        if folder:
+            folder_check = utils.get_return(f"/api/folders/{folder}/", log_errors=False)
+            if isinstance(folder_check, dict) and folder_check.get("error") == 404:
+                utils.log("Folder does not exist", level=logging.WARNING)
+                created_folder = utils.get_return("/api/folders/", method="POST", payload={'name': folder})
+                if isinstance(created_folder, dict) and created_folder.get("id"):
+                    folder = created_folder["id"]
         payload = {'name': name, 'type': asset_type, 'folder': folder}
         if owner_id:
             payload['owner'] = [owner_id]
@@ -280,19 +310,27 @@ class AssetDict:
         if isinstance(res, dict) and res.get("error") and "lifecycle_stage" in str(res.get("details", "")):
             payload.pop('lifecycle_stage', None)
             res = utils.get_return("/api/assets/", method="POST", payload=payload)
+        if not isinstance(res, dict) or res.get("error"):
+            utils.log(f"Failed to create asset '{name}': {res}", level=logging.ERROR)
+            return None
         self.reload()
         return Asset(res)
 
     def create_missing_assets(self, perimeter_dict):
-        """Ensure each perimeter has an associated asset."""
+        """Ensure each perimeter has an associated primary asset in the same folder."""
         utils.log("Creating missing assets...")
         for p in perimeter_dict.get_perimeters():
-            if not self.check_asset_from_name(p.get_name()):
+            p_folder = p.get_folder_id() if hasattr(p, "get_folder_id") else p.get_folder_uuid()
+            exists = any(
+                a.get_name() == p.get_name() and (not p_folder or not a.get_folder_id() or a.get_folder_id() == p_folder)
+                for a in self.assets
+            )
+            if not exists:
                 utils.log(f"Creating asset: {p.get_name()}")
                 payload = {
                     'name': p.get_name(),
-                    'type': 'primary',
-                    'folder': p.get_folder_id() or p.get_folder_uuid(),
+                    'type': 'PR',
+                    'folder': p_folder,
                 }
                 owner_id = p.get_default_assignee_id()
                 if owner_id:
@@ -307,28 +345,34 @@ class AssetDict:
         self.reload()
 
     def synchronize_asset_owners(self, perimeter_dict):
-        """Sync perimeter owner assignments to the corresponding assets."""
+        """Sync perimeter owner assignments to the corresponding assets in the same folder."""
         updated = False
         for perimeter in perimeter_dict.get_perimeters():
             owner_id = perimeter.get_default_assignee_id()
+            p_folder = perimeter.get_folder_uuid() if hasattr(perimeter, "get_folder_uuid") else ""
             for asset in self.assets:
                 if asset.get_name() != perimeter.get_name() or asset.get_owner_ids():
+                    continue
+                if p_folder and asset.get_folder_id() and asset.get_folder_id() != p_folder:
                     continue
                 asset.set_owner_if_missing(owner_id)
                 updated = True
         if updated:
             self.reload()
 
-    def get_asset_id_from_perimeter_name(self, name):
+    def get_asset_id_from_perimeter_name(self, name, folder_id=None):
         for a in self.assets:
             if a.get_name() == name:
+                if folder_id and a.get_folder_id() and a.get_folder_id() != str(folder_id):
+                    continue
                 return a.get_id()
         return None
 
     def get_asset_id_from_perimeter_id(self, perimeter_id, perimeter_dict=None):
         if perimeter_dict:
             perimeter_name = perimeter_dict.get_name_from_id(perimeter_id)
-            return self.get_asset_id_from_perimeter_name(perimeter_name)
+            folder_id = perimeter_dict.get_folder_uuid_from_perimeter_id(perimeter_id) if hasattr(perimeter_dict, "get_folder_uuid_from_perimeter_id") else None
+            return self.get_asset_id_from_perimeter_name(perimeter_name, folder_id=folder_id)
         for a in self.assets:
             if a.get_folder_id() == perimeter_id or a.get_name() == perimeter_id:
                 return a.get_id()

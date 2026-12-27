@@ -191,6 +191,7 @@ def import_department_external_entity_model(yaml_path, create_entity_assessments
     }
 
     domain_rows = model.get('domains', [])
+    nested_external_entities = []
     for domain_row in domain_rows:
         if not isinstance(domain_row, dict):
             summary['issues'].append({'domain': None, 'reason': 'Domain row must be an object'})
@@ -204,6 +205,13 @@ def import_department_external_entity_model(yaml_path, create_entity_assessments
             summary['issues'].append({'domain': domain_name, 'reason': 'Failed to create/read domain'})
             continue
         summary['domains_processed'] += 1
+        # Also support external_entities nested under a domain row
+        if isinstance(domain_row.get('external_entities'), list):
+            for nested_ent in domain_row['external_entities']:
+                if isinstance(nested_ent, dict):
+                    row_copy = dict(nested_ent)
+                    row_copy.setdefault('domain', domain_name)
+                    nested_external_entities.append(row_copy)
 
     domain_dict.reload()
 
@@ -212,7 +220,10 @@ def import_department_external_entity_model(yaml_path, create_entity_assessments
     if frameworks:
         default_framework_id = frameworks[0].get_id()
 
-    for entity_row in model.get('external_entities', []):
+    all_entity_rows = list(model.get('external_entities', [])) + nested_external_entities
+    claimed_rep_emails: dict[str, str] = {}
+
+    for entity_row in all_entity_rows:
         if not isinstance(entity_row, dict):
             summary['issues'].append({'entity': None, 'reason': 'External entity row must be an object'})
             continue
@@ -260,7 +271,28 @@ def import_department_external_entity_model(yaml_path, create_entity_assessments
         summary['entities_processed'] += 1
 
         representative_ids = []
-        for email in entity_row.get('representative_emails', []) or []:
+        raw_rep_emails = entity_row.get('representative_emails')
+        if raw_rep_emails is None:
+            rep_emails_list = []
+        elif isinstance(raw_rep_emails, str):
+            rep_emails_list = [raw_rep_emails.strip()] if raw_rep_emails.strip() else []
+        elif isinstance(raw_rep_emails, list):
+            rep_emails_list = raw_rep_emails
+        else:
+            summary['issues'].append({
+                'entity': entity_name,
+                'reason': f"Invalid 'representative_emails' type ({type(raw_rep_emails).__name__}); expected list of emails",
+            })
+            rep_emails_list = []
+
+        for email in rep_emails_list:
+            norm_em = _norm(email).lower()
+            if norm_em and norm_em in claimed_rep_emails and claimed_rep_emails[norm_em] != entity_name:
+                summary['issues'].append({
+                    'entity': entity_name,
+                    'reason': f"Representative email '{norm_em}' is already assigned to entity '{claimed_rep_emails[norm_em]}'; skipping to avoid detaching it",
+                })
+                continue
             user_id = upsert_entity_representative_by_email(entity_id, email, entity_representative_dict)
             if not user_id:
                 summary['issues'].append({
@@ -268,6 +300,8 @@ def import_department_external_entity_model(yaml_path, create_entity_assessments
                     'reason': f"Failed representative upsert for '{email}'",
                 })
                 continue
+            if norm_em:
+                claimed_rep_emails[norm_em] = entity_name
             if user_id not in representative_ids:
                 representative_ids.append(user_id)
                 summary['representative_links_created'] += 1
@@ -279,7 +313,20 @@ def import_department_external_entity_model(yaml_path, create_entity_assessments
         if not isinstance(assessment_row, dict):
             assessment_row = {}
         framework_name = _norm(assessment_row.get('framework_name'))
-        framework_id = framework_dict.get_id_from_name(framework_name) if framework_name else default_framework_id
+        if framework_name:
+            framework_id = framework_dict.get_id_from_name(framework_name)
+            if not framework_id and hasattr(framework_dict, 'get_framework_by_identifier'):
+                fw_obj = framework_dict.get_framework_by_identifier(framework_name)
+                cand_id = fw_obj.get_id() if fw_obj and hasattr(fw_obj, 'get_id') else None
+                framework_id = cand_id if isinstance(cand_id, str) and cand_id else None
+            if not framework_id:
+                summary['issues'].append({
+                    'entity': entity_name,
+                    'reason': f"Framework '{framework_name}' not found in CISO Assistant; skipping assessment creation",
+                })
+                continue
+        else:
+            framework_id = default_framework_id
         assessment_name = _norm(assessment_row.get('name')) or f"Entity assessment of {entity_name}"
         assessment_status = _norm(assessment_row.get('status')) or 'in_progress'
 

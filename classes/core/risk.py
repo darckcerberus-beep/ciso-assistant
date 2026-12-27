@@ -320,10 +320,11 @@ class RiskScenarioDict:
                 f"/api/risk-scenarios/{scenario.get_id()}/",
                 method="DELETE",
             )
-            if response is True:
+            if response is True or (isinstance(response, dict) and not response.get("error")):
                 self.risk_scenarios.pop(scenario.get_id(), None)
                 utils.log(f"Deleted no-longer-applicable risk scenario: {name}")
-            return response
+                return True
+            return False
         return False
 
     def delete_scenarios_for_risk_assessment(self, risk_assessment_id):

@@ -78,18 +78,46 @@ class TaskTemplateDict:
             utils.log(f"Is Recurrent: {template.get_is_reccurring()}")
 
     def delete_templates_for_applied_control(self, applied_control_id):
-        """Delete task templates associated with a specific applied control ID."""
+        """Delete or unlink task templates associated with a specific applied control ID."""
+        if not applied_control_id:
+            return 0
+        target_id = str(applied_control_id)
         deleted_count = 0
-        for template in list(self.task_templates):
-            applied_controls = template.json_object.get("applied_controls", [])
-            ctrl_ids = [
-                c.get("id") if isinstance(c, dict) else str(c)
-                for c in applied_controls
-            ]
-            if applied_control_id in ctrl_ids:
-                res = utils.get_return(f"/api/task-templates/{template.get_id()}/", method="DELETE")
-                if not (isinstance(res, dict) and res.get("error")):
+        modified = False
+        templates_iter = (
+            list(self.task_templates.values())
+            if isinstance(self.task_templates, dict)
+            else list(self.task_templates)
+        )
+        for template in templates_iter:
+            tid = template.get_id()
+            if not tid:
+                continue
+            applied_controls = template.json_object.get("applied_controls") or []
+            if not isinstance(applied_controls, list):
+                continue
+            ctrl_ids = []
+            for c in applied_controls:
+                cid = c.get("id") if isinstance(c, dict) else c
+                if cid:
+                    ctrl_ids.append(str(cid))
+            if target_id not in ctrl_ids:
+                continue
+            remaining = [cid for cid in ctrl_ids if cid != target_id]
+            if remaining:
+                # Shared template: unlink only this control instead of deleting for other controls
+                res = utils.get_return(
+                    f"/api/task-templates/{tid}/",
+                    method="PATCH",
+                    payload={"applied_controls": remaining},
+                )
+                if isinstance(res, dict) and not res.get("error"):
+                    modified = True
+            else:
+                res = utils.get_return(f"/api/task-templates/{tid}/", method="DELETE")
+                if res is True or (isinstance(res, dict) and not res.get("error")):
                     deleted_count += 1
-        if deleted_count:
+                    modified = True
+        if modified:
             self.reload()
         return deleted_count

@@ -1212,12 +1212,12 @@ def get_initial_implementation_groups(framework_id: Any) -> list[dict[str, Any]]
 
 
 def get_default_implementation_groups(framework_id: Any) -> list[str]:
-    """Return the names of framework implementation groups selected by default."""
+    """Return the ref_ids (falling back to names) of framework implementation groups selected by default."""
     groups = get_framework_implementation_groups(framework_id)
     return [
-        group["name"]
+        (group.get("ref_id") or group.get("name"))
         for group in groups
-        if isinstance(group, dict) and group.get("default_selected") and group.get("name")
+        if isinstance(group, dict) and group.get("default_selected") and (group.get("ref_id") or group.get("name"))
     ]
 
 

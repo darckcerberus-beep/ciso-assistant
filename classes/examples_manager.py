@@ -31,7 +31,12 @@ from classes.controls.security_exception import (
     SecurityException,
     SecurityExceptionDict,
 )
-from classes.audits.compliance import ComplianceAssessmentDict, AUDITOR_SCORE_METHOD, AUDITOR_SCORE_VISIBILITY
+from classes.audits.compliance import (
+    AUDITOR_SCORE_METHOD,
+    AUDITOR_SCORE_VISIBILITY,
+    ComplianceAssessment,
+    ComplianceAssessmentDict,
+)
 from classes.audits.entity_assessment import EntityAssessmentDict
 from classes.audits.finding import FindingDict, FindingsAssessmentDict
 from classes.audits.implementation_groups import (
@@ -820,7 +825,7 @@ class ExamplesManager:
             return True
         if isinstance(ra, dict):
             answers = ra.get("answers")
-            if isinstance(answers, dict) and any(v is not None for v in answers.values()):
+            if isinstance(answers, dict) and any(v not in (None, "", [], {}) for v in answers.values()):
                 return True
             result = ra.get("result")
             if result not in (None, "", "not_assessed", "null", "none"):
@@ -1435,6 +1440,8 @@ class ExamplesManager:
 
         status_list = []
         known_names = set()
+        findings_fa_dict = data.get("findings_assessment_dict")
+        finding_dict = data.get("finding_dict")
         for app in self.get_example_applications():
             app_name = app["name"]
             known_names.add(app_name)
@@ -2795,15 +2802,24 @@ class ExamplesManager:
                     break
 
         if not ca_obj:
-            # Fallback scan by partial name match
-            target_lower = target.lower()
+            # Fallback scan using exact app-ref match (prevents cross-app prefix bleed)
             for ca in compliance_dict.get_compliance_assessments().values():
-                if target_lower in ca.get_name().lower():
+                if self._exact_app_ref_match(ca.get_name(), target):
                     ca_obj = ca
                     break
 
         if not ca_obj:
             raise ValueError(f"No compliance assessment found matching '{app_name_or_ca_id}'.")
+
+        # Refresh live data BEFORE reading selected_implementation_groups so live changes are visible
+        if hasattr(compliance_dict, "reload") and callable(compliance_dict.reload):
+            try:
+                compliance_dict.reload()
+                refreshed_ca = compliance_dict.get_compliance_assessments().get(ca_obj.get_id())
+                if refreshed_ca is not None:
+                    ca_obj = refreshed_ca
+            except Exception:
+                pass
 
         fw_id = ca_obj.get_framework_id()
         framework = self.find_target_framework(fw_id)
@@ -2818,12 +2834,6 @@ class ExamplesManager:
             if hasattr(ca_obj, "get_selected_implementation_groups")
             else (getattr(ca_obj, "compliance_assessment_json", {}) or {}).get("selected_implementation_groups", [])
         ) or []
-        # Refresh live data so answers submitted in CISO Assistant are evaluated
-        if hasattr(compliance_dict, "reload") and callable(compliance_dict.reload):
-            try:
-                compliance_dict.reload()
-            except Exception:
-                pass
         req_assessments = getattr(compliance_dict, "requirement_assessments", None)
         if req_assessments and hasattr(req_assessments, "reload") and callable(req_assessments.reload):
             try:
@@ -3302,16 +3312,14 @@ class ExamplesManager:
             payload["folder"] = folder_id
 
         from classes.audits.requirement_assessment import create_requirement_assignment
-        from classes.audits.requirement_assignment import start_requirement_assignment
 
         asgn_res = create_requirement_assignment(payload, start=start)
         asgn_id = asgn_res.get("id") if isinstance(asgn_res, dict) else None
 
-        if start and asgn_id:
-            start_requirement_assignment(asgn_id)
-
         if hasattr(compliance_dict.requirement_assignments, "reload"):
             compliance_dict.requirement_assignments.reload()
+
+        asgn_status = ("in_progress" if start else "draft") if asgn_id else "failed"
 
         utils.log(
             f"Successfully assigned implementation groups {target_groups} for '{app_name}' to "
@@ -3332,8 +3340,8 @@ class ExamplesManager:
             "app_name": app_name,
             "compliance_assessment_id": ca_id,
             "assignment_id": asgn_id,
-            "assignment_status": "in_progress" if start else "draft",
-            "status": "in_progress" if start else "draft",
+            "assignment_status": asgn_status,
+            "status": asgn_status,
             "assigned_user": target_email or actor_id,
             "assignee_email": target_email or actor_id,
             "assigned_groups": target_groups,
@@ -4163,6 +4171,8 @@ class ExamplesManager:
             "findings_assessments_deleted": 0,
             "scenarios_deleted": 0,
             "risk_assessments_deleted": 0,
+            "risk_acceptances_deleted": 0,
+            "security_exceptions_deleted": 0,
             "task_templates_deleted": 0,
             "applied_controls_deleted": 0,
             "vulnerabilities_deleted": 0,
@@ -4219,7 +4229,9 @@ class ExamplesManager:
                     if findings_fa_dict.delete_findings_assessment(fa.get_id()):
                         deleted["findings_assessments_deleted"] += 1
 
-        # 1. Delete Risk Assessment and Risk Scenarios
+        # 1. Delete Risk Acceptances, Risk Assessments, and Risk Scenarios
+        risk_acceptance_dict = data.get("risk_acceptance_dict")
+        security_exception_dict = data.get("security_exception_dict")
         for ra in list(risk_dict.get_risk_assessments().values()):
             ra_perimeter = (
                 ra.get_perimeter_id()
@@ -4232,10 +4244,38 @@ class ExamplesManager:
             )
             if (perimeter_id and ra_perimeter == perimeter_id) or _exact_app_ref_match(ra.get_name(), app_name):
                 ra_id = ra.get_id()
+                if risk_acceptance_dict and hasattr(risk_acceptance_dict, "get_risk_acceptances"):
+                    ra_sc_ids = set()
+                    if hasattr(risk_scenario_dict, "get_risk_scenarios"):
+                        for sc in (risk_scenario_dict.get_risk_scenarios() or {}).values():
+                            sc_j = sc.get_json() if hasattr(sc, "get_json") else {}
+                            sc_ra = sc_j.get("risk_assessment")
+                            sc_ra_id = sc_ra.get("id") if isinstance(sc_ra, dict) else sc_ra
+                            if sc_ra_id == ra_id and sc.get_id():
+                                ra_sc_ids.add(sc.get_id())
+                    for racc in list((risk_acceptance_dict.get_risk_acceptances() or {}).values()):
+                        racc_sc_ids = set(racc.get_risk_scenario_ids() if hasattr(racc, "get_risk_scenario_ids") else [])
+                        if (ra_sc_ids and (racc_sc_ids & ra_sc_ids)) or _exact_app_ref_match(racc.get_name(), app_name):
+                            if hasattr(risk_acceptance_dict, "delete_risk_acceptance") and risk_acceptance_dict.delete_risk_acceptance(racc.get_id()):
+                                deleted["risk_acceptances_deleted"] += 1
                 count = risk_scenario_dict.delete_scenarios_for_risk_assessment(ra_id)
                 deleted["scenarios_deleted"] += count
                 if risk_dict.delete_risk_assessment(ra_id):
                     deleted["risk_assessments_deleted"] += 1
+
+        # 1b. Delete Security Exceptions scoped to this app's controls or asset
+        if security_exception_dict and hasattr(security_exception_dict, "get_security_exceptions"):
+            app_ctrl_ids_for_exc = {
+                ctrl.get_id()
+                for ctrl in applied_ctrl_dict.get_controls().values()
+                if self._control_belongs_to_app(ctrl, app_name, asset_id=asset_id)
+            }
+            for exc in list((security_exception_dict.get_security_exceptions() or {}).values()):
+                exc_ctrls = set(exc.get_applied_control_ids() if hasattr(exc, "get_applied_control_ids") else [])
+                exc_assets = set(exc.get_asset_ids() if hasattr(exc, "get_asset_ids") else [])
+                if (app_ctrl_ids_for_exc and (exc_ctrls & app_ctrl_ids_for_exc)) or (asset_id and asset_id in exc_assets):
+                    if hasattr(security_exception_dict, "delete_security_exception") and security_exception_dict.delete_security_exception(exc.get_id()):
+                        deleted["security_exceptions_deleted"] += 1
 
         # 1c. Delete Task Templates linked to Applied Controls
         if task_template_dict and hasattr(task_template_dict, "delete_templates_for_applied_control"):
@@ -4615,7 +4655,10 @@ class ExamplesManager:
                 ):
                     continue
             else:
-                if "data_classification" not in req_ref and "data_classification" not in req_urn:
+                if not any(
+                    k in req_ref or k in req_urn
+                    for k in ("data_classification", "vendor_classification", "prof.01")
+                ):
                     continue
 
             answers = ra.get_answers() if hasattr(ra, "get_answers") else None
@@ -5932,7 +5975,7 @@ class ExamplesManager:
         # Detail-only fields in CISO Assistant API: commitment_notes, commitment_date,
         # committed_by, commitment_reopen_count, commitment_history.
         detail_keys = ("commitment_notes", "committed_by", "commitment_reopen_count", "commitment_history")
-        if fetch_detail and ctrl_id and "commitment_state" in c_json and not any(k in c_json for k in detail_keys):
+        if fetch_detail and ctrl_id and not any(k in c_json for k in detail_keys):
             try:
                 det = utils.get_return(f"/api/applied-controls/{ctrl_id}/", log_errors=False)
                 if isinstance(det, dict) and not det.get("error") and det.get("id"):
@@ -6562,7 +6605,9 @@ class ExamplesManager:
                 continue
 
             ctrl = app_controls[cid]
-            prev_info = self._extract_control_commitment_info(ctrl, fetch_detail=False)
+            raw_na_peek = upd.get("not_applicable")
+            need_detail_for_na = (raw_na_peek is False)
+            prev_info = self._extract_control_commitment_info(ctrl, fetch_detail=need_detail_for_na)
             raw_target_state = upd.get("commitment_state")
             target_state = str(raw_target_state).strip().lower() if raw_target_state is not None and str(raw_target_state).strip() else None
             raw_target_status = upd.get("status")
@@ -6678,7 +6723,8 @@ class ExamplesManager:
                 # ('fulfilled' / 'declined') by updating status + observation directly instead.
                 if target_state == "fulfilled":
                     target_status = "active"
-                    target_state = None
+                    # Clear native declined commitment_state if previously declined so is_declined() becomes False
+                    target_state = "--" if prev_info["commitment_state"] == "declined" else None
                 elif target_state == "declined":
                     target_status = "deprecated"
                     if upd_notes and not upd_obs:
@@ -6935,14 +6981,10 @@ class ExamplesManager:
                     inferred_tracks.append("saas_uncertified")
 
         if q1_choice in ("c1", "c2") and q2_choices:
-            if len(q2_choices) == 1:
-                hosting_answers["urn:intuitem:risk:req_node:appsec:hosting:q2"] = (
-                    f"urn:intuitem:risk:req_node:appsec:hosting:q2:{q2_choices[0]}"
-                )
-            else:
-                hosting_answers["urn:intuitem:risk:req_node:appsec:hosting:q2"] = [
-                    f"urn:intuitem:risk:req_node:appsec:hosting:q2:{c}" for c in q2_choices
-                ]
+            # hosting:q2 is type: multiple_choice — always serialize as a list even for 1 selection
+            hosting_answers["urn:intuitem:risk:req_node:appsec:hosting:q2"] = [
+                f"urn:intuitem:risk:req_node:appsec:hosting:q2:{c}" for c in q2_choices
+            ]
             if "c2" in q2_choices and "internet_facing" not in inferred_tracks:
                 inferred_tracks.append("internet_facing")
             if "c3" in q2_choices and "internal_internet_exposed" not in inferred_tracks:
@@ -8343,7 +8385,7 @@ class ExamplesManager:
             ref_id=ref_id,
             link=link,
         )
-        if isinstance(res, dict) and res.get("error"):
+        if not isinstance(res, dict) or res.get("error"):
             raise RuntimeError(f"Failed to create Security Exception in CISO Assistant: {res}")
 
         evaluation_result = None
@@ -8399,7 +8441,7 @@ class ExamplesManager:
             observation=observation,
             severity=severity,
         )
-        if isinstance(res, dict) and res.get("error"):
+        if not isinstance(res, dict) or res.get("error"):
             raise RuntimeError(f"Failed to update Security Exception '{exception_id}': {res}")
 
         evaluation_result = None
@@ -8689,10 +8731,12 @@ class ExamplesManager:
             if pid and hasattr(perimeter_dict, "get_folder_uuid_from_perimeter_id"):
                 folder_id = perimeter_dict.get_folder_uuid_from_perimeter_id(pid) or None
 
-        if not folder_id:
-            folder_id = self.get_or_create_folder(domain_name)
-
         domain_dict = data.get("domain_dict")
+        if not folder_id:
+            if domain_dict and hasattr(domain_dict, "get_id_from_name"):
+                folder_id = domain_dict.get_id_from_name(resolved_domain_name)
+            if not folder_id and domain_name and str(domain_name).strip():
+                raise ValueError(f"Domain '{domain_name}' not found in CISO Assistant.")
         if domain_dict and hasattr(domain_dict, "get_name_from_id") and folder_id:
             resolved_domain_name = domain_dict.get_name_from_id(folder_id) or resolved_domain_name
 
@@ -9009,11 +9053,11 @@ class ExamplesManager:
             justification=clean_justification,
             submit=bool(submit or auto_accept),
         )
-        if isinstance(res, dict) and res.get("error"):
+        if not isinstance(res, dict) or res.get("error"):
             raise RuntimeError(
                 self._format_risk_acceptance_api_error(
                     "create Risk Acceptance",
-                    res,
+                    res if isinstance(res, dict) else {"error": "empty_response", "details": "Empty API response"},
                     folder_id=folder_id,
                     approver_email=approver_email,
                     user_dict=user_dict,
@@ -9021,14 +9065,16 @@ class ExamplesManager:
             )
 
         created_id = str(res.get("id") or "") if isinstance(res, dict) else ""
-        if auto_accept and created_id:
-            # Ensure state is submitted before accept if backend did not transition via submit=True
+        if (submit or auto_accept) and created_id:
+            # Ensure state is submitted if backend did not transition via submit=True on POST
             if str(res.get("state") or "").strip().lower() == "created":
                 sub_res = risk_acceptance_dict.submit_risk_acceptance(created_id)
-                if isinstance(sub_res, dict) and sub_res.get("error"):
+                if not isinstance(sub_res, dict) or sub_res.get("error"):
                     raise RuntimeError(f"Created Risk Acceptance '{created_id}' but failed to submit: {sub_res}")
+                res = sub_res
+        if auto_accept and created_id:
             acc_res = risk_acceptance_dict.accept_risk_acceptance(created_id)
-            if isinstance(acc_res, dict) and acc_res.get("error"):
+            if not isinstance(acc_res, dict) or acc_res.get("error"):
                 raise RuntimeError(
                     f"Created & submitted Risk Acceptance '{created_id}' but failed to accept "
                     f"(verify approver permissions): {acc_res}"
@@ -9127,11 +9173,11 @@ class ExamplesManager:
             justification=justification,
             submit=submit,
         )
-        if isinstance(res, dict) and res.get("error"):
+        if not isinstance(res, dict) or res.get("error"):
             raise RuntimeError(
                 self._format_risk_acceptance_api_error(
                     f"update Risk Acceptance '{acceptance_id}'",
-                    res,
+                    res if isinstance(res, dict) else {"error": "empty_response", "details": "Empty API response"},
                     folder_id=folder_id,
                     approver_email=approver_email,
                     user_dict=user_dict,

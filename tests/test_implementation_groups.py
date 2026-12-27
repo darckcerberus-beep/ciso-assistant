@@ -79,10 +79,10 @@ class TestImplementationGroups(unittest.TestCase):
         mock_get_return.assert_called_once_with("/api/frameworks/fw-uuid-1/")
 
     def test_get_default_implementation_groups(self):
-        """Verify only default_selected=True groups are returned."""
+        """Verify only default_selected=True groups are returned as ref_ids."""
         fw_dict = {"implementation_groups_definition": self.sample_defs}
         defaults = get_default_implementation_groups(fw_dict)
-        self.assertEqual(defaults, ["Application information"])
+        self.assertEqual(defaults, ["baseline"])
 
     def test_resolve_implementation_groups_canonical_mapping(self):
         """Verify ref_id, urn, and name are mapped to canonical framework definition names."""
@@ -122,7 +122,7 @@ class TestImplementationGroups(unittest.TestCase):
         # set with None defaults
         payload2 = {}
         set_implementation_groups(payload2, fw_dict, groups=None)
-        self.assertEqual(payload2["selected_implementation_groups"], ["Application information"])
+        self.assertEqual(payload2["selected_implementation_groups"], ["baseline"])
 
         # add_default when already present does not overwrite
         payload3 = {"selected_implementation_groups": ["Existing Group"]}
@@ -407,7 +407,7 @@ class TestExamplesManagerImplementationGroups(unittest.TestCase):
             patch.object(self.manager, "_init_data", return_value=mock_data),
             patch.object(self.manager, "get_audit_implementation_groups", return_value=mock_info),
             patch.object(self.manager, "resolve_actor_id", return_value="u-100"),
-            patch("classes.audits.requirement_assessment.create_requirement_assignment", return_value={"id": "asgn-2", "status": "draft"}) as mock_create_asgn,
+            patch("classes.audits.requirement_assessment.create_requirement_assignment", return_value={"id": "asgn-2", "status": "in_progress"}) as mock_create_asgn,
             patch("classes.audits.requirement_assignment.start_requirement_assignment", return_value={"id": "asgn-2", "status": "in_progress"}) as mock_start_asgn,
         ):
             res = self.manager.assign_audit_implementation_groups(
@@ -422,7 +422,8 @@ class TestExamplesManagerImplementationGroups(unittest.TestCase):
             self.assertEqual(payload_passed["compliance_assessment"], "ca-1")
             self.assertEqual(payload_passed["actor"], ["u-100"])
             self.assertEqual(payload_passed["requirement_assessments"], ["ra-2"])
-            mock_start_asgn.assert_called_once_with("asgn-2")
+            self.assertTrue(mock_create_asgn.call_args.kwargs.get("start"))
+            mock_start_asgn.assert_not_called()
             self.assertEqual(res["assignment_id"], "asgn-2")
             self.assertEqual(res["assignment_status"], "in_progress")
             self.assertEqual(res["assigned_requirements_count"], 1)

@@ -28,11 +28,22 @@ class Perimeter:
 
     def get_default_assignee_id(self):
         """Return the UUID of the primary default assignee."""
-        assignees = self.json_object.get('default_assignee', [])
+        assignees = self.json_object.get('default_assignee')
         if not assignees:
             return ''
-        assignee = assignees[0]
-        return assignee.get('id', '') if isinstance(assignee, dict) else assignee
+        if isinstance(assignees, str):
+            return assignees
+        if isinstance(assignees, dict):
+            return assignees.get('id', '') or ''
+        if isinstance(assignees, list):
+            for assignee in assignees:
+                if isinstance(assignee, dict):
+                    aid = assignee.get('id', '') or ''
+                    if aid:
+                        return aid
+                elif assignee:
+                    return str(assignee)
+        return ''
 
     def get_default_assignee(self):
         return self.json_object.get('default_assignee', [])
@@ -101,9 +112,9 @@ class PerimeterDict:
                 return p.get_folder_uuid()
         return None
     def create_perimeter(self, name, default_assignee_id, folder_uuid):
-        # Check if the perimeter already exists
+        # Check if the perimeter already exists in the target folder
         for p in self.perimeters:
-            if p.get_name() == name:
+            if p.get_name() == name and (not folder_uuid or not p.get_folder_uuid() or p.get_folder_uuid() == str(folder_uuid)):
                 utils.log(f"Perimeter '{name}' already exists.")
                 return p
         # If the perimeter does not exist, create it

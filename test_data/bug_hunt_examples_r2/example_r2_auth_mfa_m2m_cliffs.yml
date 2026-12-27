@@ -1,0 +1,94 @@
+# Round 2 Bug-Hunt Example 2: AppSec Scoring Cliffs, M2M Contradiction & Missing depends_on Condition
+# Stress-tests:
+#   - authentication_and_mfa: Direct auth + strong password + admin MFA = 60 pts, while SSO c_planned drops to 50 pts;
+#     and Direct auth with NO password policy & NO MFA + SSO c_planned = 50 pts > Hybrid SSO without local MFA = 40 pts
+#   - os_patching: q1=c_planned (20) + q2=c1 (20) + q3=c1 (60) = 100/100 (planned automation indistinguishable from automated)
+#   - m2m_api_authentication: q1=c2 + q2=c2 (platform does NOT support M2M auth!) + q3=c1 (+60 pts strictly enforced!)
+#   - backup_and_disaster_recovery:q2 missing `condition: any` in depends_on
+
+application:
+  id: r2_auth_mfa_m2m_cliffs
+  name: App-R2-Auth-MFA-M2M-Cliffs
+  label: "App-R2-Auth-MFA-M2M-Cliffs (Round 2 Scoring & depends_on Edge Case)"
+  description: "Exercises authentication_and_mfa c_planned inversion, os_patching 100/100 planned score, and m2m_api_authentication q2/q3 contradiction."
+  framework: appsec
+
+answers:
+  - requirement: application_lifecycle
+    question: "What is the current lifecycle stage of the application?"
+    answer: "Existing app"
+    result: compliant
+
+  - requirement: data_classification
+    question: "What is the highest sensitivity classification of the business data processed, stored, or transmitted by this application?"
+    answer: "Confidential (Business sensitive / Financial / Strategic data)"
+    result: compliant
+
+  - requirement: data_classification
+    question: "What would be the operational, financial, or reputational impact on the organization if this data were disclosed without authorization?"
+    answer: "Moderate impact (localized operational disruption or moderate financial/reputational damage)"
+    result: compliant
+
+  - requirement: data_classification
+    question: "Does this application process, store, or transmit personal data subject to GDPR/privacy regulations? If yes, what is the highest sensitivity category?"
+    answer: "No personal data processed"
+    result: compliant
+
+  - requirement: availability_classification
+    question: "What is the Maximum Tolerable Downtime (MTD) and operational impact if this application becomes unavailable?"
+    answer: "Important / Operational (MTD <= 24 hours; significant operational disruption)"
+    result: compliant
+
+  - requirement: hosting
+    question: "What is the delivery and hosting model of the application?"
+    answer: "Custom software created and deployed by my teams (In-house development)"
+    result: compliant
+
+  - requirement: hosting
+    question: "Who accesses this application and how is it exposed?"
+    answer: "Internal network / M2M systems only (no remote or Internet access)"
+    result: compliant
+
+  # Planned SSO migration hides q2 (+30) and q3 (+30), producing 50 pts < 60 pts (local auth + pwd + MFA)
+  - requirement: authentication_and_mfa
+    question: "How do users authenticate to the application?"
+    answer: "Remediation planned – Enterprise SSO/federation integration defined and scheduled for rollout"
+    result: partially_compliant
+
+  # Planned OS automation + manual schedule + HA reaches 100/100 (same as fully automated!)
+  - requirement: os_patching
+    question: "Are operating system (OS) security patches, kernel updates, and host/container security updates applied automatically within formal SLAs? (e.g. Critical <= 14 days, High <= 30 days)"
+    answer: "Remediation planned – Process/SLA defined and scheduled for rollout"
+    result: partially_compliant
+
+  - requirement: os_patching
+    question: "If OS patching is not automatic, is there a formal patching schedule compliant with requirements? (e.g. documented recurring maintenance windows adhering to Critical <= 14 days, High <= 30 days)"
+    answer: "Yes"
+    result: compliant
+
+  - requirement: os_patching
+    question: "Does the application and infrastructure architecture allow no-downtime patching from a business perspective? (e.g., high-availability clusters, rolling updates, or blue-green deployments preventing business downtime during maintenance)"
+    answer: "Yes"
+    result: compliant
+
+  # Contradiction: platform does NOT support M2M auth (q2=c2, 0 pts), yet q3 stays visible and awards +60 pts!
+  - requirement: m2m_api_authentication
+    question: "Does the application expose inbound APIs, webhooks, or integration endpoints consumed by other systems (Machine-to-Machine / M2M)?"
+    answer: "Yes - Inbound M2M APIs or system-to-system integrations are exposed"
+    result: compliant
+
+  - requirement: m2m_api_authentication
+    question: "Does the platform or application technically support strong Machine-to-Machine (M2M) client authentication (e.g. OAuth 2.0 Client Credentials, mTLS, or signed API tokens)?"
+    answer: "No - The platform/COTS software does not support M2M client authentication"
+    result: non_compliant
+
+  - requirement: m2m_api_authentication
+    question: "Is M2M authentication strictly enforced for all consuming applications (no unauthenticated internal endpoints or shared static passwords)?"
+    answer: "Yes - Strictly enforced for all M2M consumers"
+    result: compliant
+
+expected_evaluation:
+  note: "Documents expected logical invariants violated by current YML/appsec.yml"
+  authentication_and_mfa_planned_should_not_drop_below_local_mfa: true
+  os_patching_planned_should_be_strictly_below_100: true
+  m2m_q3_should_be_hidden_when_q2_is_no: true

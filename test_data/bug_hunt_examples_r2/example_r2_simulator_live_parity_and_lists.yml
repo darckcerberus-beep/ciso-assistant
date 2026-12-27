@@ -1,0 +1,70 @@
+# Round 2 Bug-Hunt Example 4: Offline Simulator vs Live Engine Parity & YAML List Edge Cases
+# Stress-tests:
+#   - YAML list multiple_choice answer on hosting:q2 (crashes ApplicationRiskSimulator.load_answers_from_file)
+#   - Bare "No" answer on authentication_and_mfa:q1 (ApplicationRiskSimulator substring-matches c1 "...with no local accounts" -> 100 pts!)
+#   - 0-score answered non-compliant node (build_mock_requirement_assessments sets result="not_assessed", skipped by live engine!)
+#   - List-wrapped data_classification:q1 answer (derive_confidentiality_impact returns (0, 1) instead of (3, 4))
+
+application:
+  id: r2_simulator_live_parity
+  name: App-R2-Simulator-Live-Parity
+  label: "App-R2-Simulator-Live-Parity (List Answers & Substring Misfire)"
+  description: "Exercises ApplicationRiskSimulator list crash, substring misfire on 'No', and result='not_assessed' divergence on 0-score answers."
+  framework: appsec
+
+answers:
+  - requirement: application_lifecycle
+    question: "What is the current lifecycle stage of the application?"
+    answer: "Existing app"
+    result: compliant
+
+  - requirement: data_classification
+    question: "What is the highest sensitivity classification of the business data processed, stored, or transmitted by this application?"
+    answer: "Secret (Highly sensitive / Regulated / Restricted business or security data)"
+    result: compliant
+
+  - requirement: data_classification
+    question: "What would be the operational, financial, or reputational impact on the organization if this data were disclosed without authorization?"
+    answer: "Severe / Catastrophic impact (major regulatory fine, existential business damage, or widespread public breach)"
+    result: compliant
+
+  - requirement: data_classification
+    question: "Does this application process, store, or transmit personal data subject to GDPR/privacy regulations? If yes, what is the highest sensitivity category?"
+    answer: "No personal data processed"
+    result: compliant
+
+  - requirement: availability_classification
+    question: "What is the Maximum Tolerable Downtime (MTD) and operational impact if this application becomes unavailable?"
+    answer: "Critical (MTD <= 4 hours; immediate business halt or severe financial loss)"
+    result: compliant
+
+  - requirement: hosting
+    question: "What is the delivery and hosting model of the application?"
+    answer: "Custom software created and deployed by my teams (In-house development)"
+    result: compliant
+
+  # Native YAML list for multiple_choice question -> crashes ApplicationRiskSimulator.load_answers_from_file!
+  - requirement: hosting
+    question: "Who accesses this application and how is it exposed?"
+    answer:
+      - "Public / External users (B2C customers, B2B partners, or public APIs) — Internet-facing"
+      - "Internal users (incl. work-from-home) and/or outsourced contractors (e.g. accounting, call centers) — Internet-exposed"
+    result: compliant
+
+  # Answering "No" on authentication_and_mfa:q1 -> Simulator raw substring matches c1 ("...with no local accounts") -> score 100!
+  - requirement: authentication_and_mfa
+    question: "How do users authenticate to the application?"
+    answer: "No"
+    result: non_compliant
+
+  # Zero-score non-compliant answer -> build_mock_requirement_assessments marks result="not_assessed"!
+  - requirement: data_in_transit
+    question: "Is all network traffic encrypted in transit using strong, modern TLS protocols (TLS 1.2+ / TLS 1.3) with valid certificates?"
+    answer: "No"
+    result: non_compliant
+
+expected_evaluation:
+  confidentiality_impact: 4
+  availability_impact: 4
+  data_in_transit_score: 0
+  data_in_transit_result: non_compliant

@@ -1,0 +1,43 @@
+# Round 2 Bug-Hunt Example 1: Entity & TPRM Model Import Edge Cases
+# Stress-tests:
+#   - Short entity name "IT" (unbounded substring match in Entity.get_representative_ids -> matches "Global - Auditor" & "Entity assessment ...")
+#   - Shared representative_emails across two entities (silent detachment from SAP S/4HANA -> Workday HCM)
+#   - Scalar string representative_emails (iterates character-by-character, spamming API)
+#   - Unresolved assessment.framework_name (silently sends framework_id=None with create_audit=True, issues=[])
+#   - Duplicate sub-domain names under different parents (Europe/Finance vs US/Finance)
+
+domains:
+  - name: "IT Operations"
+    description: "Core IT Operations domain"
+    external_entities:
+      - name: "IT"
+        description: "Short-named entity triggering substring collision against 'Auditor' and 'Entity' groups"
+        representative_emails:
+          - "it.owner@acme.example"
+        assessment:
+          name: "IT Security Assessment"
+          framework_name: "NonExistent-Framework-Typo"
+
+      - name: "SAP S/4HANA"
+        description: "First entity claiming shared representative security@acme.example"
+        representative_emails:
+          - "shared.security@acme.example"
+
+      - name: "Workday HCM"
+        description: "Second entity claiming the same shared representative (silently detaches SAP S/4HANA)"
+        representative_emails:
+          - "shared.security@acme.example"
+
+      - name: "Scalar-Rep-Vendor"
+        description: "Malformed scalar string representative_emails instead of YAML list"
+        representative_emails: "single.owner@acme.example"
+
+  - name: "Finance"
+    parent_folder: "Europe"
+    description: "European Finance sub-domain"
+    external_entities: []
+
+  - name: "Finance"
+    parent_folder: "US"
+    description: "US Finance sub-domain (collides with Europe/Finance in DomainDict.create_domain)"
+    external_entities: []

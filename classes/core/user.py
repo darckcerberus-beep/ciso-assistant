@@ -460,8 +460,10 @@ class UserDict:
                 g_folder_id = str(folder_meta or "")
                 g_folder_name = ""
 
-            is_global = g_folder_name == "global" or (
-                not g_folder_id and g_name in ("global - administrator", "global - approver")
+            is_global = (
+                g_folder_name == "global"
+                or g_name in ("global - administrator", "global - approver")
+                or g_name.startswith("global -")
             )
             is_admin_grp = g_name.endswith("- administrator") or g_name == "administrator"
             is_approver_grp = g_name.endswith("- approver") or g_name == "approver"

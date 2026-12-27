@@ -17,6 +17,34 @@ def _extract_ref_id(value):
     return str(value) if value else ''
 
 
+def _group_name_matches_entity(group_name: str, entity_name: str) -> bool:
+    """Match an entity-specific CISO Assistant user group name without substring collisions.
+
+    Matches e.g. 'Acme', 'Acme - Third-party respondent', 'Acme/Entity assessment of Acme - ...',
+    or 'Entity assessment of Acme - ...', while preventing short entity names like 'IT' from
+    matching 'Global - Auditor' ('audITor') or 'Entity assessment - Other' ('entITy').
+    """
+    g = (group_name or '').strip().lower()
+    e = (entity_name or '').strip().lower()
+    if not g or not e:
+        return False
+    if g == e:
+        return True
+    # Check exact prefix/path segments separated by '/', ' - ', or ' of '
+    segments = [seg.strip() for seg in g.split('/') if seg.strip()]
+    for seg in segments:
+        if seg == e:
+            return True
+        if seg.startswith(f"{e} - ") or seg.endswith(f" - {e}"):
+            return True
+        if seg.startswith(f"entity assessment of {e}"):
+            rest = seg[len(f"entity assessment of {e}"):]
+            if not rest or rest.startswith(" -") or rest.startswith(" "):
+                if not rest or rest.startswith(" -"):
+                    return True
+    return False
+
+
 def get_external_entity_representative_emails() -> dict[str, list[str]]:
     """Return configured representative email addresses by external entity name."""
     return {}
@@ -64,14 +92,14 @@ class Entity:
         """
         entity_id = self.get_id()
         if entity_id:
-            representatives = utils.get_all_results('/api/representatives/', params={'entity': entity_id})
+            representatives = utils.get_all_results('/api/representatives/', params={'entity': entity_id}, force_reload=True)
             if representatives:
                 return representatives
 
-        representatives = self.json_object.get('representatives', [])
+        representatives = self.json_object.get('representatives') or []
         if representatives:
             return representatives
-        return self.json_object.get('entity_representatives', [])
+        return self.json_object.get('entity_representatives') or []
 
     def get_representative_ids(self):
         """Return canonical representative user IDs attached to the entity.
@@ -79,15 +107,16 @@ class Entity:
         Resolution order:
         1. Direct entity representative payloads (``user.id``/``user_id``)
         2. Settings-mapped representative emails for this entity
-        3. Users whose group names include this entity name
+        3. Users whose group names specifically reference this entity
         """
         representative_ids = []
 
         entity_name = (self.get_name() or '').strip().lower()
 
-        for representative in self.get_representatives():
+        for representative in self.get_representatives() or []:
             if isinstance(representative, dict):
-                user = representative.get('user', {})
+                has_user_key = 'user' in representative
+                user = representative.get('user')
                 if isinstance(user, dict) and user.get('id'):
                     representative_ids.append(str(user.get('id')))
                     continue
@@ -97,11 +126,12 @@ class Entity:
                 if representative.get('user_id'):
                     representative_ids.append(str(representative.get('user_id')))
                     continue
-                if representative.get('id'):
+                # If 'user' key was explicitly present and None/empty, do NOT treat representative PK as user ID
+                if not has_user_key and representative.get('id'):
                     representative_ids.append(str(representative.get('id')))
                     continue
                 utils.log(
-                    f"Representative payload missing canonical user ID (user.id/user_id/id) for entity {self.get_id()}; skipping: {representative}",
+                    f"Representative payload missing canonical user ID (user.id/user_id) for entity {self.get_id()}; skipping: {representative}",
                     level=logging.WARNING,
                 )
             elif representative:
@@ -128,7 +158,7 @@ class Entity:
                 user_id = str(user.get('id'))
                 for group in user.get('user_groups', []) or []:
                     group_name = group.get('str', '') if isinstance(group, dict) else str(group)
-                    if entity_name in group_name.lower():
+                    if _group_name_matches_entity(group_name, entity_name):
                         representative_ids.append(user_id)
                         break
 
@@ -163,8 +193,8 @@ class EntityRepresentative:
     def get_entity_id(self):
         entity = self.json_object.get('entity', {})
         if isinstance(entity, dict):
-            return entity.get('id', '')
-        return str(entity)
+            return entity.get('id', '') or ''
+        return str(entity) if entity else ''
 
     def get_user_id(self):
         user = self.json_object.get('user', {})
@@ -320,9 +350,8 @@ class EntityRepresentativeDict:
                 group_name = group.get('str', '') if isinstance(group, dict) else str(group)
                 if not group_name:
                     continue
-                group_name_lower = group_name.lower()
                 for entity_name, entity_id in entity_names.items():
-                    if entity_name in group_name_lower:
+                    if _group_name_matches_entity(group_name, entity_name):
                         self.entity_representatives.append(
                             EntityRepresentative({
                                 'id': user_id,
@@ -363,6 +392,8 @@ class EntityRepresentativeDict:
     def upsert_entity_representative(self, entity_id, user_id, role='representative'):
         """Create the link between an entity and a user when it is missing."""
         for representative in self.entity_representatives:
+            if isinstance(getattr(representative, "json_object", None), dict) and representative.json_object.get("synthetic"):
+                continue
             if representative.get_entity_id() == entity_id and representative.get_user_id() == user_id:
                 return representative
 
@@ -404,7 +435,8 @@ class EntityRepresentativeDict:
             self.reload()
             if patch_res and (not isinstance(patch_res, dict) or not patch_res.get('error')):
                 return patch_res
-            return existing_rep
+            utils.log(f"Failed to link existing representative {rep_id} to entity {entity_id}: {patch_res}", level=logging.ERROR)
+            return None
 
         payload = {
             'entity': entity_id,
@@ -424,9 +456,16 @@ class EntityRepresentativeDict:
             for rep in all_reps:
                 if isinstance(rep, dict) and str(rep.get('email') or '').strip().lower() == norm_email:
                     rep_id = rep.get('id')
-                    patch_res = utils.get_return(f'/api/representatives/{rep_id}/', method='PATCH', payload={'entity': entity_id}, log_errors=False)
+                    patch_payload = {'entity': entity_id}
+                    if role:
+                        patch_payload['role'] = role
+                    if user_id and not rep.get('user'):
+                        patch_payload['user'] = user_id
+                    patch_res = utils.get_return(f'/api/representatives/{rep_id}/', method='PATCH', payload=patch_payload, log_errors=False)
                     self.reload()
-                    return patch_res or rep
+                    if patch_res and (not isinstance(patch_res, dict) or not patch_res.get('error')):
+                        return patch_res
+                    return None
 
         utils.log(f"Failed to create entity representative for entity {entity_id} and user {user_id}: {result}", level=logging.ERROR)
         return None
@@ -440,7 +479,7 @@ class EntityRepresentativeDict:
             rep_id = rep.get_id()
             if rep_id:
                 res = utils.get_return(f"/api/representatives/{rep_id}/", method="DELETE")
-                if res:
+                if res is True or (isinstance(res, dict) and not res.get("error")):
                     deleted += 1
         if deleted > 0:
             self.reload()
@@ -473,9 +512,11 @@ class EntityDict:
         return [entity for entity in self.entities if entity.is_external()]
 
     def create_entity(self, name, folder_id=None, description=None):
-        """Create an external entity."""
+        """Create an external entity scoped by folder_id."""
         for entity in self.entities:
             if entity.get_name() == name:
+                if folder_id and entity.get_folder_id() and entity.get_folder_id() != str(folder_id):
+                    continue
                 return entity.get_json()
 
         payload = {
@@ -496,7 +537,7 @@ class EntityDict:
     def delete_entity(self, entity_id):
         """Delete an external entity by ID."""
         res = utils.get_return(f"/api/entities/{entity_id}/", method="DELETE")
-        if res:
+        if res is True or (isinstance(res, dict) and not res.get("error")):
             self.reload()
             return True
         return False

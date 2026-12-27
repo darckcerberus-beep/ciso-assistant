@@ -23,15 +23,20 @@ def _get_yaml_reference_controls():
             continue
         try:
             data = utils.load_yaml_file(str(yf))
-            for c in data.get("objects", {}).get("reference_controls", []):
-                if "urn" in c:
-                    yaml_controls[c["urn"]] = c
-                    urn_suffix = c["urn"].rsplit(":", 1)[-1]
-                    yaml_controls[urn_suffix] = c
-                if "ref_id" in c:
-                    yaml_controls[c["ref_id"]] = c
-                if "name" in c:
-                    yaml_controls[c["name"]] = c
+            for c in (data.get("objects") or {}).get("reference_controls") or []:
+                if not isinstance(c, dict):
+                    continue
+                c_urn = c.get("urn")
+                if isinstance(c_urn, str) and c_urn:
+                    yaml_controls.setdefault(c_urn, c)
+                    urn_suffix = c_urn.rsplit(":", 1)[-1]
+                    yaml_controls.setdefault(urn_suffix, c)
+                c_ref = c.get("ref_id")
+                if isinstance(c_ref, str) and c_ref:
+                    yaml_controls.setdefault(c_ref, c)
+                c_name = c.get("name")
+                if isinstance(c_name, str) and c_name:
+                    yaml_controls.setdefault(c_name, c)
         except Exception:
             pass
 
@@ -71,32 +76,44 @@ class ReferenceControlDict:
         """
         if not control_id:
             return None
+        if isinstance(control_id, dict):
+            control_id = control_id.get("id") or control_id.get("urn") or control_id.get("ref_id") or control_id.get("name")
+            if not control_id:
+                return None
+        control_id_str = str(control_id)
+        controls_iter = self.controls.values() if isinstance(self.controls, dict) else self.controls
 
         # 1. Match by UUID id
-        for c in self.controls:
-            if c.get_id() == control_id:
+        for c in controls_iter:
+            if c.get_id() == control_id_str:
                 return c
 
         # 2. Match by URN
-        for c in self.controls:
-            if c.get_urn() == control_id:
+        for c in controls_iter:
+            if c.get_urn() == control_id_str:
                 return c
 
         # 3. Match by ref_id
-        for c in self.controls:
-            if c.get_ref_id() == control_id:
+        for c in controls_iter:
+            if c.get_ref_id() == control_id_str:
                 return c
 
         # 4. Match by name
-        for c in self.controls:
-            if c.get_name() == control_id:
+        for c in controls_iter:
+            if c.get_name() == control_id_str:
                 return c
 
-        # 5. Fallback: match by URN suffix or YAML definition
+        # 5. Match live API controls by URN suffix BEFORE falling back to UUID-less YAML metadata
+        control_suffix = control_id_str.rsplit(":", 1)[-1] if ":" in control_id_str else control_id_str
+        for c in controls_iter:
+            c_urn = c.get_urn() or ""
+            if (c_urn and c_urn.rsplit(":", 1)[-1] == control_suffix) or c.get_ref_id() == control_suffix:
+                return c
+
+        # 6. Fallback: YAML definition (only when no live API control matched)
         yaml_map = _get_yaml_reference_controls()
-        if control_id in yaml_map:
-            return ReferenceControl(yaml_map[control_id])
-        control_suffix = control_id.rsplit(":", 1)[-1] if ":" in control_id else control_id
+        if control_id_str in yaml_map:
+            return ReferenceControl(yaml_map[control_id_str])
         if control_suffix in yaml_map:
             return ReferenceControl(yaml_map[control_suffix])
 
@@ -143,9 +160,10 @@ class ReferenceControl:
             match = yaml_map[name]
 
         if match:
+            import copy
             for k in ("is_recurrent", "cadence", "task"):
                 if k in match and k not in self.json_object:
-                    self.json_object[k] = match[k]
+                    self.json_object[k] = copy.deepcopy(match[k])
 
     def get_name(self):
         """Return the control name."""

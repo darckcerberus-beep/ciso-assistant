@@ -600,24 +600,54 @@ class RequirementAssessmentDict:
 
     def update_asset_criticality(self, criticality_mapping, asset_dict):
         """Update asset criticality fields using assessment answers and mapping rules."""
+        from .compliance import derive_availability_impact, derive_confidentiality_impact
+
         self.reload()
+        conf_map = criticality_mapping.get("confidentiality", {}) if isinstance(criticality_mapping, dict) else {}
+        qty_map = criticality_mapping.get("quantity_multiplier", {}) if isinstance(criticality_mapping, dict) else {}
+        avail_map = criticality_mapping.get("availability", {}) if isinstance(criticality_mapping, dict) else {}
+
         for ra in self.requirement_assessments.values():
-            if ra.has_selected_answer():
-                for question, answer in ra.get_requirement_json().get('answers', {}).items():
+            if not ra.has_selected_answer():
+                continue
+            answers = ra.get_requirement_json().get('answers', {}) or {}
+            asset_ids = ra.get_asset_id_list()
+            if not asset_ids:
+                continue
+
+            # Derive confidentiality holistically (Data Category x Impact Matrix + GDPR volume multiplier)
+            has_conf = any(
+                str(v) in conf_map or str(v) in qty_map
+                for ans in answers.values()
+                for v in (ans if isinstance(ans, (list, tuple)) else [ans])
+            )
+            if has_conf:
+                final_conf, _ = derive_confidentiality_impact(answers, conf_map, qty_map)
+                for asset_id in asset_ids:
+                    asset_dict.update_asset_criticality(asset_id, "confidentiality", final_conf)
+
+            # Derive availability holistically
+            has_avail = any(
+                str(v) in avail_map
+                for ans in answers.values()
+                for v in (ans if isinstance(ans, (list, tuple)) else [ans])
+            )
+            if has_avail:
+                final_avail, _ = derive_availability_impact(answers, avail_map)
+                if final_avail is not None:
+                    for asset_id in asset_ids:
+                        asset_dict.update_asset_criticality(asset_id, "availability", final_avail)
+
+            # Other criteria (e.g. integrity)
+            for criteria_question, criteria_mapping in criticality_mapping.items():
+                if criteria_question in ("confidentiality", "availability", "quantity_multiplier") or not isinstance(criteria_mapping, dict):
+                    continue
+                for answer in answers.values():
                     ans_vals = answer if isinstance(answer, (list, tuple)) else [answer]
-                    for criteria_question, criteria_mapping in criticality_mapping.items():
-                        if criteria_question == "quantity_multiplier":
-                            continue
-                        for single_ans in ans_vals:
-                            if isinstance(single_ans, (str, int, float)) and single_ans in criteria_mapping:
-                                utils.log(
-                                    f"Updating asset criticality for criteria question: {criteria_question} "
-                                    f"in requirement assessment ID: {ra.get_id()}"
-                                )
-                                asset_ids = ra.get_asset_id_list()
-                                for asset_id in asset_ids:
-                                    utils.log(f"Updating {criteria_question} for asset ID: {asset_id}")
-                                    asset_dict.update_asset_criticality(asset_id, criteria_question, criteria_mapping[single_ans])
+                    for single_ans in ans_vals:
+                        if isinstance(single_ans, (str, int, float)) and single_ans in criteria_mapping:
+                            for asset_id in asset_ids:
+                                asset_dict.update_asset_criticality(asset_id, criteria_question, criteria_mapping[single_ans])
 
     def create_applied_controls(self, perimeter_dict, reference_control_dict, compliance_assessment_dict):
         """Generate applied controls based on requirement assessment results."""

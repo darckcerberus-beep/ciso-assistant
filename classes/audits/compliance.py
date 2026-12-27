@@ -190,16 +190,41 @@ def derive_confidentiality_impact(answers, conf_map, qty_map):
         [2, 2, 3, 3],  # D=3 (Secret)
     ]
 
+    # Flatten list/tuple wrapped answers so single-element or multi-choice answers match conf_map/qty_map
+    flat_items: list[tuple[str, str]] = []
+    for question, answer in answers.items():
+        q_str = str(question)
+        if isinstance(answer, (list, tuple)):
+            for item in answer:
+                if item is not None:
+                    flat_items.append((q_str, str(item)))
+        elif answer is not None:
+            flat_items.append((q_str, str(answer)))
+
+    # Scope 4-question model detection to the active answers' URN prefix (prevents global merged
+    # criticality_mapping from forcing 4Q mode onto legacy 3-question GDPR frameworks)
+    active_prefixes: set[str] = set()
+    for q_str, ans_str in flat_items:
+        for token in (q_str, ans_str):
+            for marker in (":q1", ":q2", ":q3", ":q4"):
+                if marker in token:
+                    active_prefixes.add(token.split(marker, 1)[0])
+                    break
+
+    if active_prefixes:
+        scoped_conf_keys = [k for k in conf_map.keys() if any(str(k).startswith(p) for p in active_prefixes)]
+        scoped_qty_keys = [k for k in qty_map.keys() if any(str(k).startswith(p) for p in active_prefixes)]
+    else:
+        scoped_conf_keys = list(conf_map.keys())
+        scoped_qty_keys = list(qty_map.keys())
+
     is_4q_model = (
-        any(":q3" in str(k) for k in conf_map.keys())
-        or any(":q4" in str(k) for k in qty_map.keys())
-        or any(":q4" in str(k) or ":q4" in str(v) for k, v in answers.items())
+        any(":q3" in str(k) for k in scoped_conf_keys)
+        or any(":q4" in str(k) for k in scoped_qty_keys)
+        or any(":q4" in q_str or ":q4" in ans_str for q_str, ans_str in flat_items)
     )
 
-    for question, answer in answers.items():
-        ans_str = str(answer)
-        q_str = str(question)
-
+    for q_str, ans_str in flat_items:
         # Volume multiplier
         if ans_str in qty_map:
             qty_mult = float(qty_map[ans_str])
@@ -577,8 +602,18 @@ class ComplianceAssessmentDict:
                     answers = ra.get_requirement_json().get('answers', {})
                     asset_ids = ca.get_asset_id_list()
                     if not asset_ids and ca.get_perimeter_id():
+                        ca_name_str = str(ca.get_name() or "").strip()
                         for a in asset_dict.get_assets():
-                            if a.get_name() in ca.get_name() or a.get_folder_id() == ca.get_perimeter_id():
+                            a_name_str = str(a.get_name() or "").strip()
+                            if not a_name_str:
+                                continue
+                            if (
+                                ca_name_str == a_name_str
+                                or ca_name_str.endswith(f" in {a_name_str}")
+                                or ca_name_str.endswith(f" on {a_name_str}")
+                                or ca_name_str.endswith(f" for {a_name_str}")
+                                or ca_name_str.startswith(f"Assessment of {a_name_str} with ")
+                            ):
                                 asset_ids = [a.get_id()]
                                 break
 
@@ -1198,11 +1233,27 @@ class ComplianceAssessmentDict:
             if isinstance(fw_obj, dict):
                 for rn in fw_obj.get("requirement_nodes", []):
                     if isinstance(rn, dict):
-                        vulns = rn.get("vulnerabilities", []) or []
+                        vulns = list(rn.get("vulnerabilities", []) or [])
                         if rn.get("urn"):
                             req_to_vulns_map[rn["urn"]] = vulns
                         if rn.get("ref_id"):
                             req_to_vulns_map[rn["ref_id"]] = vulns
+
+            # Also map vulnerabilities/threats declared on risk_scenarios via their likelihood requirement URN
+            # (frameworks like appsec.yml declare vulnerabilities on risk_scenarios rather than requirement_nodes)
+            for sc in (framework_file.json_object.get("objects", {}).get("risk_scenarios", []) or []):
+                if not isinstance(sc, dict):
+                    continue
+                lh_urn = sc.get("likelihood")
+                sc_vulns = sc.get("vulnerabilities", []) or []
+                if not lh_urn or not sc_vulns:
+                    continue
+                lh_ref = lh_urn.rsplit(":", 1)[-1] if ":" in str(lh_urn) else str(lh_urn)
+                for key in (lh_urn, lh_ref):
+                    existing_v = req_to_vulns_map.setdefault(key, [])
+                    for vu in sc_vulns:
+                        if vu not in existing_v:
+                            existing_v.append(vu)
 
         summaries = []
         if compliance_assessment_id:
@@ -1227,13 +1278,11 @@ class ComplianceAssessmentDict:
                 utils.log(f"Skipping findings creation for {ca_name}: no answered requirements", level=logging.DEBUG)
                 continue
 
-            # Resolve folder
+            # Resolve folder (never substitute perimeter_id as folder FK)
             ca_json = ca.get_json()
             folder_id = ca_json.get("folder")
             if isinstance(folder_id, dict):
                 folder_id = folder_id.get("id")
-            if not folder_id and perimeter_id:
-                folder_id = perimeter_id
 
             # Create or resolve parent FindingsAssessment
             fa_name = f"{ca_name} Findings"
@@ -1371,7 +1420,6 @@ class ComplianceAssessmentDict:
                 threat_ids = []
                 if vulnerability_dict and vuln_urns:
                     for vu in vuln_urns:
-                        vid = vulnerability_dict.get_id_by_urn(vu) or vulnerability_dict.get_id_by_ref_id(vu.rsplit(":", 1)[-1])
                         vid = None
                         if hasattr(vulnerability_dict, "get_vulnerability_id_for_asset"):
                             vid = vulnerability_dict.get_vulnerability_id_for_asset(

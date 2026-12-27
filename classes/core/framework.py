@@ -68,13 +68,19 @@ class Framework:
         utils.log(pformat(self.json_object))
 
     def get_risk_scenarios(self):
-        return self.json_object.get("objects", {}).get("risk_scenarios", [])
+        objs = self.json_object.get("objects")
+        if not isinstance(objs, dict):
+            return []
+        return objs.get("risk_scenarios") or []
 
     def get_risk_matrix(self):
-        return self.json_object.get("risk_matrix", [])
+        return self.json_object.get("risk_matrix") or []
 
     def get_library_id(self):
-        return self.json_object.get("library", {}).get("id", None)
+        lib = self.json_object.get("library")
+        if isinstance(lib, dict):
+            return lib.get("id", None)
+        return str(lib) if lib else None
 
     def get_implementation_groups_definition(self):
         return self.json_object.get("implementation_groups_definition", [])
@@ -268,26 +274,31 @@ class LibraryFile:
 
     def get_risk_scenarios(self):
         """Return the risk scenarios contained in the current library definition."""
-        return self.json_object.get("objects", {}).get("risk_scenarios", [])
+        objs = self.json_object.get("objects") if isinstance(self.json_object, dict) else None
+        return (objs.get("risk_scenarios") or []) if isinstance(objs, dict) else []
 
     def get_vulnerabilities(self):
         """Return the vulnerabilities declared in the library definition."""
-        return self.json_object.get("objects", {}).get("vulnerabilities", [])
+        objs = self.json_object.get("objects") if isinstance(self.json_object, dict) else None
+        return (objs.get("vulnerabilities") or []) if isinstance(objs, dict) else []
 
     def get_threats(self):
         """Return the threats declared in the library definition."""
-        return self.json_object.get("objects", {}).get("threats", [])
+        objs = self.json_object.get("objects") if isinstance(self.json_object, dict) else None
+        return (objs.get("threats") or []) if isinstance(objs, dict) else []
 
     def get_criticality_mapping(self):
         """Return the library's criticality mapping."""
-        return self.json_object.get("criticality_mapping", {})
+        cm = self.json_object.get("criticality_mapping") if isinstance(self.json_object, dict) else None
+        return cm if isinstance(cm, dict) else {}
 
     def get_quantity_multiplier_mapping(self):
         """Return the data classification quantity multiplier mapping."""
         criticality_mapping = self.get_criticality_mapping()
         if not isinstance(criticality_mapping, dict):
             return {}
-        return criticality_mapping.get("quantity_multiplier", {})
+        qm = criticality_mapping.get("quantity_multiplier")
+        return qm if isinstance(qm, dict) else {}
 
     def get_impact_mapping(self):
         """Return the data classification mapping used to derive impact levels."""
