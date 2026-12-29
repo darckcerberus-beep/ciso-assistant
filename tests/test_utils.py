@@ -220,6 +220,59 @@ class TestPerUserAuthContextAndCaching(unittest.TestCase):
         self.assertEqual(status4, "unreachable")
         self.assertIsNone(ctx4)
 
+    @patch("requests.request")
+    def test_pagination_rewrites_public_next_url_to_internal_base_url(self, mock_request):
+        """In Docker sidecar mode, absolute pagination 'next' links on PUBLIC_BASE_URL stay routed internally."""
+        page1 = unittest.mock.MagicMock(status_code=200)
+        page1.json.return_value = {
+            "results": [{"id": "1"}],
+            "next": "https://ciso-assistant.example.com/api/assets/?limit=1&offset=1",
+        }
+        page2 = unittest.mock.MagicMock(status_code=200)
+        page2.json.return_value = {"results": [{"id": "2"}], "next": None}
+        mock_request.side_effect = [page1, page2]
+
+        with (
+            patch.object(utils, "BASE_URL", "http://backend:8000"),
+            patch.object(utils, "PUBLIC_BASE_URL", "https://ciso-assistant.example.com"),
+        ):
+            items = utils.get_all_results("/api/assets/", force_reload=True)
+
+        self.assertEqual(items, [{"id": "1"}, {"id": "2"}])
+        called_urls = [c.args[1] for c in mock_request.call_args_list]
+        self.assertEqual(
+            called_urls,
+            [
+                "http://backend:8000/api/assets/",
+                "http://backend:8000/api/assets/?limit=1&offset=1",
+            ],
+        )
+
+    @patch("requests.get")
+    def test_is_sso_enabled_on_backend_caches_and_fails_safe(self, mock_get):
+        """Verify is_sso_enabled_on_backend detects Entra ID SSO enabled vs local-only disabled."""
+        utils.clear_sso_info_cache()
+        resp_true = unittest.mock.MagicMock(status_code=200)
+        resp_true.json.return_value = {"is_enabled": True, "sp_entity_id": "entra-sp"}
+        mock_get.return_value = resp_true
+
+        self.assertTrue(utils.is_sso_enabled_on_backend())
+        # Second call served from cache
+        self.assertTrue(utils.is_sso_enabled_on_backend())
+        self.assertEqual(mock_get.call_count, 1)
+
+        utils.clear_sso_info_cache()
+        resp_false = unittest.mock.MagicMock(status_code=200)
+        resp_false.json.return_value = {"is_enabled": False}
+        mock_get.return_value = resp_false
+        self.assertFalse(utils.is_sso_enabled_on_backend())
+
+        # Network error fails safe to False
+        utils.clear_sso_info_cache()
+        import requests as req_lib
+        mock_get.side_effect = req_lib.ConnectionError("unreachable")
+        self.assertFalse(utils.is_sso_enabled_on_backend())
+
 
 if __name__ == "__main__":
     unittest.main()

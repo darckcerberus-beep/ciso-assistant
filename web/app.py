@@ -461,6 +461,19 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         env_trust = os.getenv("ORCHESTRATOR_TRUST_PROXY_HOST", "").strip().lower()
         app.config["TRUST_PROXY_HOST"] = env_trust in ("1", "true", "yes", "on")
 
+    sso_login_raw = str(
+        app.config.get("SSO_LOGIN")
+        if "SSO_LOGIN" in app.config
+        else os.getenv("ORCHESTRATOR_SSO_LOGIN", "false")
+    ).strip().lower()
+    if sso_login_raw in ("1", "true", "yes", "on", "force"):
+        sso_login_mode = "true"
+    elif sso_login_raw == "auto":
+        sso_login_mode = "auto"
+    else:
+        sso_login_mode = "false"
+    app.config["SSO_LOGIN"] = sso_login_mode
+
     if manager is None:
         manager = app.config.get("manager") or ExamplesManager()
     app.manager = manager
@@ -523,11 +536,44 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             return False
         return request.remote_addr in ("127.0.0.1", "::1", "localhost", None)
 
+    def _should_use_sso_login() -> bool:
+        mode = app.config.get("SSO_LOGIN", "false")
+        if mode == "true":
+            return True
+        if mode == "auto":
+            return utils.is_sso_enabled_on_backend()
+        return False
+
     def _build_login_url(api_prefix: str) -> str:
+        use_sso = _should_use_sso_login()
         if api_prefix:
             next_path = f"{api_prefix}/"
-            return f"/login?next={urllib.parse.quote(next_path, safe='')}"
-        return f"{utils.get_public_base_url().rstrip('/')}/login"
+            encoded_next = urllib.parse.quote(next_path, safe="")
+            if use_sso:
+                return f"/login?sso&next={encoded_next}"
+            return f"/login?next={encoded_next}"
+        base_login = f"{utils.get_public_base_url().rstrip('/')}/login"
+        return f"{base_login}?sso" if use_sso else base_login
+
+    def _normalize_host_for_csrf(host: str, scheme: str = "") -> str:
+        """Normalize host[:port] for CSRF origin comparison, stripping default ports (:443/:80)
+        while preserving non-standard ports (e.g. localhost:8443)."""
+        clean = (host or "").split(",")[0].strip().lower()
+        if not clean:
+            return ""
+        scheme_l = (scheme or "").split(",")[0].strip().lower()
+        if clean.startswith("["):
+            # IPv6 literal like [::1]:8443 or [::1]:443
+            if scheme_l == "https" and clean.endswith("]:443"):
+                return clean[:-4]
+            if scheme_l == "http" and clean.endswith("]:80"):
+                return clean[:-3]
+            return clean
+        if ":" in clean:
+            hostname, port = clean.rsplit(":", 1)
+            if (scheme_l == "https" and port == "443") or (scheme_l == "http" and port == "80"):
+                return hostname
+        return clean
 
     def _build_logout_url(api_prefix: str) -> str:
         if api_prefix:
@@ -631,13 +677,21 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                         if origin_hdr.lower() == "null":
                             return jsonify({"error": "Cross-origin null Origin rejected (CSRF protection)."}), 403
                         parsed_origin = urllib.parse.urlparse(origin_hdr)
-                        origin_host = (parsed_origin.netloc or "").lower()
+                        origin_scheme = (parsed_origin.scheme or "").lower()
+                        origin_host = _normalize_host_for_csrf(parsed_origin.netloc or "", origin_scheme)
                         if app.config.get("TRUST_PROXY_HOST"):
-                            expected_host = (
-                                request.headers.get("X-Forwarded-Host") or request.host or ""
-                            ).split(",")[0].strip().lower()
+                            expected_scheme = (
+                                request.headers.get("X-Forwarded-Proto") or origin_scheme or request.scheme or ""
+                            )
+                            expected_host = _normalize_host_for_csrf(
+                                request.headers.get("X-Forwarded-Host") or request.host or "",
+                                expected_scheme,
+                            )
                         else:
-                            expected_host = (request.host or "").split(",")[0].strip().lower()
+                            expected_host = _normalize_host_for_csrf(
+                                request.host or "",
+                                request.scheme or origin_scheme,
+                            )
                         if not origin_host or (expected_host and origin_host != expected_host):
                             return jsonify({"error": "Cross-origin request rejected (CSRF protection)."}), 403
                 g.auth_context = ctx
@@ -724,6 +778,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         return jsonify({
             "authenticated": True,
             "auth_mode": app.config.get("AUTH_MODE", "auto"),
+            "sso_login": app.config.get("SSO_LOGIN", "false"),
             "auth_source": user_info.get("auth_source", "api_key"),
             "user": user_info,
             "login_url": _build_login_url(api_prefix),

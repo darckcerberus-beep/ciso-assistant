@@ -41,7 +41,8 @@ def main():
 
     print(f"\n* Starting CISO Assistant Web UI at {browser_url} (bound to {args.host}:{args.port})")
     print(f"* Auth mode: {args.auth_mode} (supports both local accounts & Entra ID SSO via CISO Assistant session)")
-    print("* When proxied via Caddy: https://localhost:8443/orchestrator/")
+    from classes import utils as _utils
+    print(f"* When proxied via Caddy: {_utils.get_public_base_url().rstrip('/')}/orchestrator/")
     print("* Press Ctrl+C to stop the server\n")
     app.run(host=args.host, port=args.port, debug=args.debug)
 

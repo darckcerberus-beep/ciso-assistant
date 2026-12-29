@@ -18,7 +18,8 @@ The repository includes `Dockerfile`, `.dockerignore`, `requirements.txt`, and `
 | `CISO_ASSISTANT_PUBLIC_URL` | `https://ciso-assistant.laredoute.io` | `https://<nonprod-host>` *(or `https://localhost:8443`)* | **Must differ.** Browser-facing URL used for UI links, login/logout fallbacks, and status display. |
 | `CISO_ASSISTANT_URL` | `https://ciso-assistant.laredoute.io` | `https://<nonprod-host>` *(or `https://localhost:8443`)* | **Must differ.** Standard CISO Assistant URL (fallback for both internal and public URLs). |
 | `ORCHESTRATOR_AUTH_MODE` | `session` | `session` *(or `auto` for host dev)* | **Same in Docker sidecar.** Enforces per-user CISO Assistant session cookies (works for both Entra ID SSO and local accounts); no `keys.py` required. |
-| `ORCHESTRATOR_TRUST_PROXY_HOST` | `true` | `true` | **Same behind Caddy.** Trusts `X-Forwarded-Host` from Caddy for CSRF origin validation. |
+| `ORCHESTRATOR_TRUST_PROXY_HOST` | `true` | `true` | **Same behind Caddy.** Trusts `X-Forwarded-Host` from Caddy for CSRF origin validation (normalizes default `:443`/`:80` ports while preserving non-standard ports like `:8443`). |
+| `ORCHESTRATOR_SSO_LOGIN` | `true` *(or `auto` / `false` if Caddy redirects `/login`)* | `false` *(or `auto`)* | **Optional.** Controls unauthenticated login redirects: `false` (default) redirects to `/login?next=/orchestrator/`; `true` appends `?sso&next=/orchestrator/` directly; `auto` queries `/api/settings/sso/info/` and appends `sso` only when enabled in CISO Assistant. |
 | `ORCHESTRATOR_BACKUP_DIR` | `/app/backups` | `/app/backups` | **Same on both.** Writable backup volume mount inside the container. |
 
 ---

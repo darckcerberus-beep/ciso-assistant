@@ -10,6 +10,7 @@ from pathlib import Path
 import threading
 import time
 from typing import Any
+import urllib.parse
 
 import requests
 import urllib3
@@ -48,6 +49,77 @@ def get_public_base_url() -> str:
     if PUBLIC_BASE_URL and PUBLIC_BASE_URL != _INITIAL_BASE_URL:
         return PUBLIC_BASE_URL
     return BASE_URL
+
+
+def normalize_internal_api_url(url: str) -> str:
+    """Rewrite absolute API URLs targeting the public CISO Assistant host to internal ``BASE_URL``.
+
+    In Docker sidecar deployments (both local non-Entra and prod Entra ID), backend
+    calls use ``CISO_ASSISTANT_INTERNAL_URL`` (e.g. ``http://backend:8000``) while
+    ``CISO_ASSISTANT_PUBLIC_URL`` points to the external HTTPS origin. If a paginated
+    ``next`` link returns an absolute URL on the public origin, rewriting it to
+    ``BASE_URL`` avoids hairpin NAT, TLS, or upstream Entra ID proxy redirects.
+    """
+    if not url or not isinstance(url, str):
+        return url
+    if not url.startswith(("http://", "https://")):
+        return url
+    parsed = urllib.parse.urlparse(url)
+    pub_base = get_public_base_url()
+    if not pub_base or pub_base.rstrip("/") == BASE_URL.rstrip("/"):
+        return url
+    parsed_pub = urllib.parse.urlparse(pub_base)
+    if (
+        parsed.scheme.lower() == parsed_pub.scheme.lower()
+        and parsed.netloc.lower() == parsed_pub.netloc.lower()
+    ):
+        rel = parsed.path or "/"
+        if parsed.query:
+            rel = f"{rel}?{parsed.query}"
+        return f"{BASE_URL.rstrip('/')}/{rel.lstrip('/')}"
+    return url
+
+
+_SSO_INFO_CACHE_TTL_SECONDS = float(os.getenv("ORCHESTRATOR_SSO_INFO_CACHE_TTL", "60"))
+_sso_info_cache: tuple[float, bool] | None = None
+_sso_info_lock = threading.RLock()
+
+
+def is_sso_enabled_on_backend(use_cache: bool = True) -> bool:
+    """Check whether SSO (e.g. Entra ID) is enabled in CISO Assistant via ``/api/settings/sso/info/``.
+
+    Fails safe to ``False`` if the endpoint is unavailable so local login continues working.
+    """
+    global _sso_info_cache
+    now = time.time()
+    if use_cache and _SSO_INFO_CACHE_TTL_SECONDS > 0:
+        with _sso_info_lock:
+            if _sso_info_cache and (now - _sso_info_cache[0] < _SSO_INFO_CACHE_TTL_SECONDS):
+                return _sso_info_cache[1]
+
+    url = f"{BASE_URL.rstrip('/')}/api/settings/sso/info/"
+    enabled = False
+    try:
+        response = requests.get(url, verify=False, timeout=5)
+        if response.status_code == 200:
+            payload = response.json()
+            if isinstance(payload, dict):
+                enabled = bool(payload.get("is_enabled"))
+    except Exception as exc:
+        LOGGER.debug("Unable to query /api/settings/sso/info/ (defaulting SSO auto-detect to False): %s", exc)
+        return False
+
+    if use_cache and _SSO_INFO_CACHE_TTL_SECONDS > 0:
+        with _sso_info_lock:
+            _sso_info_cache = (now, enabled)
+    return enabled
+
+
+def clear_sso_info_cache() -> None:
+    """Clear cached result from :func:`is_sso_enabled_on_backend`."""
+    global _sso_info_cache
+    with _sso_info_lock:
+        _sso_info_cache = None
 
 # Suppress warnings for self-signed certificates used by the internal API.
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -494,8 +566,9 @@ def get_return(
         response = get_return("/api/compliance-assessments/")
         response = get_return("/api/assets/", method="POST", payload={"name": "Asset1"})
     """
-    # Build the complete URL when the caller provides a relative endpoint.
-    url = endpoint if endpoint.startswith("http") else f"{BASE_URL.rstrip('/')}/{endpoint.lstrip('/')}"
+    # Build the complete URL when the caller provides a relative endpoint, and
+    # keep public-origin pagination URLs routed through internal BASE_URL in sidecar mode.
+    url = normalize_internal_api_url(endpoint) if endpoint.startswith("http") else f"{BASE_URL.rstrip('/')}/{endpoint.lstrip('/')}"
 
     LOGGER.debug(f"API request: {method} {url} with params={params}, payload={'<payload>' if payload else 'None'}")
     

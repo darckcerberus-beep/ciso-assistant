@@ -328,16 +328,36 @@ class ExamplesManager:
     def test_connection(self) -> tuple[bool, str]:
         """Verify API connectivity and authentication.
 
+        Works for both administrators and non-admin RBAC users (local accounts or
+        Entra ID SSO): if ``/api/users/`` returns 403 for a scoped user, falls back
+        to ``/api/iam/current-user/`` which every authenticated user can access.
+
         Returns:
             Tuple of (success_bool, message_str)
         """
+        display_url = utils.get_public_base_url()
+        has_user_ctx = utils.get_auth_context() is not None
         try:
             response = utils.get_return("/api/users/", log_errors=False)
             if response is None:
-                return False, f"Connection failed to {utils.BASE_URL}. Check network and BASE_URL in keys.py."
+                hint = (
+                    "Check CISO Assistant backend connectivity."
+                    if has_user_ctx
+                    else "Check network and BASE_URL in keys.py."
+                )
+                return False, f"Connection failed to {display_url}. {hint}"
             if isinstance(response, dict) and response.get("error"):
-                return False, f"API returned error: {response.get('error')}. Verify API_TOKEN in keys.py."
-            return True, f"Connected successfully to {utils.BASE_URL}."
+                if response.get("error") == 403:
+                    me_resp = utils.get_return("/api/iam/current-user/", log_errors=False)
+                    if isinstance(me_resp, dict) and me_resp.get("id") and not me_resp.get("error"):
+                        return True, f"Connected successfully to {display_url}."
+                hint = (
+                    "Verify your CISO Assistant session permissions."
+                    if has_user_ctx
+                    else "Verify API_TOKEN in keys.py."
+                )
+                return False, f"API returned error: {response.get('error')}. {hint}"
+            return True, f"Connected successfully to {display_url}."
         except Exception as e:
             return False, f"Connection exception: {e}"
 

@@ -1225,6 +1225,114 @@ class TestPerUserSessionAuth(unittest.TestCase):
             )
             self.assertEqual(post_res.status_code, 200)
 
+    def test_csrf_normalizes_default_ports_for_prod_and_preserves_non_standard_ports_for_local(self):
+        """Prod proxies emitting :443 pass CSRF against https://host, while local :8443 still enforces exact port."""
+        from classes import utils
+
+        with patch.dict("os.environ", {"ORCHESTRATOR_TRUST_PROXY_HOST": "true"}):
+            app = create_app({"TESTING": True, "AUTH_MODE": "session"}, manager=self.mock_manager)
+        client = app.test_client()
+
+        with patch.object(utils, "validate_user_token", return_value=("ok", self.sso_non_admin)):
+            client.set_cookie("token", "sso-user-token", domain="orchestrator")
+
+            # Prod HTTPS: X-Forwarded-Host includes explicit :443, browser Origin omits :443 -> allowed
+            prod_res = client.post(
+                "/api/auth/logout",
+                base_url="http://orchestrator:5000",
+                headers={
+                    "X-Forwarded-Prefix": "/orchestrator",
+                    "X-Forwarded-Proto": "https",
+                    "X-Forwarded-Host": "ciso-assistant.example.com:443",
+                    "Origin": "https://ciso-assistant.example.com",
+                },
+            )
+            self.assertEqual(prod_res.status_code, 200)
+
+            # Local non-prod on :8443: matching port allowed
+            local_ok = client.post(
+                "/api/auth/logout",
+                base_url="http://orchestrator:5000",
+                headers={
+                    "X-Forwarded-Prefix": "/orchestrator",
+                    "X-Forwarded-Proto": "https",
+                    "X-Forwarded-Host": "localhost:8443",
+                    "Origin": "https://localhost:8443",
+                },
+            )
+            self.assertEqual(local_ok.status_code, 200)
+
+            # Local non-prod on :8443: mismatched port rejected (403)
+            local_bad = client.post(
+                "/api/auth/logout",
+                base_url="http://orchestrator:5000",
+                headers={
+                    "X-Forwarded-Prefix": "/orchestrator",
+                    "X-Forwarded-Proto": "https",
+                    "X-Forwarded-Host": "localhost:8443",
+                    "Origin": "https://localhost:9999",
+                },
+            )
+            self.assertEqual(local_bad.status_code, 403)
+
+    def test_sso_login_modes_support_local_and_entra_id_prod(self):
+        """ORCHESTRATOR_SSO_LOGIN supports 'false' (default), 'true' (prod Entra ID), and 'auto' (backend detection)."""
+        from classes import utils
+
+        # 1. Default ('false'): plain /login?next=... (works for local test and prod Caddy rewrite)
+        app_default = create_app({"TESTING": True, "AUTH_MODE": "session"}, manager=self.mock_manager)
+        r_def = app_default.test_client().get("/", headers={"X-Forwarded-Prefix": "/orchestrator"})
+        self.assertEqual(r_def.status_code, 302)
+        self.assertEqual(r_def.headers["Location"], "/login?next=%2Forchestrator%2F")
+
+        # 2. Forced ('true'): appends ?sso&next=... for prod Entra ID without relying on Caddy login redirect rules
+        with patch.dict("os.environ", {"ORCHESTRATOR_SSO_LOGIN": "true"}):
+            app_force = create_app({"TESTING": True, "AUTH_MODE": "session"}, manager=self.mock_manager)
+        r_force = app_force.test_client().get("/", headers={"X-Forwarded-Prefix": "/orchestrator"})
+        self.assertEqual(r_force.status_code, 302)
+        self.assertEqual(r_force.headers["Location"], "/login?sso&next=%2Forchestrator%2F")
+
+        # 3. Auto ('auto'): detects Entra ID on prod vs local login on test instance
+        with patch.dict("os.environ", {"ORCHESTRATOR_SSO_LOGIN": "auto"}):
+            app_auto = create_app({"TESTING": True, "AUTH_MODE": "session"}, manager=self.mock_manager)
+        client_auto = app_auto.test_client()
+
+        with patch.object(utils, "is_sso_enabled_on_backend", return_value=False):
+            r_local = client_auto.get("/", headers={"X-Forwarded-Prefix": "/orchestrator"})
+            self.assertEqual(r_local.status_code, 302)
+            self.assertEqual(r_local.headers["Location"], "/login?next=%2Forchestrator%2F")
+
+        with patch.object(utils, "is_sso_enabled_on_backend", return_value=True):
+            r_prod = client_auto.get("/", headers={"X-Forwarded-Prefix": "/orchestrator"})
+            self.assertEqual(r_prod.status_code, 302)
+            self.assertEqual(r_prod.headers["Location"], "/login?sso&next=%2Forchestrator%2F")
+
+    def test_examples_manager_test_connection_supports_non_admin_sso_users_and_hides_internal_url(self):
+        """Non-admin Entra ID SSO users lacking /api/users/ permission stay connected via /api/iam/current-user/."""
+        from classes import utils
+        from classes.examples_manager import ExamplesManager
+
+        mgr = ExamplesManager()
+
+        def _fake_get_return(endpoint, method="GET", payload=None, params=None, log_errors=True):
+            if endpoint == "/api/users/":
+                return {"error": 403, "details": "Forbidden"}
+            if endpoint == "/api/iam/current-user/":
+                return {"id": "user-sso-1", "email": "analyst@corp.com", "is_sso": True}
+            return None
+
+        with (
+            patch.object(utils, "BASE_URL", "http://backend:8000"),
+            patch.object(utils, "PUBLIC_BASE_URL", "https://ciso-assistant.example.com"),
+            patch.object(utils, "get_return", side_effect=_fake_get_return),
+            utils.auth_context(self.sso_non_admin),
+        ):
+            ok, msg = mgr.test_connection()
+
+        self.assertTrue(ok)
+        self.assertIn("https://ciso-assistant.example.com", msg)
+        self.assertNotIn("http://backend:8000", msg)
+
 
 if __name__ == "__main__":
     unittest.main()
