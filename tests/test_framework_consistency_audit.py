@@ -146,6 +146,17 @@ def find_missing_c_planned_on_non_gating_questions(fw_info: dict[str, Any]) -> l
         "design_hosting",
         "hosting",
     }
+    # Factual / binary / vendor-state questions on production apps where a
+    # "planned for rollout" / "in progress" choice does not make sense.
+    factual_binary_questions = {
+        "vendor_secure_development:q1",
+        "cots_deployment_hardening:q2",
+        "os_patching:q3",
+        "software_patchability_and_obsolescence:q1",
+        "software_patchability_and_obsolescence:q2",
+        "software_patchability_and_obsolescence:q3",
+        "saas_pci_dss:q2",
+    }
     issues: list[str] = []
     for n in fw_info["nodes"]:
         if not n.get("assessable") or n.get("ref_id") in profiling_refs:
@@ -157,7 +168,12 @@ def find_missing_c_planned_on_non_gating_questions(fw_info: dict[str, Any]) -> l
             choices = q_def.get("choices") or []
             if not any(c.get("add_score") is not None for c in choices):
                 continue
+            q_short = f"{n['ref_id']}:{q_urn.rsplit(':', 1)[-1]}"
             sufs = {c["urn"].rsplit(":", 1)[-1] for c in choices}
+            if q_short in factual_binary_questions:
+                if "c_planned" in sufs:
+                    issues.append(f"{q_short} is a factual/binary question and must not have a c_planned choice")
+                continue
             if "c_planned" in sufs:
                 continue
             # Ignore pure binary gating questions (2 choices: 100 vs 0, where another question depends on it)
@@ -168,7 +184,7 @@ def find_missing_c_planned_on_non_gating_questions(fw_info: dict[str, Any]) -> l
             )
             if is_gating:
                 continue
-            issues.append(f"{n['ref_id']}:{q_urn.rsplit(':', 1)[-1]} lacks a c_planned choice")
+            issues.append(f"{q_short} lacks a c_planned choice")
     return issues
 
 

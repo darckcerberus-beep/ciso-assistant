@@ -98,7 +98,7 @@ answers:
   observation: Local auth already enforces strong passwords + admin MFA, and SSO migration is in progress, yet q2/q3 are hidden and score drops from 60 to 50.
 - requirement: os_patching
   question: Are operating system (OS) security patches, kernel updates, and host/container security updates applied automatically within formal SLAs? (e.g. Critical <= 14 days, High <= 30 days)
-  answer: "Remediation planned – Process/SLA defined and scheduled for rollout"
+  answer: "Remediation planned / In progress (automated OS patching rollout scheduled)"
   result: partially_compliant
   observation: Formal manual patching is already in place while Ansible automation rolls out, yet q2 is hidden and score drops from 100 to 75.
 - requirement: os_patching

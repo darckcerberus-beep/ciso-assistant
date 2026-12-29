@@ -1997,9 +1997,8 @@ class TestYamlIntegrity(unittest.TestCase):
                 dep_cots.get("answers"),
                 [
                     f"urn:intuitem:risk:req_node:{fw_ref}:cots_deployment_hardening:q2:c1",
-                    f"urn:intuitem:risk:req_node:{fw_ref}:cots_deployment_hardening:q2:c_planned",
                 ],
-                f"cots_deployment_hardening:q3 must depend on choices c1 or c_planned in {fw_ref}",
+                f"cots_deployment_hardening:q3 must depend on choice c1 in {fw_ref}",
             )
 
             # 2. access_control_and_rbac: q3 depends on q1 in [c1, c_planned]
@@ -2429,15 +2428,25 @@ class TestYamlIntegrity(unittest.TestCase):
             q_urn = f"{node_urn}:q{idx}"
             self.assertIn(q_urn, questions)
             choices = questions[q_urn].get("choices", [])
-            self.assertEqual(len(choices), 3)
-            self.assertEqual(choices[0]["value"], "Yes")
-            self.assertEqual(choices[0]["add_score"], 25)
-            self.assertTrue(choices[0]["compute_result"])
-            self.assertEqual(choices[1]["add_score"], 12)
-            self.assertTrue(choices[1]["compute_result"])
-            self.assertEqual(choices[2]["value"], "No")
-            self.assertEqual(choices[2]["add_score"], 0)
-            self.assertFalse(choices[2]["compute_result"])
+            if idx == 4:
+                self.assertEqual(len(choices), 3)
+                self.assertEqual(choices[0]["value"], "Yes")
+                self.assertEqual(choices[0]["add_score"], 25)
+                self.assertTrue(choices[0]["compute_result"])
+                self.assertEqual(choices[1]["add_score"], 12)
+                self.assertTrue(choices[1]["compute_result"])
+                self.assertEqual(choices[2]["value"], "No")
+                self.assertEqual(choices[2]["add_score"], 0)
+                self.assertFalse(choices[2]["compute_result"])
+            else:
+                # q1-q3 are factual/binary production-state questions (Yes/No, no c_planned)
+                self.assertEqual(len(choices), 2)
+                self.assertEqual(choices[0]["value"], "Yes")
+                self.assertEqual(choices[0]["add_score"], 25)
+                self.assertTrue(choices[0]["compute_result"])
+                self.assertEqual(choices[1]["value"], "No")
+                self.assertEqual(choices[1]["add_score"], 0)
+                self.assertFalse(choices[1]["compute_result"])
             total_score += choices[0]["add_score"]
         self.assertEqual(total_score, 100)
 

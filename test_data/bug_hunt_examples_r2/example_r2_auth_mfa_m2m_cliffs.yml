@@ -58,7 +58,7 @@ answers:
   # Planned OS automation + manual schedule + HA reaches 100/100 (same as fully automated!)
   - requirement: os_patching
     question: "Are operating system (OS) security patches, kernel updates, and host/container security updates applied automatically within formal SLAs? (e.g. Critical <= 14 days, High <= 30 days)"
-    answer: "Remediation planned – Process/SLA defined and scheduled for rollout"
+    answer: "Remediation planned / In progress (automated OS patching rollout scheduled)"
     result: partially_compliant
 
   - requirement: os_patching

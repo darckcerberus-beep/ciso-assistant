@@ -91,7 +91,7 @@ answers:
   result: non_compliant
 - requirement: data_destruction
   question: Is there a data destruction process for this application? (e.g., documented data retention schedule and end-of-life purging procedures for self-hosted systems)
-  answer: Remediation planned / In progress (documented in backlog, pending deployment)
+  answer: Remediation planned / In progress (data retention & destruction procedure being formalized)
   result: partially_compliant
   observation: Exposes c_planned cliff — q2 (50 pts) is skipped when q1=c_planned (25 pts), resulting in L4.
 - requirement: non_prod_data
@@ -105,7 +105,7 @@ answers:
   observation: Masking is planned in backlog, but non_prod_data:q2 lacks a c_planned choice.
 - requirement: non_prod_data
   question: Do you clean the prod data after use in non-prod? (e.g., securely purging, sanitizing, or deleting production data once testing or troubleshooting activities conclude in non-production environments)
-  answer: Remediation planned / In progress (documented in backlog, pending deployment)
+  answer: Remediation planned / In progress (non-prod data purge process scheduled)
   result: partially_compliant
 expected_evaluation:
   impact_level: 3

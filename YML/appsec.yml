@@ -31,8 +31,8 @@ description: >
   applications and SaaS solutions whose security controls are defined with a contract
   and certified via third-party audit reports (SOC 2, ISO 27001).
 copyright: DCME Corp
-version: 81
-publication_date: 2026-12-19
+version: 82
+publication_date: 2026-12-29
 provider: DCME Corp
 packager: DCME Corp
 
@@ -1215,7 +1215,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:access_control_and_rbac:q3:c_planned
-                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
+                value: "Remediation planned / In progress (periodic access recertification campaign scheduled)"
                 add_score: 12
                 compute_result: true
                 color: "#f0ad4e"
@@ -1764,11 +1764,6 @@ objects:
                 add_score: 100
                 compute_result: true
                 color: "#33a745"
-              - urn: urn:intuitem:risk:req_node:appsec:vendor_secure_development:q1:c_planned
-                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
-                add_score: 50
-                compute_result: true
-                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:vendor_secure_development:q1:c2
                 value: "No"
                 add_score: 0
@@ -1949,7 +1944,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:data_exchange:q2:c_planned
-                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
+                value: "In negotiation / Remediation planned (DPA/DTA/NDA under legal review, pending signature)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -2045,7 +2040,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:non_prod_data:q3:c_planned
-                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
+                value: "Remediation planned / In progress (non-prod data purge process scheduled)"
                 add_score: 20
                 compute_result: true
                 color: "#f0ad4e"
@@ -2085,7 +2080,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:data_destruction:q1:c_planned
-                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
+                value: "Remediation planned / In progress (data retention & destruction procedure being formalized)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2110,7 +2105,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:data_destruction:q2:c_planned
-                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
+                value: "Remediation planned / In progress (procedure alignment with corporate policy underway)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2268,7 +2263,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:penetration_testing_and_vulnerability_management:q1:c_planned
-                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
+                value: "Remediation planned / In progress (annual penetration test or VDP onboarding scheduled)"
                 add_score: 50
                 compute_result: true
                 color: "#f0ad4e"
@@ -2330,7 +2325,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q2:c_planned
-                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
+                value: "Remediation planned / In progress (annual backup restore / DR drill scheduled)"
                 add_score: 25
                 compute_result: true
                 color: "#f0ad4e"
@@ -2374,7 +2369,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q1:c_planned
-                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
+                value: "Remediation planned / In progress (automated OS patching rollout scheduled)"
                 add_score: 20
                 compute_result: true
                 color: "#f0ad4e"
@@ -2399,7 +2394,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q2:c_planned
-                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
+                value: "Remediation planned / In progress (formal patching maintenance schedule defined, pending activation)"
                 add_score: 9
                 compute_result: true
                 color: "#f0ad4e"
@@ -2417,11 +2412,6 @@ objects:
                 add_score: 60
                 compute_result: true
                 color: "#33a745"
-              - urn: urn:intuitem:risk:req_node:appsec:os_patching:q3:c_planned
-                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
-                add_score: 30
-                compute_result: true
-                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q3:c2
                 value: "No"
                 add_score: 0
@@ -2478,11 +2468,6 @@ objects:
                 add_score: 30
                 compute_result: true
                 color: "#33a745"
-              - urn: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q2:c_planned
-                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
-                add_score: 15
-                compute_result: true
-                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q2:c2
                 value: "No"
                 add_score: 0
@@ -2495,7 +2480,6 @@ objects:
               question: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q2
               answers:
                 - "urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q2:c1"
-                - "urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q2:c_planned"
               condition: any
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q3:c1
@@ -2504,7 +2488,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:cots_deployment_hardening:q3:c_planned
-                value: "Remediation planned / In progress (documented in backlog, pending deployment)"
+                value: "Remediation planned / In progress (vendor patch SLA & maintenance process being established)"
                 add_score: 15
                 compute_result: true
                 color: "#f0ad4e"
@@ -2546,11 +2530,6 @@ objects:
                 add_score: 25
                 compute_result: true
                 color: "#33a745"
-              - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q1:c_planned
-                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
-                add_score: 12
-                compute_result: true
-                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q1:c2
                 value: "No"
                 add_score: 0
@@ -2565,11 +2544,6 @@ objects:
                 add_score: 25
                 compute_result: true
                 color: "#33a745"
-              - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q2:c_planned
-                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
-                add_score: 12
-                compute_result: true
-                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q2:c2
                 value: "No"
                 add_score: 0
@@ -2584,11 +2558,6 @@ objects:
                 add_score: 25
                 compute_result: true
                 color: "#33a745"
-              - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q3:c_planned
-                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
-                add_score: 12
-                compute_result: true
-                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q3:c2
                 value: "No"
                 add_score: 0
@@ -2604,7 +2573,7 @@ objects:
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:software_patchability_and_obsolescence:q4:c_planned
-                value: "Remediation planned – Process/SLA defined and scheduled for rollout"
+                value: "Remediation planned / In progress (EOL inventory & upgrade/migration roadmap underway)"
                 add_score: 12
                 compute_result: true
                 color: "#f0ad4e"
@@ -3769,11 +3738,6 @@ objects:
                 add_score: 50
                 compute_result: true
                 color: "#33a745"
-              - urn: urn:intuitem:risk:req_node:appsec:saas_pci_dss:q2:c_planned
-                value: "In negotiation / Remediation planned (tracked with vendor, target ETA)"
-                add_score: 25
-                compute_result: true
-                color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:saas_pci_dss:q2:c2
                 value: "No"
                 add_score: 0
