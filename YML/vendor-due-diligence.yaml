@@ -9,6 +9,19 @@ version: 6
 publication_date: '2026-12-19'
 provider: intuitem
 packager: intuitem
+test_metadata:
+  expected_risk_scenarios_count: 12
+  expected_threats_count: 8
+  expected_vulnerabilities_count: 12
+  expected_reference_controls_count: 12
+  expected_requirement_nodes_count: 95
+  matrix_dimensions:
+    likelihood_levels: 4
+    impact_levels: 4
+  classification_node_ref: PROF.01
+  availability_node_ref: PROF.02
+  integrity_node_ref: null
+
 objects:
   framework:
     urn: urn:intuitem:risk:framework:vendor-due-diligence
@@ -1727,6 +1740,7 @@ objects:
       - confidential_vendor
       - secret_vendor
       - saas_app
+      - cloud_infra
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:data.01
       assessable: true
       depth: 2
@@ -1784,6 +1798,7 @@ objects:
             color: '#dc3545'
       implementation_groups:
       - saas_app
+      - cloud_infra
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:data.03
       assessable: true
       depth: 2
@@ -1813,6 +1828,7 @@ objects:
             color: '#dc3545'
       implementation_groups:
       - saas_app
+      - cloud_infra
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:data.04
       assessable: true
       depth: 2
@@ -1844,6 +1860,7 @@ objects:
             color: '#dc3545'
       implementation_groups:
       - saas_app
+      - cloud_infra
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:data.05
       assessable: true
       depth: 2
@@ -1913,6 +1930,7 @@ objects:
       implementation_groups:
       - saas_app
       - software_dev
+      - cloud_infra
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:app.01
       assessable: true
       depth: 2
@@ -1997,6 +2015,7 @@ objects:
             color: '#dc3545'
       implementation_groups:
       - saas_app
+      - cloud_infra
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:app.04
       assessable: true
       depth: 2
@@ -2025,6 +2044,7 @@ objects:
             color: '#dc3545'
       implementation_groups:
       - saas_app
+      - cloud_infra
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:app.05
       assessable: true
       depth: 2
@@ -2521,6 +2541,7 @@ objects:
       implementation_groups:
       - saas_app
       - secret_vendor
+      - cloud_infra
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:exit.01
       assessable: true
       depth: 2
@@ -2594,6 +2615,7 @@ objects:
             color: '#dc3545'
       implementation_groups:
       - saas_app
+      - cloud_infra
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:exit.02
       assessable: true
       depth: 2
@@ -2624,6 +2646,7 @@ objects:
             color: '#dc3545'
       implementation_groups:
       - saas_app
+      - cloud_infra
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:exit.03
       assessable: true
       depth: 2
@@ -2655,6 +2678,7 @@ objects:
             color: '#dc3545'
       implementation_groups:
       - saas_app
+      - cloud_infra
     - urn: urn:intuitem:risk:req_node:vendor-due-diligence:exit.04
       assessable: true
       depth: 2

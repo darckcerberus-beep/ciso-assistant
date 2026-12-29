@@ -207,20 +207,19 @@ def link_controls_ui(manager: ExamplesManager, target="all"):
         print("\n[SUCCESS] Completed linking controls to risk scenarios.")
     else:
         app = manager.find_example_application(target)
-        if not app:
-            print(f"[ERROR] Unknown application: {target}")
-            return
-        print(f"\n---> Linking controls to risk scenarios for {app['name']}...")
+        display_name = app["name"] if app else target
+        target_key = app["id"] if app else target
+        print(f"\n---> Linking controls to risk scenarios for {display_name}...")
         try:
-            r = manager.link_controls_for_application(app["id"])
+            r = manager.link_controls_for_application(target_key)
             print(f"     [OK] Scenarios updated: {r['scenarios_updated']}")
             print(f"     [OK] Active controls linked: {r['existing_controls']}")
             print(f"     [OK] Planned controls linked: {r['planned_controls']}")
             print(f"     [OK] Vulnerabilities linked: {r.get('vulnerabilities_linked', 0)}")
             print(f"     [OK] Threats linked: {r.get('threats_linked', 0)}")
-            print(f"\n[SUCCESS] Successfully linked controls for {app['name']}!")
+            print(f"\n[SUCCESS] Successfully linked controls for {display_name}!")
         except Exception as e:
-            print(f"[ERROR] Failed to link controls for {app['name']}: {e}")
+            print(f"[ERROR] Failed to link controls for {display_name}: {e}")
 
 
 def create_examples_ui(
@@ -2926,6 +2925,12 @@ def main():
         ),
     )
     parser.add_argument(
+        "--web-trust-proxy-host",
+        action="store_true",
+        default=os.getenv("ORCHESTRATOR_TRUST_PROXY_HOST", "").strip().lower() in ("1", "true", "yes", "on"),
+        help="Trust X-Forwarded-Host for CSRF origin validation when behind a trusted reverse proxy (e.g., Caddy).",
+    )
+    parser.add_argument(
         "--provision-nis2",
         action="store_true",
         help="Provision dedicated domain, perimeters, and assets for NIS2 / ReCyF in CISO Assistant.",
@@ -2959,8 +2964,8 @@ def main():
     parser.add_argument(
         "--commitment-state",
         choices=["in_negotiation", "committed", "declined", "fulfilled", "not_applicable", "--"],
-        default="committed",
-        help="Target native commitment_state (or 'not_applicable' to mark irrelevant without raising risk) used with --commit-controls (default: committed).",
+        default=None,
+        help="Target native commitment_state (or 'not_applicable' to mark irrelevant without raising risk) used with --commit-controls (defaults to 'committed' when no other update flag is provided).",
     )
     parser.add_argument(
         "--control-status",
@@ -3182,7 +3187,13 @@ def main():
             if args.governance_mode or args.domain
             else None
         )
-        web_app = create_app({"AUTH_MODE": args.web_auth_mode}, manager=web_mgr)
+        web_app = create_app(
+            {
+                "AUTH_MODE": args.web_auth_mode,
+                "TRUST_PROXY_HOST": args.web_trust_proxy_host,
+            },
+            manager=web_mgr,
+        )
         web_app.run(host=args.web_host, port=args.web_port, debug=False)
         return
 
@@ -3341,10 +3352,21 @@ def main():
 
     if args.commit_controls:
         ctrl_ids = [x.strip() for x in args.control_ids.split(",") if x.strip()] if args.control_ids else None
+        has_other_updates = any([
+            args.control_status,
+            args.eta,
+            args.control_owner,
+            args.user,
+            args.commitment_notes,
+            args.notes,
+        ])
+        effective_commitment_state = args.commitment_state
+        if effective_commitment_state is None and not has_other_updates:
+            effective_commitment_state = "committed"
         commit_design_controls_ui(
             manager,
             app_name=args.commit_controls,
-            commitment_state=None if args.control_status else args.commitment_state,
+            commitment_state=effective_commitment_state,
             status=args.control_status,
             control_ids=ctrl_ids,
             eta=args.eta,

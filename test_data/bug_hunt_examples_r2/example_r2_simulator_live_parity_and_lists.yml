@@ -19,23 +19,23 @@ answers:
     result: compliant
 
   - requirement: data_classification
-    question: "What is the highest sensitivity classification of the business data processed, stored, or transmitted by this application?"
-    answer: "Secret (Highly sensitive / Regulated / Restricted business or security data)"
+    question: "What primary category of retail, commercial, or operational data is handled by the application?"
+    answer: "Critical financial assets, secrets, or anti-fraud algorithms (e.g. customer payment cardholder data [PCI-DSS], refund bank accounts, production root credentials / API keys, fraud-detection evasion rules & thresholds)"
     result: compliant
 
   - requirement: data_classification
-    question: "What would be the operational, financial, or reputational impact on the organization if this data were disclosed without authorization?"
-    answer: "Severe / Catastrophic impact (major regulatory fine, existential business damage, or widespread public breach)"
+    question: "What would be the estimated business, legal, or operational impact if the application's data were exposed, breached, or leaked?"
+    answer: "Catastrophic or existential impact (Direct financial theft, payment card brand sanctions/fines, critical legal liability, systemic loss of customer trust, or severe statutory penalties)"
     result: compliant
 
   - requirement: data_classification
-    question: "Does this application process, store, or transmit personal data subject to GDPR/privacy regulations? If yes, what is the highest sensitivity category?"
-    answer: "No personal data processed"
+    question: "What category of personal data is processed by the application under GDPR?"
+    answer: "No personal data"
     result: compliant
 
   - requirement: availability_classification
-    question: "What is the Maximum Tolerable Downtime (MTD) and operational impact if this application becomes unavailable?"
-    answer: "Critical (MTD <= 4 hours; immediate business halt or severe financial loss)"
+    question: "What is the required operational availability tier and Maximum Tolerable Downtime (MTD) for the application?"
+    answer: "Critical / Mission-Critical (Outage < 4 hours / 24x7 real-time; public storefront checkout, payment processing, or core identity/API gateways)"
     result: compliant
 
   - requirement: hosting

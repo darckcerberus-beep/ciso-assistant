@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,7 @@ from .answers_import import _resolve_question_urn, _resolve_choice_value, _split
 
 LOGGER = logging.getLogger(__name__)
 
-DEFAULT_BACKUP_DIR = "backups"
+DEFAULT_BACKUP_DIR = os.getenv("ORCHESTRATOR_BACKUP_DIR", "backups")
 
 
 class BackupManager:
@@ -255,6 +256,37 @@ class BackupManager:
         failed_counts: dict[str, int] = {}
         errors: list[dict[str, Any]] = []
 
+        read_only_fields = {
+            "id", "created_at", "updated_at", "str", "urn",
+            "is_published", "reference_count",
+        }
+        id_remap: dict[str, str] = {}
+
+        def _normalize_item(raw_item: dict[str, Any]) -> dict[str, Any]:
+            cleaned: dict[str, Any] = {}
+            for k, v in raw_item.items():
+                if k in read_only_fields:
+                    continue
+                if isinstance(v, dict) and "id" in v:
+                    old_fk = v["id"]
+                    cleaned[k] = id_remap.get(old_fk, old_fk)
+                elif isinstance(v, list):
+                    norm_list = []
+                    for elem in v:
+                        if isinstance(elem, dict) and "id" in elem:
+                            old_fk = elem["id"]
+                            norm_list.append(id_remap.get(old_fk, old_fk))
+                        elif isinstance(elem, str):
+                            norm_list.append(id_remap.get(elem, elem))
+                        else:
+                            norm_list.append(elem)
+                    cleaned[k] = norm_list
+                elif isinstance(v, str) and v in id_remap:
+                    cleaned[k] = id_remap[v]
+                else:
+                    cleaned[k] = v
+            return cleaned
+
         for key, endpoint in endpoint_map:
             items = snap_data.get(key)
             if not isinstance(items, list):
@@ -264,9 +296,14 @@ class BackupManager:
             for item in items:
                 if not isinstance(item, dict):
                     continue
-                resp = utils.get_return(endpoint, method="POST", payload=item)
+                old_id = item.get("id")
+                payload_item = _normalize_item(item)
+                resp = utils.get_return(endpoint, method="POST", payload=payload_item)
                 if resp and not (isinstance(resp, dict) and resp.get("error")):
                     ok_count += 1
+                    new_id = resp.get("id") if isinstance(resp, dict) else None
+                    if old_id and new_id:
+                        id_remap[old_id] = new_id
                 else:
                     err_count += 1
                     errors.append({"resource": key, "item": item.get("name") or item.get("id"), "error": resp})
@@ -650,13 +687,20 @@ class BackupManager:
             target_live_ca = live_ca_by_id.get(snap_ca.get("id"))
             if not target_live_ca:
                 # Fallback to name match
-                target_live_ca = live_ca_by_name.get(snap_ca.get("name", "").strip().lower())
+                ca_name_key = (snap_ca.get("name") or "").strip().lower()
+                if ca_name_key:
+                    target_live_ca = live_ca_by_name.get(ca_name_key)
             if not target_live_ca:
                 # Fallback by perimeter name
-                p_name = snap_ca.get("perimeter_name", "").strip().lower()
+                p_name = (snap_ca.get("perimeter_name") or "").strip().lower()
                 if p_name:
                     for c in all_live_cas:
-                        c_pname = (c.get("perimeter", {}).get("name") if isinstance(c.get("perimeter"), dict) else "").strip().lower()
+                        perim = c.get("perimeter")
+                        c_pname = (
+                            (perim.get("name") or perim.get("str") or "")
+                            if isinstance(perim, dict)
+                            else ""
+                        ).strip().lower()
                         if c_pname and c_pname == p_name:
                             target_live_ca = c
                             break
@@ -739,8 +783,11 @@ class BackupManager:
                                 choice_override = choices_map.get(snap_choice_text)
                         if target_q_urn in live_questions:
                             target_q = live_questions[target_q_urn]
-                            res_val, _ = _resolve_choice_value(target_q, choice_override or snap_choice_text or snap_ans_val)
-                            if res_val:
+                            if target_q.get("choices"):
+                                res_val, _ = _resolve_choice_value(target_q, choice_override or snap_choice_text or snap_ans_val)
+                            else:
+                                res_val = choice_override if choice_override is not None else snap_ans_val
+                            if res_val is not None and res_val != "":
                                 final_answers[target_q_urn] = res_val
                                 ra_remapped_count += 1
                                 ra_restored_count += 1
@@ -867,7 +914,9 @@ class BackupManager:
         if not dry_run and manager and hasattr(manager, "_init_data"):
             manager._init_data(force_reload=True)
 
-        if total_failed_ras == 0:
+        if snap_cas and processed_cas == 0:
+            restore_status = "failed"
+        elif total_failed_ras == 0:
             restore_status = "success"
         elif total_updated_ras > 0:
             restore_status = "partial_failure"
@@ -929,7 +978,10 @@ class BackupManager:
             fw_id = data_a.get("framework", {}).get("id")
             live_cas = utils.get_all_results("/api/compliance-assessments/", force_reload=True)
             live_fws = utils.get_all_results("/api/frameworks/", force_reload=True)
-            matched_fw = next((fw for fw in live_fws if fw.get("id") == fw_id or fw.get("ref_id") == data_a.get("framework", {}).get("ref_id")), live_fws[0] if live_fws else {})
+            matched_fw = next(
+                (fw for fw in live_fws if fw.get("id") == fw_id or fw.get("ref_id") == data_a.get("framework", {}).get("ref_id")),
+                {},
+            )
             live_lib = matched_fw.get("library", {})
             lib_id = live_lib.get("id") if isinstance(live_lib, dict) else live_lib
             live_ver = 1
@@ -938,7 +990,11 @@ class BackupManager:
                 if lib_obj and not lib_obj.get("error"):
                     live_ver = lib_obj.get("version", 1)
 
-            req_nodes = utils.get_all_results(f"/api/requirement-nodes/?framework={matched_fw.get('id')}")
+            req_nodes = (
+                utils.get_all_results(f"/api/requirement-nodes/?framework={matched_fw.get('id')}", force_reload=True)
+                if matched_fw.get("id")
+                else []
+            )
             live_catalog = {}
             for node in req_nodes:
                 ref = node.get("ref_id") or node.get("urn", "").rsplit(":", 1)[-1]
@@ -963,7 +1019,7 @@ class BackupManager:
             for ca_a in data_a.get("compliance_assessments", []):
                 live_ca = next((c for c in live_cas if c.get("id") == ca_a.get("id") or c.get("name") == ca_a.get("name")), None)
                 if live_ca:
-                    ras = utils.get_all_results(f"/api/requirement-assessments/?compliance_assessment={live_ca['id']}")
+                    ras = utils.get_all_results(f"/api/requirement-assessments/?compliance_assessment={live_ca['id']}", force_reload=True)
                     ra_list = []
                     for ra in ras:
                         r = ra.get("requirement", {})
@@ -1038,6 +1094,8 @@ class BackupManager:
         cas_b_by_id = {ca.get("id"): ca for ca in data_b.get("compliance_assessments", []) if ca.get("id")}
         cas_b_by_name = {ca.get("name"): ca for ca in data_b.get("compliance_assessments", []) if ca.get("name")}
         paired_cas = []
+        matched_b_ids: set[int] = set()
+        assessments_removed = []
         for ca_a in data_a.get("compliance_assessments", []):
             ca_b = None
             if ca_a.get("id") and ca_a["id"] in cas_b_by_id:
@@ -1045,7 +1103,15 @@ class BackupManager:
             elif ca_a.get("name") and ca_a["name"] in cas_b_by_name:
                 ca_b = cas_b_by_name[ca_a["name"]]
             if ca_b is not None:
+                matched_b_ids.add(id(ca_b))
                 paired_cas.append((ca_a.get("name") or ca_b.get("name") or ca_a.get("id"), ca_a, ca_b))
+            else:
+                assessments_removed.append(ca_a.get("name") or ca_a.get("id"))
+        assessments_added = [
+            ca_b.get("name") or ca_b.get("id")
+            for ca_b in data_b.get("compliance_assessments", [])
+            if id(ca_b) not in matched_b_ids
+        ]
         paired_cas.sort(key=lambda t: str(t[0] or ""))
 
         app_diffs = []
@@ -1096,7 +1162,17 @@ class BackupManager:
                 "modified_requirements": modified_reqs,
             },
             "applications_diff": app_diffs,
-            "has_differences": bool(version_a != version_b or added_reqs or removed_reqs or modified_reqs or app_diffs),
+            "assessments_added": assessments_added,
+            "assessments_removed": assessments_removed,
+            "has_differences": bool(
+                version_a != version_b
+                or added_reqs
+                or removed_reqs
+                or modified_reqs
+                or app_diffs
+                or assessments_added
+                or assessments_removed
+            ),
         }
 
     def list_backups(self, backup_dir: str | Path | None = None) -> list[dict[str, Any]]:

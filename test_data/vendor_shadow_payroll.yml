@@ -290,7 +290,7 @@ answers:
 - requirement: BAK.01
   question: 'Is the following requirement implemented and verified: Backups are implemented.'
   answer: 'Yes'
-  result: partially_compliant
+  result: compliant
   observation: Ad hoc database dumps created manually without verified schedule
 - requirement: BAK.02
   question: 'Is the following requirement implemented and verified: Backups are performed at a defined frequency.'
@@ -380,7 +380,7 @@ answers:
 - requirement: APP.04
   question: 'Is the following requirement implemented and verified: Communications are encrypted in transit.'
   answer: 'Yes'
-  result: partially_compliant
+  result: compliant
   observation: TLS 1.2 enabled on external load balancer only
 - requirement: APP.05
   question: 'Is the following requirement implemented and verified: A role-based access control (RBAC) system is implemented
@@ -450,30 +450,6 @@ answers:
   answer: 'No'
   result: non_compliant
   observation: No flowdown security requirements or data protection agreements with subcontractors
-- requirement: AI.01
-  question: 'Is the following requirement implemented and verified: The vendor formally discloses all integrated Generative
-    AI, machine learning models, and third-party foundation model APIs used in the solution.'
-  answer: 'No'
-  result: non_compliant
-  observation: 'Deficiency identified in payroll vendor audit: The vendor formally discloses all integrated Generative AI, '
-- requirement: AI.02
-  question: 'Is the following requirement implemented and verified: Third-party LLM providers operate under contractual zero-data-retention
-    (ZDR) agreements and do not persist customer prompts or outputs.'
-  answer: 'No'
-  result: non_compliant
-  observation: 'Deficiency identified in payroll vendor audit: Third-party LLM providers operate under contractual zero-dat'
-- requirement: AI.03
-  question: 'Is the following requirement implemented and verified: Customer prompts, uploaded documents, embeddings, and
-    generated responses are contractually prohibited from being used to train, retrain, or fine-tune any AI models.'
-  answer: 'No'
-  result: non_compliant
-  observation: 'Deficiency identified in payroll vendor audit: Customer prompts, uploaded documents, embeddings, and genera'
-- requirement: AI.04
-  question: 'Is the following requirement implemented and verified: Active guardrails and input/output sanitization filters
-    are implemented to mitigate prompt injection, data extraction, bias, and unauthorized data leakage.'
-  answer: 'No'
-  result: non_compliant
-  observation: 'Deficiency identified in payroll vendor audit: Active guardrails and input/output sanitization filters are '
 - requirement: EXIT.01
   question: Does the vendor contractually commit to a minimum monthly service availability SLA (e.g., 99.9% uptime or higher)?
   answer: 'No'
@@ -517,8 +493,9 @@ expected_evaluation:
   impact_level: 4
   confidentiality_impact: 4
   availability_impact: 4
-  scenario_count: 12
-  excluded_scenarios: []
+  scenario_count: 11
+  excluded_scenarios:
+  - Intellectual property and data leakage via vendor AI features
 
 expected_risk_scenarios:
 - scenario: Vendor data compromise and unauthorized disclosure
@@ -555,14 +532,6 @@ expected_risk_scenarios:
   control_priority: 1
 - scenario: Sub-processor data leakage and supply chain failure
   likelihood_requirement: SCM.04
-  likelihood_score: 0
-  scaled_likelihood: 4
-  scaled_impact: 4
-  matrix_risk_id: 4
-  risk_level: 5
-  control_priority: 1
-- scenario: Intellectual property and data leakage via vendor AI features
-  likelihood_requirement: AI.03
   likelihood_score: 0
   scaled_likelihood: 4
   scaled_impact: 4

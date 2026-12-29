@@ -131,6 +131,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:1
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 1
       ref_id: '1'
       name: "Objectif de s\xE9curit\xE9 1: Recensement des syst\xE8mes d'information"
@@ -176,7 +177,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:1.1:q1:c2
             value: 'Recensement partiel ou informel : inventaire incomplet ou responsables non systématiquement identifiés'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:1.1:q1:c3
             value: 'Inexistant : aucun recensement structuré des activités et des systèmes d''information supports'
@@ -252,7 +253,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:1.3:q1:c2
             value: 'Revue ponctuelle ou irrégulière, sans fréquence annuelle garantie'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:1.3:q1:c3
             value: 'Aucun réexamen périodique ou inventaire jamais actualisé'
@@ -267,6 +268,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:2
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 1
       ref_id: '2'
       name: "Objectif de s\xE9curit\xE9 2: Mise en \u0153uvre d'un cadre de gouvernance\
@@ -278,6 +280,7 @@ objects:
     # ------------------------------------------------------------------------
     - urn: urn:intuitem:risk:req_node:recyf:2.a
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 2
       parent_urn: urn:intuitem:risk:req_node:recyf:2
       ref_id: 2.A
@@ -315,7 +318,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:2.a.1:q1:c2
             value: 'Partiellement, responsabilité reconnue informellement sans suivi formalisé de la conformité'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:2.a.1:q1:c3
             value: 'Non, le dirigeant exécutif n''est pas impliqué dans la gouvernance de la sécurité numérique'
@@ -392,7 +395,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:2.a.3:q1:c2
             value: 'Organisation partielle : rôles informels ou moyens alloués insuffisants pour couvrir les besoins'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:2.a.3:q1:c3
             value: 'Inexistante : aucune organisation ni gouvernance dédiée à la sécurité numérique'
@@ -406,6 +409,7 @@ objects:
     # ------------------------------------------------------------------------
     - urn: urn:intuitem:risk:req_node:recyf:2.b
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 2
       parent_urn: urn:intuitem:risk:req_node:recyf:2
       ref_id: 2.B
@@ -440,7 +444,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:2.b.1:q1:c2
             value: 'PSSI en cours de rédaction ou formalisée mais partiellement appliquée'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:2.b.1:q1:c3
             value: 'Inexistante : aucune PSSI formalisée au sein de l''entité'
@@ -491,7 +495,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:2.b.2:q1:c2
             value: 'Couverture partielle : certains volets obligatoires ne sont pas formalisés dans le document'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:2.b.2:q1:c3
             value: 'Non conforme : la PSSI ne répond pas aux exigences socles du référentiel'
@@ -563,7 +567,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:2.b.4:q1:c2
             value: 'Revue occasionnelle sans périodicité annuelle garantie'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:2.b.4:q1:c3
             value: 'Aucune revue périodique : document figé depuis sa publication initiale'
@@ -609,7 +613,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:2.b.5:q1:c2
             value: 'Déclinaison partielle : seules certaines thématiques disposent de politiques formalisées'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:2.b.5:q1:c3
             value: 'Aucune déclinaison : pas de politique opérationnelle pour préciser la PSSI'
@@ -623,6 +627,7 @@ objects:
     # ------------------------------------------------------------------------
     - urn: urn:intuitem:risk:req_node:recyf:2.c
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 2
       parent_urn: urn:intuitem:risk:req_node:recyf:2
       ref_id: 2.C
@@ -664,7 +669,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:2.c.1:q1:c2
             value: 'Analyse de conformité partielle ou réalisée sur un périmètre restreint de SI'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:2.c.1:q1:c3
             value: 'Inexistante : aucune analyse de conformité documentée'
@@ -711,7 +716,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:2.c.2:q1:c2
             value: 'Actions de remédiation identifiées mais sans calendrier formalisé ni suivi structuré'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:2.c.2:q1:c3
             value: 'Aucun plan d''actions de remédiation formalisé'
@@ -765,6 +770,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:3
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 1
       ref_id: '3'
       name: "Objectif de s\xE9curit\xE9 3: Ma\xEEtrise de l'\xE9cosyst\xE8me"
@@ -775,6 +781,7 @@ objects:
     # ------------------------------------------------------------------------
     - urn: urn:intuitem:risk:req_node:recyf:3.a
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 2
       parent_urn: urn:intuitem:risk:req_node:recyf:3
       ref_id: 3.A
@@ -822,7 +829,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:3.a.1:q1:c2
             value: 'Cartographie partielle : liste incomplète ou interconnexions non documentées'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:3.a.1:q1:c3
             value: 'Inexistante : aucun inventaire centralisé des tiers informatiques'
@@ -860,7 +867,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:3.a.2:q1:c2
             value: 'Partiellement, coordonnées disponibles uniquement pour les prestataires majeurs'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:3.a.2:q1:c3
             value: 'Non, aucun point de contact de sécurité répertorié pour les prestataires'
@@ -874,6 +881,7 @@ objects:
     # ------------------------------------------------------------------------
     - urn: urn:intuitem:risk:req_node:recyf:3.b
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 2
       parent_urn: urn:intuitem:risk:req_node:recyf:3
       ref_id: 3.B
@@ -916,7 +924,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:3.b.1:q1:c2
             value: 'Partiel : clauses de sécurité présentes uniquement dans certains contrats récents'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:3.b.1:q1:c3
             value: 'Inexistant : aucune clause de cybersécurité formalisée dans les contrats fournisseurs'
@@ -959,7 +967,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:3.b.2:q1:c2
             value: 'Contrôles ponctuels ou limités aux déclarations sur l''honneur sans vérification'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:3.b.2:q1:c3
             value: 'Aucune vérification ni audit de conformité mené auprès des prestataires'
@@ -974,6 +982,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:4
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 1
       ref_id: '4'
       name: "Objectif de s\xE9curit\xE9 4: Prise en compte de la s\xE9curit\xE9 num\xE9\
@@ -1012,7 +1021,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:4.1:q1:c2
             value: 'Charte existante mais non opposable ou non systématiquement diffusée aux utilisateurs'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:4.1:q1:c3
             value: 'Inexistante : aucune charte informatique formalisée'
@@ -1052,7 +1061,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:4.2:q1:c2
             value: 'Sensibilisation ponctuelle : actions occasionnelles sans récurrence ni suivi formalisé'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:4.2:q1:c3
             value: 'Inexistant : aucune action de sensibilisation à la cybersécurité pour le personnel'
@@ -1134,7 +1143,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:4.4:q1:c2
             value: 'Processus partiel : procédures informelles ou délais de révocation variables'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:4.4:q1:c3
             value: 'Inexistant : aucune procédure formalisée pour la gestion des mouvements RH et des accès'
@@ -1176,7 +1185,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:4.5:q1:c2
             value: 'Formations informelles ou habilitations non formalisées pour les fonctions sensibles'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:4.5:q1:c3
             value: 'Aucune formation spécifique ni habilitation formelle pour les profils privilégiés'
@@ -1191,6 +1200,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:5
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 1
       ref_id: '5'
       name: "Objectif de s\xE9curit\xE9 5: Maitrise des syst\xE8mes d'information"
@@ -1201,6 +1211,7 @@ objects:
     # ------------------------------------------------------------------------
     - urn: urn:intuitem:risk:req_node:recyf:5.a
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 2
       parent_urn: urn:intuitem:risk:req_node:recyf:5
       ref_id: 5.A
@@ -1247,7 +1258,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:5.a.1:q1:c2
             value: 'Cartographie partielle ou déclarative : inventaires manuels incomplets ou partiellement à jour'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:5.a.1:q1:c3
             value: 'Inexistante : aucun inventaire structuré ni schéma réseau actualisé'
@@ -1261,6 +1272,7 @@ objects:
     # ------------------------------------------------------------------------
     - urn: urn:intuitem:risk:req_node:recyf:5.b
       assessable: false
+      implementation_groups: ["EE", "EI"]
       depth: 2
       parent_urn: urn:intuitem:risk:req_node:recyf:5
       ref_id: 5.B
@@ -1298,7 +1310,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:5.b.1:q1:c2
             value: 'Pratiques de MCO/MCS informelles ou appliquées uniquement à certains composants'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:5.b.1:q1:c3
             value: 'Aucune procédure ni démarche structurée de MCO/MCS'
@@ -1339,7 +1351,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:5.b.2:q1:c2
             value: 'Partiellement, mises à jour manuelles ou non systématiques sur certains terminaux'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:5.b.2:q1:c3
             value: 'Non, bases de signatures non maintenues ou obsolètes'
@@ -1384,7 +1396,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:5.b.3:q1:c2
             value: 'Veille informelle ou réactive : consultation occasionnelle des alertes de sécurité'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:5.b.3:q1:c3
             value: 'Inexistante : aucune veille sur les vulnérabilités et menaces cyber'
@@ -1429,7 +1441,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:5.b.4:q1:c2
             value: 'Partiellement, traitement dépendant de la disponibilité des équipes, sans SLA d''urgence garanti'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:5.b.4:q1:c3
             value: 'Non, absence de processus de traitement rapide des vulnérabilités critiques'
@@ -1467,7 +1479,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:5.b.5:q1:c2
             value: 'Déploiement irrégulier ou partiel : correctifs appliqués avec retard ou sur un périmètre restreint'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:5.b.5:q1:c3
             value: 'Inexistant : aucune politique planifiée de déploiement des correctifs de sécurité'
@@ -1546,7 +1558,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:5.b.7:q1:c2
             value: 'Partiellement, certains composants exposés sont en fin de vie avec plan de migration en cours'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:5.b.7:q1:c3
             value: 'Non, des composants obsolètes et non supportés sont exposés sans plan de migration'
@@ -1631,6 +1643,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:6
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 1
       ref_id: '6'
       name: "Objectif de s\xE9curit\xE9 6: Maitrise des acc\xE8s physiques aux locaux"
@@ -1668,7 +1681,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:6.1:q1:c2
             value: 'Contrôle d''accès physique partiel : portes fermées à clé sans contrôle nominatif ni traçabilité'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:6.1:q1:c3
             value: 'Inexistant : accès libre aux locaux sans aucun dispositif de contrôle d''accès'
@@ -1742,7 +1755,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:6.3:q1:c2
             value: 'Attribution large ou revue des droits d''accès physique occasionnelle'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:6.3:q1:c3
             value: 'Aucune restriction ni revue des autorisations d''accès physique'
@@ -1791,6 +1804,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:7
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 1
       ref_id: '7'
       name: "Objectif de s\xE9curit\xE9 7: S\xE9curisation de l'architecture des syst\xE8\
@@ -1802,6 +1816,7 @@ objects:
     # ------------------------------------------------------------------------
     - urn: urn:intuitem:risk:req_node:recyf:7.a
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 2
       parent_urn: urn:intuitem:risk:req_node:recyf:7
       ref_id: 7.A
@@ -1844,7 +1859,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:7.a.1:q1:c2
             value: 'Cloisonnement partiel : certaines liaisons vers des tiers contournent les passerelles sécurisées'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:7.a.1:q1:c3
             value: 'Inexistant : aucune séparation étanche entre le SI et les réseaux externes'
@@ -1889,7 +1904,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:7.a.2:q1:c2
             value: 'Partiellement, segmentation initiée sur certains SI critiques mais réseau interne largement à plat'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:7.a.2:q1:c3
             value: 'Non, réseau interne totalement plat sans cloisonnement entre systèmes'
@@ -1963,7 +1978,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:7.a.4:q1:c2
             value: 'Cloisonnement partiel ou flux résiduels non contrôlés entre sous-systèmes'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:7.a.4:q1:c3
             value: 'Inexistant : aucun cloisonnement technique effectif entre sous-systèmes'
@@ -2117,7 +2132,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:7.a.8:q1:c2
             value: 'Validation informelle sans analyse d''impact de sécurité documentée'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:7.a.8:q1:c3
             value: 'Aucun processus : interconnexions déployées sans validation préalable de sécurité'
@@ -2131,6 +2146,7 @@ objects:
     # ------------------------------------------------------------------------
     - urn: urn:intuitem:risk:req_node:recyf:7.b
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 2
       parent_urn: urn:intuitem:risk:req_node:recyf:7
       ref_id: 7.B
@@ -2171,7 +2187,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:7.b.1:q1:c2
             value: 'Documentation partielle des flux principaux sans exhaustivité'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:7.b.1:q1:c3
             value: 'Inexistante : aucun inventaire documenté des flux applicatifs métier'
@@ -2320,7 +2336,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:7.b.5:q1:c2
             value: 'Revue occasionnelle sans périodicité garantie'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:7.b.5:q1:c3
             value: 'Aucune revue périodique des règles de filtrage des pare-feux'
@@ -2335,6 +2351,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:8
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 1
       ref_id: '8'
       name: "Objectif de s\xE9curit\xE9 8: S\xE9curisation des acc\xE8s distants aux\
@@ -2375,7 +2392,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:8.1:q1:c2
             value: 'Accès distants autorisés de manière informelle avec encadrement technique partiel'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:8.1:q1:c3
             value: 'Inexistant : accès distants non maîtrisés ou ouverts sans politique formalisée'
@@ -2451,7 +2468,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:8.3:q1:c2
             value: 'Partiellement, MFA déployé uniquement pour les administrateurs ou certaines applications'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:8.3:q1:c3
             value: 'Non, authentification simple par simple mot de passe sur les accès distants'
@@ -2530,7 +2547,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:8.5:q1:c2
             value: 'Partiellement, chiffrement déployé sur certains postes uniquement'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:8.5:q1:c3
             value: 'Non, disques des postes nomades non chiffrés'
@@ -2545,6 +2562,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:9
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 1
       ref_id: '9'
       name: "Objectif de s\xE9curit\xE9 9: Protection des syst\xE8mes d'information\
@@ -2620,7 +2638,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:9.2:q1:c2
             value: 'BYOD toléré de manière informelle ou terminaux personnels connectés sans contrôle technique'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:9.2:q1:c3
             value: 'Aucune restriction : n''importe quel terminal peut se connecter au réseau de l''entité'
@@ -2694,7 +2712,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:9.4:q1:c2
             value: 'Partiellement, Wi-Fi protégé par clé partagée statique sans contrôle d''accès sur le réseau filaire'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:9.4:q1:c3
             value: 'Non, réseau local ou Wi-Fi ouvert sans contrôle d''accès'
@@ -2735,7 +2753,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:9.5:q1:c2
             value: 'Encadrement déclaratif par charte sans blocage technique actif'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:9.5:q1:c3
             value: 'Inexistant : utilisation libre de supports amovibles non contrôlés'
@@ -2780,7 +2798,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:9.6:q1:c2
             value: 'Antivirus déployé partiellement ou non supervisé de manière centralisée'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:9.6:q1:c3
             value: 'Inexistant : aucune solution antivirale active sur les systèmes'
@@ -2834,6 +2852,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:10
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 1
       ref_id: '10'
       name: "Objectif de s\xE9curit\xE9 10: Gestion des identit\xE9s et des acc\xE8\
@@ -2845,6 +2864,7 @@ objects:
     # ------------------------------------------------------------------------
     - urn: urn:intuitem:risk:req_node:recyf:10.a
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 2
       parent_urn: urn:intuitem:risk:req_node:recyf:10
       ref_id: 10.A
@@ -2882,7 +2902,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:10.a.1:q1:c2
             value: 'Partiellement, présence de comptes génériques partagés pour des tâches courantes'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:10.a.1:q1:c3
             value: 'Non, identification non assurée ou comptes collectifs d''usage généralisé'
@@ -2958,7 +2978,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:10.a.3:q1:c2
             value: 'Comptes partagés existants sans traçabilité fine des actions individuelles'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:10.a.3:q1:c3
             value: 'Aucun encadrement des comptes partagés'
@@ -3033,7 +3053,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:10.a.5:q1:c2
             value: 'Partiellement, désactivation manuelle avec des délais constatés de plusieurs semaines'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:10.a.5:q1:c3
             value: 'Non, comptes d''anciens collaborateurs laissés actifs sans surveillance'
@@ -3073,7 +3093,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:10.a.6:q1:c2
             value: 'Revue occasionnelle sans processus formalisé'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:10.a.6:q1:c3
             value: 'Aucune revue périodique des comptes actifs'
@@ -3087,6 +3107,7 @@ objects:
     # ------------------------------------------------------------------------
     - urn: urn:intuitem:risk:req_node:recyf:10.b
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 2
       parent_urn: urn:intuitem:risk:req_node:recyf:10
       ref_id: 10.B
@@ -3230,7 +3251,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:10.b.4:q1:c2
             value: 'Pratiques partielles : certains mots de passe conservés dans des fichiers bureautiques non protégés'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:10.b.4:q1:c3
             value: 'Non conforme : mots de passe écrits sur post-it ou stockés en clair'
@@ -3270,7 +3291,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:10.b.5:q1:c2
             value: 'Partiellement conforme : longueur insuffisante (< 10 caractères) ou absence de blocage après échecs'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:10.b.5:q1:c3
             value: 'Non conforme : aucune exigence de robustesse des mots de passe'
@@ -3353,6 +3374,7 @@ objects:
     # ------------------------------------------------------------------------
     - urn: urn:intuitem:risk:req_node:recyf:10.c
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 2
       parent_urn: urn:intuitem:risk:req_node:recyf:10
       ref_id: 10.C
@@ -3422,7 +3444,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:10.c.2:q1:c2
             value: 'Application partielle : privilèges larges ou comptes administratifs utilisés pour les tâches courantes'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:10.c.2:q1:c3
             value: 'Inexistant : droits d''accès généreux sans restriction par profil métier'
@@ -3462,7 +3484,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:10.c.3:q1:c2
             value: 'Partiellement, contrôle au niveau de l''entrée réseau mais droits internes ouverts à tous'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:10.c.3:q1:c3
             value: 'Non, aucun contrôle granulaire des droits d''accès aux ressources'
@@ -3502,7 +3524,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:10.c.4:q1:c2
             value: 'Revue occasionnelle sans processus formalisé'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:10.c.4:q1:c3
             value: 'Aucune revue périodique des droits et privilèges d''accès'
@@ -3517,6 +3539,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:11
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 1
       ref_id: '11'
       name: "Objectif de s\xE9curit\xE9 11: Maitrise de l'administration des syst\xE8\
@@ -3528,6 +3551,7 @@ objects:
     # ------------------------------------------------------------------------
     - urn: urn:intuitem:risk:req_node:recyf:11.a
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 2
       parent_urn: urn:intuitem:risk:req_node:recyf:11
       ref_id: 11.A
@@ -3569,7 +3593,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:11.a.1:q1:c2
             value: 'Partiellement, certains administrateurs utilisent leur compte nominatif standard pour administrer'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:11.a.1:q1:c3
             value: 'Non, absence de comptes d''administration dédiés'
@@ -3641,7 +3665,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:11.a.3:q1:c2
             value: 'Partiellement, mot de passe complexe exigé mais sans authentification multi-facteurs'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:11.a.3:q1:c3
             value: 'Non, aucune exigence renforcée pour les comptes d''administration'
@@ -3750,7 +3774,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:11.a.6:q1:c2
             value: 'Inventaire partiel ou informel des comptes à privilèges'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:11.a.6:q1:c3
             value: 'Inexistant : aucun registre des comptes d''administration'
@@ -3804,6 +3828,7 @@ objects:
     # ------------------------------------------------------------------------
     - urn: urn:intuitem:risk:req_node:recyf:11.b
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 2
       parent_urn: urn:intuitem:risk:req_node:recyf:11
       ref_id: 11.B
@@ -3841,7 +3866,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:11.b.1:q1:c2
             value: 'Partiellement, correctifs appliqués selon le cycle standard sans priorité spécifique pour les annuaires'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:11.b.1:q1:c3
             value: 'Non, contrôleurs de domaine non mis à jour régulièrement'
@@ -3886,7 +3911,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:11.b.2:q1:c2
             value: 'Démarche de tiering initiée ou protection renforcée partielle des contrôleurs de domaine'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:11.b.2:q1:c3
             value: 'Inexistant : cœur de confiance non isolé des stations de travail et serveurs applicatifs'
@@ -3957,7 +3982,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:11.b.4:q1:c2
             value: 'Partiellement, serveurs de rebond partagés sans isolation physique ou logique étanche'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:11.b.4:q1:c3
             value: 'Non, administration du cœur de confiance depuis des postes bureautiques standard'
@@ -4033,7 +4058,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:11.b.6:q1:c2
             value: 'Revue occasionnelle sans méthodologie outillée'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:11.b.6:q1:c3
             value: 'Aucune revue périodique de la sécurité des annuaires'
@@ -4073,7 +4098,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:11.b.7:q1:c2
             value: 'Durcissement partiel : protocoles vulnérables résiduels (NTLMv1, SMBv1) ou délégations excessives'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:11.b.7:q1:c3
             value: 'Non durci : configuration par défaut de l''annuaire sans audit de durcissement'
@@ -4088,6 +4113,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:12
       assessable: false
+      implementation_groups: ["EE", "EI"]
       depth: 1
       ref_id: '12'
       name: "Objectif de s\xE9curit\xE9 12: Identification et r\xE9action aux incidents\
@@ -4123,7 +4149,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:12.1:q1:c2
             value: 'Pratiques informelles de gestion d''incidents sans procédure documentée'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:12.1:q1:c3
             value: 'Inexistante : aucune procédure formalisée de gestion des incidents de sécurité'
@@ -4164,7 +4190,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:12.2:q1:c2
             value: 'Partiellement, signalements possibles mais sans guichet unique clairement identifié'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:12.2:q1:c3
             value: 'Non, aucun canal identifié pour signaler un incident de sécurité'
@@ -4205,7 +4231,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:12.3:q1:c2
             value: 'Qualification au cas par cas sans critères objectifs formalisés'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:12.3:q1:c3
             value: 'Aucun mécanisme de qualification technique des incidents'
@@ -4247,7 +4273,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:12.4:q1:c2
             value: 'Organisation réactive dépendante de compétences individuelles ou de prestataires non contractualisés'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:12.4:q1:c3
             value: 'Inexistante : aucune capacité organisée de réponse aux incidents de sécurité'
@@ -4289,7 +4315,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:12.5:q1:c2
             value: 'Partiellement, obligation connue mais sans procédure opérationnelle ni modèle de déclaration préétabli'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:12.5:q1:c3
             value: 'Non, aucune procédure de notification à l''ANSSI'
@@ -4376,6 +4402,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:13
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 1
       ref_id: '13'
       name: "Objectif de s\xE9curit\xE9 13: Continuit\xE9 et reprise d'activit\xE9"
@@ -4410,7 +4437,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:13.1:q1:c2
             value: 'Sauvegardes régulières mais sans politique formalisée ni vérification systématique des rapports'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:13.1:q1:c3
             value: 'Inexistante : sauvegardes manuelles irrégulières ou politique absente'
@@ -4450,7 +4477,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:13.2:q1:c2
             value: 'Tests partiels occasionnels portant sur quelques fichiers isolés'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:13.2:q1:c3
             value: 'Aucun test de restauration jamais réalisé'
@@ -4489,7 +4516,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:13.3:q1:c2
             value: 'Partiellement, sauvegardes déportées mais connectées en permanence au réseau de production'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:13.3:q1:c3
             value: 'Non, sauvegardes vulnérables à une compromission globale (chiffrement simultané par ransomware)'
@@ -4527,7 +4554,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:13.4:q1:c2
             value: 'Partiellement, objectifs connus informellement sans validation métier formalisée'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:13.4:q1:c3
             value: 'Non, aucune définition formalisée des objectifs de DMIA et PDMA'
@@ -4602,7 +4629,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:13.6:q1:c2
             value: 'Plans d''urgence partiels ou documents non actualisés depuis plus de deux ans'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:13.6:q1:c3
             value: 'Inexistant : aucun plan formalisé de continuité ou de reprise d''activité'
@@ -4655,6 +4682,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:14
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 1
       ref_id: '14'
       name: "Objectif de s\xE9curit\xE9 14: R\xE9action aux crises d'origine cyber"
@@ -4692,7 +4720,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:14.1:q1:c2
             value: 'Dispositif informel : gestion de crise basée sur des réactions ad hoc sans procédure formalisée'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:14.1:q1:c3
             value: 'Inexistant : aucune organisation ni procédure de gestion de crise d''origine cyber'
@@ -4805,7 +4833,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:14.4:q1:c2
             value: 'Partiellement, coordonnées incomplètes ou non vérifiées récemment'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:14.4:q1:c3
             value: 'Non, aucun annuaire formalisé des tiers d''assistance en cas de crise'
@@ -4846,7 +4874,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:14.5:q1:c2
             value: 'Partiellement, débriefing informel sans rapport écrit ni suivi structuré des enseignements'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:14.5:q1:c3
             value: 'Non, aucun retour d''expérience formalisé'
@@ -4919,7 +4947,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:14.7:q1:c2
             value: 'Partiellement, fiches existantes mais non actualisées ou non diffusées'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:14.7:q1:c3
             value: 'Non, aucune fiche réflexe d''urgence formalisée'
@@ -4999,7 +5027,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:14.9:q1:c2
             value: 'Préparation partielle sans trames prédéfinies ni validation formelle des rôles'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:14.9:q1:c3
             value: 'Inexistante : aucune préparation de la communication en cas d''incident cyber majeur'
@@ -5046,6 +5074,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:15
       assessable: false
+      implementation_groups: ["EI", "EE"]
       depth: 1
       ref_id: '15'
       name: "Objectif de s\xE9curit\xE9 15: Exercices, tests et entrainements"
@@ -5082,7 +5111,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:15.1:q1:c2
             value: 'Exercices occasionnels ou réalisés il y a plus de deux ans'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:15.1:q1:c3
             value: 'Aucun exercice sur table jamais réalisé'
@@ -5165,7 +5194,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:15.3:q1:c2
             value: 'Partiellement, tests limités à des aspects techniques sans implication de la gouvernance'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:15.3:q1:c3
             value: 'Non, entraînements non représentatifs ou non réalisés'
@@ -5209,7 +5238,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:15.4:q1:c2
             value: 'Planification annuelle informelle sans engagement triennal'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:15.4:q1:c3
             value: 'Aucun programme pluriannuel d''exercices planifié'
@@ -5224,6 +5253,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:16
       assessable: false
+      implementation_groups: ["EE"]
       depth: 1
       ref_id: '16'
       name: "Objectif de s\xE9curit\xE9 16: Mise en \u0153uvre d'une approche par\
@@ -5268,7 +5298,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:16.1:q1:c2
             value: 'Démarche informelle ou gestion des risques opportuniste non outillée'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:16.1:q1:c3
             value: 'Inexistant : aucune gouvernance par les risques de sécurité numérique'
@@ -5314,7 +5344,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:16.2:q1:c2
             value: 'Analyses de risques partielles réalisées uniquement sur certains projets majeurs'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:16.2:q1:c3
             value: 'Inexistante : aucune analyse de risques documentée sur les systèmes d''information'
@@ -5355,7 +5385,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:16.3:q1:c2
             value: 'Partiellement, plan de traitement rédigé mais sans acceptation formelle des risques résiduels par la direction'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:16.3:q1:c3
             value: 'Non, aucune validation managériale des risques résiduels ni suivi du traitement'
@@ -5394,7 +5424,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:16.4:q1:c2
             value: 'Réexamen occasionnel sans périodicité définie'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:16.4:q1:c3
             value: 'Aucun réexamen : analyses jamais réévaluées après leur réalisation initiale'
@@ -5409,6 +5439,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:17
       assessable: false
+      implementation_groups: ["EE"]
       depth: 1
       ref_id: '17'
       name: "Objectif de s\xE9curit\xE9 17: Audit de la s\xE9curit\xE9 des syst\xE8\
@@ -5452,7 +5483,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:17.1:q1:c2
             value: 'Audits commandités au coup par coup sans programmation pluriannuelle'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:17.1:q1:c3
             value: 'Inexistant : aucun programme d''audit de sécurité'
@@ -5535,7 +5566,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:17.3:q1:c2
             value: 'Couverture partielle : seuls des tests d''intrusion ponctuels ou des audits documentaires sont menés'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:17.3:q1:c3
             value: 'Aucune typologie d''audit technique ou organisationnel mise en œuvre'
@@ -5613,7 +5644,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:17.5:q1:c2
             value: 'Remédiation partielle sans calendrier formel de correction des vulnérabilités identifiées'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:17.5:q1:c3
             value: 'Aucun plan d''actions : rapports d''audit classés sans remédiation effective'
@@ -5628,6 +5659,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:18
       assessable: false
+      implementation_groups: ["EE"]
       depth: 1
       ref_id: '18'
       name: "Objectif de s\xE9curit\xE9 18: S\xE9curisation de la configuration des\
@@ -5668,7 +5700,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:18.1:q1:c2
             value: 'Rationalisation partielle : outils superflus ou composants de test maintenus sur certains environnements de production'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:18.1:q1:c3
             value: 'Aucune restriction : logiciels et services installés sans contrôle de nécessité opérationnelle'
@@ -5742,7 +5774,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:18.3:q1:c2
             value: 'Durcissement partiel ou manuel sans socle de configuration standardisé'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:18.3:q1:c3
             value: 'Configurations par défaut des éditeurs conservées sans durcissement de sécurité'
@@ -5784,7 +5816,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:18.4:q1:c2
             value: 'Revue manuelle occasionnelle sans régularité garantie'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:18.4:q1:c3
             value: 'Aucune revue périodique des configurations de sécurité'
@@ -5799,6 +5831,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:19
       assessable: false
+      implementation_groups: ["EE"]
       depth: 1
       ref_id: '19'
       name: "Objectif de s\xE9curit\xE9 19: Administration des syst\xE8mes d'information\
@@ -5834,7 +5867,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:19.1:q1:c2
             value: 'Partiellement, réseau d''administration présent mais administration possible depuis le réseau bureautique'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:19.1:q1:c3
             value: 'Non, aucune séparation réseau pour les flux et opérations d''administration'
@@ -5936,7 +5969,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:19.4:q1:c2
             value: 'Partiellement, machine virtuelle dédiée sur un poste bureautique standard (séparation non étanche)'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:19.4:q1:c3
             value: 'Non, administration opérée directement depuis des postes bureautiques standard non dédiés'
@@ -6241,6 +6274,7 @@ objects:
     # ========================================================================
     - urn: urn:intuitem:risk:req_node:recyf:20
       assessable: false
+      implementation_groups: ["EE"]
       depth: 1
       ref_id: '20'
       name: "Objectif de s\xE9curit\xE9 20: Supervision de la s\xE9curit\xE9 des syst\xE8\
@@ -6281,7 +6315,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:20.1:q1:c2
             value: 'Supervision assurée aux heures ouvrées par des équipes d''exploitation non spécialisées en sécurité'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:20.1:q1:c3
             value: 'Inexistant : aucune équipe ni compétence dédiée à la supervision de sécurité'
@@ -6327,7 +6361,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:20.2:q1:c2
             value: 'Partiellement, règles de détection par défaut des éditeurs avec ajustements occasionnels'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:20.2:q1:c3
             value: 'Non, aucune actualisation des scénarios et règles de détection'
@@ -6408,7 +6442,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:20.4:q1:c2
             value: 'Collecte partielle limitée aux seuls pare-feux ou contrôleurs de domaine, sans centralisation globale'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:20.4:q1:c3
             value: 'Inexistante : journaux locaux non centralisés ou journalisation désactivée'
@@ -6448,7 +6482,7 @@ objects:
           - urn: urn:intuitem:risk:req_node:recyf:20.5:q1:c2
             value: 'Partiellement, horodatage sans source NTP fiable ou durée de rétention insuffisante (< 3 mois)'
             add_score: 50
-            compute_result: true
+            compute_result: false
             color: '#fd7e14'
           - urn: urn:intuitem:risk:req_node:recyf:20.5:q1:c3
             value: 'Non, pas de synchronisation temporelle ni de rétention garantie des journaux'

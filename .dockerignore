@@ -1,0 +1,13 @@
+.git
+.gitignore
+.vscode
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+# Never bake local developer API tokens into container images
+keys.py
+# Mount backups as a runtime volume instead of baking into the image
+backups/
+*.md

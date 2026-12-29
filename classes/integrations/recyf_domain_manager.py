@@ -236,10 +236,14 @@ class ReCyFDomainManager:
                 if assignee_id:
                     payload_p["default_assignee"] = [assignee_id]
                 p_res = utils.get_return("/api/perimeters/", method="POST", payload=payload_p)
+                if p_res is None or (isinstance(p_res, dict) and p_res.get("error")):
+                    raise RuntimeError(f"Failed to create perimeter '{p_name}': {p_res}")
                 perimeter_dict.reload()
                 p_id = self._find_perimeter_in_folder(perimeter_dict, p_name, folder_id)
                 if not p_id and isinstance(p_res, dict):
                     p_id = p_res.get("id")
+                if not p_id:
+                    raise RuntimeError(f"Failed to resolve created perimeter ID for '{p_name}'")
             else:
                 p_id = existing_p
                 utils.log(f"Perimeter already exists: '{p_name}' (ID: {p_id})")
@@ -259,10 +263,14 @@ class ReCyFDomainManager:
                 if assignee_id:
                     payload_a["owner"] = [assignee_id]
                 a_res = utils.get_return("/api/assets/", method="POST", payload=payload_a)
+                if a_res is None or (isinstance(a_res, dict) and a_res.get("error")):
+                    raise RuntimeError(f"Failed to create asset '{a_name}': {a_res}")
                 asset_dict.reload()
                 a_id = self._find_asset_in_folder(asset_dict, a_name, folder_id)
                 if not a_id and isinstance(a_res, dict):
                     a_id = a_res.get("id")
+                if not a_id:
+                    raise RuntimeError(f"Failed to resolve created asset ID for '{a_name}'")
             else:
                 a_id = existing_a
                 utils.log(f"Asset already exists: '{a_name}' (ID: {a_id})")

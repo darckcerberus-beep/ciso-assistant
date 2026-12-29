@@ -10,7 +10,14 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from classes.controls.applied import AppliedControl
-from classes.controls.security_exception import SecurityException, SecurityExceptionDict
+from classes.controls.security_exception import (
+    HIGH_RISK_ACCEPTANCE_THRESHOLD,
+    SecurityException,
+    SecurityExceptionDict,
+    is_high_or_critical_risk_level,
+    parse_risk_level,
+)
+from classes.core.risk_acceptance import RiskAcceptanceDict
 from classes.examples_manager import ExamplesManager
 
 try:
@@ -480,6 +487,499 @@ class TestEsbPhasedEnforcementSbDGates(unittest.TestCase):
         )
         self.assertEqual(resp_upd.status_code, 200)
         self.assertTrue(resp_upd.get_json()["updated"])
+
+    def test_create_design_security_exception_updates_existing_non_closed_same_name_for_same_control(self):
+        mgr, mock_data, app_name = self._build_mock_esb_env(
+            exceptions_list=[{
+                "id": "exc-existing",
+                "name": "Phased Rollout Exception: Enforce M2M",
+                "folder": {"id": "folder-1"},
+                "status": "in_review",
+                "expiration_date": "2027-06-30",
+                "description": "Initial draft",
+                "applied_controls": ["ctrl-enf"],
+                "requirement_assessments": ["ra-m2m"],
+                "assets": ["asset-esb"],
+            }]
+        )
+
+        def _fake_api(endpoint, method="GET", payload=None, **kwargs):
+            if endpoint == "/api/security-exceptions/exc-existing/" and method == "PATCH":
+                return {
+                    "id": "exc-existing",
+                    "name": "Phased Rollout Exception: Enforce M2M",
+                    "folder": {"id": "folder-1"},
+                    "status": payload["status"],
+                    "expiration_date": payload["expiration_date"],
+                    "description": payload["description"],
+                    "applied_controls": payload["applied_controls"],
+                }
+            raise AssertionError(f"Unexpected API call: {method} {endpoint}")
+
+        with patch("classes.controls.security_exception.utils.get_return", side_effect=_fake_api):
+            res = mgr.create_design_security_exception(
+                app_name=app_name,
+                name="Phased Rollout Exception: Enforce M2M",
+                control_ids=["ctrl-enf"],
+                expiration_date="2027-08-15",
+                description="Approved compensating controls",
+                status="approved",
+                evaluate_after=False,
+            )
+
+        self.assertFalse(res["created"])
+        self.assertTrue(res["updated"])
+        self.assertEqual(res["security_exception"]["id"], "exc-existing")
+        self.assertEqual(res["security_exception"]["status"], "approved")
+        self.assertEqual(res["security_exception"]["expiration_date"], "2027-08-15")
+
+    def test_create_design_security_exception_disambiguates_name_when_closed_or_other_control_exists(self):
+        mgr, _, app_name = self._build_mock_esb_env(
+            exceptions_list=[{
+                "id": "exc-old",
+                "name": "Phased Rollout Exception: Enforce M2M",
+                "folder": {"id": "folder-1"},
+                "status": "expired",
+                "expiration_date": "2026-12-31",
+                "description": "Old expired waiver",
+                "applied_controls": ["ctrl-enf"],
+            }]
+        )
+        posted_names = []
+
+        def _fake_api(endpoint, method="GET", payload=None, **kwargs):
+            if endpoint == "/api/security-exceptions/" and method == "POST":
+                posted_names.append(payload["name"])
+                return {
+                    "id": "exc-new",
+                    "name": payload["name"],
+                    "folder": {"id": "folder-1"},
+                    "status": payload["status"],
+                    "expiration_date": payload["expiration_date"],
+                    "description": payload["description"],
+                    "applied_controls": payload["applied_controls"],
+                }
+            raise AssertionError(f"Unexpected API call: {method} {endpoint}")
+
+        with patch("classes.controls.security_exception.utils.get_return", side_effect=_fake_api):
+            res = mgr.create_design_security_exception(
+                app_name=app_name,
+                name="Phased Rollout Exception: Enforce M2M",
+                control_ids=["ctrl-enf"],
+                expiration_date="2027-06-30",
+                description="Renewed waiver",
+                status="approved",
+                evaluate_after=False,
+            )
+
+        self.assertTrue(res["created"])
+        self.assertFalse(res["updated"])
+        self.assertEqual(posted_names, ["Phased Rollout Exception: Enforce M2M (2027-06-30)"])
+
+    def test_create_design_security_exception_retries_on_api_400_duplicate_scope_name(self):
+        mgr, _, app_name = self._build_mock_esb_env(exceptions_list=[])
+        posted_names = []
+
+        def _fake_api(endpoint, method="GET", payload=None, **kwargs):
+            if endpoint == "/api/security-exceptions/" and method == "POST":
+                posted_names.append(payload["name"])
+                if len(posted_names) == 1:
+                    return {
+                        "error": 400,
+                        "details": {
+                            "name": f"{payload['name']} is already used in this scope. Please choose another value."
+                        },
+                    }
+                return {
+                    "id": "exc-retried",
+                    "name": payload["name"],
+                    "folder": {"id": "folder-1"},
+                    "status": payload["status"],
+                    "expiration_date": payload["expiration_date"],
+                    "description": payload["description"],
+                    "applied_controls": payload["applied_controls"],
+                }
+            raise AssertionError(f"Unexpected API call: {method} {endpoint}")
+
+        with patch("classes.controls.security_exception.utils.get_return", side_effect=_fake_api):
+            res = mgr.create_design_security_exception(
+                app_name=app_name,
+                name="Phased Rollout Exception: Enforce M2M",
+                control_ids=["ctrl-enf"],
+                expiration_date="2027-06-30",
+                description="Compensating controls",
+                status="approved",
+                evaluate_after=False,
+            )
+
+        self.assertTrue(res["created"])
+        self.assertEqual(
+            posted_names,
+            [
+                "Phased Rollout Exception: Enforce M2M",
+                "Phased Rollout Exception: Enforce M2M (2027-06-30)",
+            ],
+        )
+
+    def test_hydrate_reverse_links_restores_applied_controls_and_ras_from_read_serializer(self):
+        # Simulate CISO Assistant v4.4+ SecurityExceptionReadSerializer omitting applied_controls / requirement_assessments
+        exc_dict = SecurityExceptionDict(
+            exceptions_list=[{
+                "id": "exc-1",
+                "name": "Phased Rollout Exception: SAST/DAST",
+                "status": "approved",
+                "expiration_date": "2027-03-31",
+                "description": "Not in place company-wide yet",
+                "associated_objects_count": 2,
+            }]
+        )
+        self.assertEqual(exc_dict.get_exceptions_for_control("ctrl-1"), [])
+
+        ctrl = AppliedControl({
+            "id": "ctrl-1",
+            "name": "Automate SAST and DAST",
+            "status": "to_do",
+            "security_exceptions": [{"id": "exc-1", "str": "Phased Rollout Exception: SAST/DAST"}],
+        })
+        ac_dict = MagicMock()
+        ac_dict.get_controls.return_value = {"ctrl-1": ctrl}
+
+        ra = MagicMock()
+        ra.get_id.return_value = "ra-1"
+        ra.get_requirement_json.return_value = {
+            "id": "ra-1",
+            "security_exceptions": [{"id": "exc-1", "str": "Phased Rollout Exception: SAST/DAST"}],
+        }
+        ca_dict = MagicMock()
+        ca_dict.requirement_assessments.get_requirement_assessments.return_value = {"ra-1": ra}
+
+        exc_dict.hydrate_reverse_links(applied_control_dict=ac_dict, compliance_assessment_dict=ca_dict)
+
+        matched = exc_dict.get_exceptions_for_control("ctrl-1")
+        self.assertEqual(len(matched), 1)
+        self.assertEqual(matched[0].get_id(), "exc-1")
+        self.assertEqual(matched[0].get_applied_control_ids(), ["ctrl-1"])
+        self.assertEqual(matched[0].get_requirement_assessment_ids(), ["ra-1"])
+        self.assertTrue(matched[0].is_active_waiver(as_of_date="2026-12-29"))
+
+    def test_security_exception_dict_resolves_missing_links_via_filtered_endpoints(self):
+        def _fake_get_all(endpoint, force_reload=False, **kwargs):
+            if endpoint == "/api/security-exceptions/":
+                return [{
+                    "id": "exc-live-1",
+                    "name": "Phased Rollout Exception: SAST/DAST",
+                    "status": "approved",
+                    "expiration_date": "2027-03-31",
+                    "description": "Not in place company-wide yet",
+                    "associated_objects_count": 2,
+                }]
+            if endpoint == "/api/applied-controls/?security_exceptions=exc-live-1":
+                return [{"id": "ctrl-live-1", "name": "Automate SAST and DAST"}]
+            if endpoint == "/api/requirement-assessments/?security_exceptions=exc-live-1":
+                return [{"id": "ra-live-1"}]
+            return []
+
+        with patch("classes.controls.security_exception.utils.get_all_results", side_effect=_fake_get_all):
+            exc_dict = SecurityExceptionDict()
+
+        matched = exc_dict.get_exceptions_for_control("ctrl-live-1")
+        self.assertEqual(len(matched), 1)
+        self.assertEqual(matched[0].get_id(), "exc-live-1")
+        self.assertEqual(matched[0].get_applied_control_ids(), ["ctrl-live-1"])
+        self.assertEqual(matched[0].get_requirement_assessment_ids(), ["ra-live-1"])
+        self.assertTrue(matched[0].is_active_waiver(as_of_date="2026-12-29"))
+
+    def test_delete_security_exception_and_remove_application_cleans_up_exceptions(self):
+        exc_dict = SecurityExceptionDict(
+            exceptions_list=[
+                {
+                    "id": "exc-app-ctrl",
+                    "name": "Phased Rollout Exception: Enforce M2M",
+                    "status": "approved",
+                    "applied_controls": ["ctrl-enf"],
+                    "assets": [],
+                },
+                {
+                    "id": "exc-app-asset",
+                    "name": "Legacy Exception",
+                    "status": "approved",
+                    "applied_controls": [],
+                    "assets": ["asset-esb"],
+                },
+                {
+                    "id": "exc-other-app",
+                    "name": "Phased Rollout Exception: Something on OtherApp",
+                    "status": "approved",
+                    "applied_controls": ["ctrl-other"],
+                    "assets": ["asset-other"],
+                },
+            ]
+        )
+
+        deleted_urls = []
+
+        def _fake_delete(endpoint, method="GET", **kwargs):
+            if method == "DELETE":
+                deleted_urls.append(endpoint)
+                return True
+            return {}
+
+        mgr, mock_data, app_name = self._build_mock_esb_env()
+        mock_data["security_exception_dict"] = exc_dict
+        mock_data["entity_dict"] = MagicMock(get_id_from_name=MagicMock(return_value=None))
+        mock_data["entity_assessment_dict"] = MagicMock(get_entity_assessments=MagicMock(return_value=[]))
+        mock_data["entity_representative_dict"] = MagicMock()
+        mock_data["findings_assessment_dict"] = None
+        mock_data["finding_dict"] = None
+        mock_data["task_template_dict"] = None
+        mock_data["risk_acceptance_dict"] = None
+        mock_data["asset_dict"].get_asset_id_from_perimeter_name.return_value = "asset-esb"
+        mock_data["asset_dict"].delete_asset.return_value = True
+        mock_data["perimeter_dict"].delete_perimeter.return_value = True
+        mock_data["applied_control_dict"].delete_applied_control.return_value = True
+        mock_data["compliance_assessment_dict"].delete_compliance_assessment.return_value = True
+        mock_data["risk_assessment_dict"].delete_risk_assessment.return_value = True
+        mock_data["risk_scenario_dict"].delete_scenarios_for_risk_assessment.return_value = 0
+
+        with patch("classes.controls.security_exception.utils.get_return", side_effect=_fake_delete):
+            res = mgr.remove_example_application(app_name)
+
+        self.assertEqual(res["security_exceptions_deleted"], 2)
+        self.assertEqual(
+            sorted(deleted_urls),
+            [
+                "/api/security-exceptions/exc-app-asset/",
+                "/api/security-exceptions/exc-app-ctrl/",
+            ],
+        )
+        self.assertNotIn("exc-app-ctrl", exc_dict.get_security_exceptions())
+        self.assertNotIn("exc-app-asset", exc_dict.get_security_exceptions())
+        self.assertIn("exc-other-app", exc_dict.get_security_exceptions())
+
+    def test_parse_risk_level_and_high_risk_threshold_helpers(self):
+        self.assertEqual(HIGH_RISK_ACCEPTANCE_THRESHOLD, 3)
+        self.assertEqual(parse_risk_level(1), 1)
+        self.assertEqual(parse_risk_level(2), 2)
+        self.assertEqual(parse_risk_level(3), 3)
+        self.assertEqual(parse_risk_level(4), 4)
+        self.assertEqual(parse_risk_level("Medium"), 2)
+        self.assertEqual(parse_risk_level("High"), 3)
+        self.assertEqual(parse_risk_level("Critical"), 4)
+        # CISO Assistant 0-based matrix dicts with semantic names
+        self.assertEqual(parse_risk_level({"id": 0, "name": "Low"}), 1)
+        self.assertEqual(parse_risk_level({"id": 1, "name": "Medium"}), 2)
+        self.assertEqual(parse_risk_level({"id": 2, "name": "High"}), 3)
+        self.assertEqual(parse_risk_level({"id": 3, "name": "Critical"}), 4)
+        self.assertIsNone(parse_risk_level(None))
+
+        self.assertFalse(is_high_or_critical_risk_level(1))
+        self.assertFalse(is_high_or_critical_risk_level({"id": 1, "name": "Medium"}))
+        self.assertTrue(is_high_or_critical_risk_level(3))
+        self.assertTrue(is_high_or_critical_risk_level({"id": 2, "name": "High"}))
+        # Fail-safe: unknown risk level requires formal acceptance
+        self.assertTrue(is_high_or_critical_risk_level(None))
+
+    def test_low_medium_interim_risk_delegated_under_approved_security_exception(self):
+        """Low/Medium open interim Risk Scenario linked to an approved time-bound Security Exception
+        is temporarily accepted under CISO delegated appetite without requiring a separate RiskAcceptance."""
+        approved_exc = {
+            "id": "exc-med",
+            "name": "ESB Phased M2M Rollout (Medium Risk)",
+            "status": "approved",
+            "severity": 2,
+            "expiration_date": "2027-06-30",
+            "description": "VLAN segmentation + IP allow-listing while legacy apps migrate.",
+            "applied_controls": ["ctrl-enf"],
+            "requirement_assessments": ["ra-m2m"],
+            "assets": ["asset-esb"],
+        }
+        existing_scenarios = {
+            "sc-med": {
+                "id": "sc-med",
+                "name": "Unauthorized access or lateral movement via unauthenticated M2M / ESB endpoints",
+                "risk_assessment": {"id": "risk-a-esb"},
+                "treatment": "open",
+                "current_level": {"id": 1, "name": "Medium"},
+                "existing_applied_controls": [{"id": "ctrl-cap"}],
+                "applied_controls": [{"id": "ctrl-enf"}],
+            }
+        }
+        mgr, _, app_name = self._build_mock_esb_env(
+            enforcement_eta="2027-06-01",
+            exceptions_list=[approved_exc],
+            existing_scenarios=existing_scenarios,
+        )
+        res = mgr.check_go_live_readiness(app_name, as_of_date="2027-01-15")
+        self.assertTrue(res["ready"])
+        self.assertEqual(res["gate_status"], "conditional")
+        self.assertEqual(len(res["delegated_exception_risk_scenarios"]), 1)
+        self.assertEqual(len(res["high_risk_waived_scenarios_requiring_acceptance"]), 0)
+        self.assertEqual(len(res["unaccepted_risk_scenarios"]), 0)
+        self.assertTrue(res["accepted_risk_scenarios"][0]["accepted_via_security_exception"])
+        self.assertFalse(res["accepted_risk_scenarios"][0]["requires_formal_risk_acceptance"])
+        self.assertTrue(any("Delegated Temporary Risk Acceptance" in w for w in res["warnings"]))
+        # Security exception summary reflects delegated temp acceptance & linked scenario
+        self.assertEqual(len(res["security_exceptions"][0]["linked_risk_scenarios"]), 1)
+        self.assertTrue(res["security_exceptions"][0]["delegated_temp_acceptance"])
+        self.assertFalse(res["security_exceptions"][0]["requires_formal_risk_acceptance"])
+
+    def test_high_critical_interim_risk_requires_formal_risk_acceptance_and_checks_expiry_alignment(self):
+        """High/Critical open interim Risk Scenario linked to a Security Exception blocks Go-Live
+        until paired with a formal business RiskAcceptance, and warns if RA expiry doesn't cover exception expiry."""
+        approved_exc = {
+            "id": "exc-high",
+            "name": "ESB Phased M2M Rollout (High Risk)",
+            "status": "approved",
+            "severity": 3,
+            "expiration_date": "2027-06-30",
+            "description": "VLAN segmentation + SIEM alerting during migration.",
+            "applied_controls": ["ctrl-enf"],
+            "requirement_assessments": ["ra-m2m"],
+            "assets": ["asset-esb"],
+        }
+        existing_scenarios = {
+            "sc-high": {
+                "id": "sc-high",
+                "name": "Unauthorized access or lateral movement via unauthenticated M2M / ESB endpoints",
+                "risk_assessment": {"id": "risk-a-esb"},
+                "treatment": "open",
+                "current_level": 3,
+                "existing_applied_controls": ["ctrl-cap"],
+                "applied_controls": ["ctrl-enf"],
+            }
+        }
+        mgr, mock_data, app_name = self._build_mock_esb_env(
+            enforcement_eta="2027-06-01",
+            exceptions_list=[approved_exc],
+            existing_scenarios=existing_scenarios,
+        )
+
+        # 1. Without a formal RiskAcceptance -> blocked with explicit High/Critical blocker
+        blocked = mgr.check_go_live_readiness(app_name, as_of_date="2027-01-15")
+        self.assertFalse(blocked["ready"])
+        self.assertEqual(blocked["gate_status"], "blocked")
+        self.assertEqual(len(blocked["high_risk_waived_scenarios_requiring_acceptance"]), 1)
+        self.assertEqual(len(blocked["delegated_exception_risk_scenarios"]), 0)
+        self.assertTrue(blocked["unaccepted_risk_scenarios"][0]["requires_formal_risk_acceptance"])
+        self.assertTrue(any("exceed CISO delegated appetite" in b for b in blocked["blockers"]))
+        self.assertTrue(blocked["security_exceptions"][0]["requires_formal_risk_acceptance"])
+
+        # 2. With an active RiskAcceptance whose expiry_date is earlier than exception expiration -> ready + alignment warning
+        mock_data["risk_acceptance_dict"] = RiskAcceptanceDict(
+            acceptances_list=[
+                {
+                    "id": "ra-short",
+                    "name": "Short Temp Risk Acceptance",
+                    "state": "accepted",
+                    "expiry_date": "2027-03-31",
+                    "risk_scenarios": ["sc-high"],
+                }
+            ]
+        )
+        warned = mgr.check_go_live_readiness(app_name, as_of_date="2027-01-15")
+        self.assertTrue(warned["ready"])
+        self.assertEqual(warned["gate_status"], "conditional")
+        self.assertEqual(len(warned["risk_acceptance_expiry_mismatches"]), 1)
+        self.assertTrue(any("Expiry Alignment" in w for w in warned["warnings"]))
+
+        # 3. With matching RiskAcceptance expiry_date (>= exception expiration) -> clean conditional Go-Live
+        mock_data["risk_acceptance_dict"] = RiskAcceptanceDict(
+            acceptances_list=[
+                {
+                    "id": "ra-aligned",
+                    "name": "Aligned Temp Risk Acceptance",
+                    "state": "accepted",
+                    "expiry_date": "2027-06-30",
+                    "risk_scenarios": ["sc-high"],
+                }
+            ]
+        )
+        aligned = mgr.check_go_live_readiness(app_name, as_of_date="2027-01-15")
+        self.assertTrue(aligned["ready"])
+        self.assertEqual(aligned["gate_status"], "conditional")
+        self.assertEqual(len(aligned["risk_acceptance_expiry_mismatches"]), 0)
+        self.assertFalse(any("Expiry Alignment" in w for w in aligned["warnings"]))
+
+    def test_unevaluated_p1_waived_control_blocks_while_p3_warns(self):
+        """A P1/P2 waived control with no interim Risk Scenario blocks Go-Live until evaluated."""
+        approved_exc = {
+            "id": "exc-p1",
+            "name": "ESB Phased M2M Rollout",
+            "status": "approved",
+            "expiration_date": "2027-06-30",
+            "description": "Compensating VLAN ACLs.",
+            "applied_controls": ["ctrl-enf"],
+        }
+        mgr, _, app_name = self._build_mock_esb_env(
+            enforcement_eta="2027-06-01",
+            enforcement_priority=1,
+            exceptions_list=[approved_exc],
+            existing_scenarios={},
+        )
+        res_p1 = mgr.check_go_live_readiness(app_name, as_of_date="2027-01-15")
+        self.assertFalse(res_p1["ready"])
+        self.assertTrue(any("P1/P2 Security-Exception-waived control(s) have no interim Risk Scenario" in b for b in res_p1["blockers"]))
+
+    def test_create_design_security_exception_auto_pairs_risk_acceptance_for_high_risk(self):
+        """When auto_create_risk_acceptance=True and linked interim scenario is High/Critical,
+        create_design_security_exception automatically creates a paired time-bound Risk Acceptance."""
+        existing_scenarios = {
+            "sc-high": {
+                "id": "sc-high",
+                "name": "Unauthorized access or lateral movement via unauthenticated M2M / ESB endpoints",
+                "risk_assessment": {"id": "risk-a-esb"},
+                "treatment": "open",
+                "current_level": 3,
+                "applied_controls": ["ctrl-enf"],
+            }
+        }
+        mgr, mock_data, app_name = self._build_mock_esb_env(
+            enforcement_eta="2027-06-01",
+            exceptions_list=[],
+            existing_scenarios=existing_scenarios,
+        )
+        mock_data["risk_acceptance_dict"] = RiskAcceptanceDict(acceptances_list=[])
+        mgr.evaluate_design_phase_controls = MagicMock(return_value={"waived_scenarios": ["sc-high"]})
+        mgr.create_risk_acceptance = MagicMock(
+            return_value={"created": True, "risk_acceptance": {"id": "ra-auto", "expiry_date": "2027-06-30"}}
+        )
+
+        def _fake_post(endpoint, method="GET", payload=None, **kwargs):
+            if endpoint == "/api/security-exceptions/" and method == "POST":
+                return {
+                    "id": "exc-new",
+                    "name": payload["name"],
+                    "folder": {"id": "folder-1"},
+                    "status": payload["status"],
+                    "expiration_date": payload["expiration_date"],
+                    "description": payload["description"],
+                    "applied_controls": payload["applied_controls"],
+                }
+            raise AssertionError(f"Unexpected API call: {method} {endpoint}")
+
+        with patch("classes.controls.security_exception.utils.get_return", side_effect=_fake_post):
+            res = mgr.create_design_security_exception(
+                app_name=app_name,
+                name="ESB High-Risk Phased Waiver",
+                control_ids=["ctrl-enf"],
+                expiration_date="2027-06-30",
+                description="VLAN isolation + SIEM monitoring.",
+                status="approved",
+                evaluate_after=True,
+                auto_create_risk_acceptance=True,
+                risk_approver_email="exec@company.com",
+            )
+
+        self.assertTrue(res["requires_formal_risk_acceptance"])
+        self.assertFalse(res["delegated_temp_acceptance"])
+        self.assertEqual(len(res["linked_risk_scenarios"]), 1)
+        self.assertIsNotNone(res["risk_acceptance"])
+        mgr.create_risk_acceptance.assert_called_once()
+        ra_kwargs = mgr.create_risk_acceptance.call_args.kwargs
+        self.assertEqual(ra_kwargs["scenario_ids"], ["sc-high"])
+        self.assertEqual(ra_kwargs["expiry_date"], "2027-06-30")
+        self.assertEqual(ra_kwargs["approver_email"], "exec@company.com")
+        self.assertTrue(ra_kwargs["submit"])
 
 
 if __name__ == "__main__":

@@ -204,11 +204,16 @@ class BackgroundTaskManager:
 
         with self._lock:
             self.tasks[task_id] = task_info
-            # Prune old tasks if exceeding history
-            if len(self.tasks) > self.max_history:
-                oldest_id = next(iter(self.tasks))
-                if oldest_id != task_id and self.tasks[oldest_id]["status"] in ("completed", "failed", "cancelled"):
-                    del self.tasks[oldest_id]
+            # Prune old completed/failed/cancelled tasks if exceeding history
+            while len(self.tasks) > self.max_history:
+                pruned = False
+                for oldest_id in list(self.tasks):
+                    if oldest_id != task_id and self.tasks[oldest_id]["status"] in ("completed", "failed", "cancelled"):
+                        del self.tasks[oldest_id]
+                        pruned = True
+                        break
+                if not pruned:
+                    break
 
             active = self._current_task_id is not None
             pos = len(self._queue.queue) + (1 if active else 0)
@@ -265,24 +270,30 @@ class BackgroundTaskManager:
         root_logger = logging.getLogger()
         root_logger.addHandler(log_handler)
 
+        final_status = "failed"
         try:
             with contextlib.redirect_stdout(stream_writer), contextlib.redirect_stderr(stream_writer):
                 res = func(*args, **kwargs)
             task_info["result"] = res
-            task_info["status"] = "completed"
+            final_status = "completed"
             append_log(f"=== Successfully completed: {name} ===")
         except Exception as e:
             task_info["error"] = str(e)
-            task_info["status"] = "failed"
+            final_status = "failed"
             append_log(f"[ERROR] Task failed: {e}")
             LOGGER.exception("Task %s failed", task_id)
         finally:
             stream_writer.flush()
             root_logger.removeHandler(log_handler)
-            task_info["finished_at"] = datetime.now(timezone.utc).isoformat()
+            finished_iso = datetime.now(timezone.utc).isoformat()
             with self._lock:
+                task_info["status"] = final_status
+                task_info["finished_at"] = finished_iso
                 if self._current_task_id == task_id:
                     self._current_task_id = None
+            for cb in list(getattr(self, "_on_complete_callbacks", [])):
+                with contextlib.suppress(Exception):
+                    cb(task_id, final_status)
 
     def _get_queue_position_unlocked(self, task_id: str) -> int | None:
         """Internal helper to calculate queue position when self._lock is already held."""
@@ -346,11 +357,13 @@ class BackgroundTaskManager:
                 except (queue.Empty, IndexError):
                     break
                 if item is None:
+                    self._queue.task_done()
                     retained_items.append(item)
                     continue
                 task_id = item[0]
                 task_info = self.tasks.get(task_id)
                 if task_info and not self.can_access_task(task_info, viewer_id=viewer_id, is_admin=is_admin):
+                    self._queue.task_done()
                     retained_items.append(item)
                     continue
                 if task_info and task_info["status"] == "queued":
@@ -444,6 +457,10 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         auth_mode = "auto"
     app.config["AUTH_MODE"] = auth_mode
 
+    if "TRUST_PROXY_HOST" not in app.config:
+        env_trust = os.getenv("ORCHESTRATOR_TRUST_PROXY_HOST", "").strip().lower()
+        app.config["TRUST_PROXY_HOST"] = env_trust in ("1", "true", "yes", "on")
+
     if manager is None:
         manager = app.config.get("manager") or ExamplesManager()
     app.manager = manager
@@ -465,6 +482,11 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         "api_framework_load": {"POST"},
         "api_framework_unload": {"POST"},
         "api_sbd_governance_mode": {"POST"},
+        "api_remove": {"POST"},
+        "api_run_pipeline": {"POST"},
+        "api_model_import": {"POST"},
+        "api_provision_all": {"POST"},
+        "api_risk_approvers": {"POST"},
     }
 
     def _get_safe_api_prefix() -> str:
@@ -505,15 +527,15 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         if api_prefix:
             next_path = f"{api_prefix}/"
             return f"/login?next={urllib.parse.quote(next_path, safe='')}"
-        return f"{utils.BASE_URL.rstrip('/')}/login"
+        return f"{utils.get_public_base_url().rstrip('/')}/login"
 
     def _build_logout_url(api_prefix: str) -> str:
         if api_prefix:
             return "/logout"
-        return f"{utils.BASE_URL.rstrip('/')}/logout"
+        return f"{utils.get_public_base_url().rstrip('/')}/logout"
 
     def _render_signin_required_html(login_url: str, message: str, status_code: int = 401) -> Response:
-        ciso_orch_url = f"{utils.BASE_URL.rstrip('/')}/orchestrator/"
+        ciso_orch_url = f"{utils.get_public_base_url().rstrip('/')}/orchestrator/"
         safe_msg = html_lib.escape(message)
         safe_login = html_lib.escape(login_url, quote=True)
         safe_orch = html_lib.escape(ciso_orch_url, quote=True)
@@ -583,6 +605,9 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         g.auth_token_reset = None
         g.auth_context = None
 
+        if request.path in ("/health", "/api/health"):
+            return None
+
         mode = app.config.get("AUTH_MODE", "auto")
         login_url = _build_login_url(api_prefix)
         is_api_route = request.path.startswith("/api/")
@@ -603,12 +628,17 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                         return jsonify({"error": "Cross-site request rejected (CSRF protection)."}), 403
                     origin_hdr = (request.headers.get("Origin") or request.headers.get("Referer") or "").strip()
                     if origin_hdr:
+                        if origin_hdr.lower() == "null":
+                            return jsonify({"error": "Cross-origin null Origin rejected (CSRF protection)."}), 403
                         parsed_origin = urllib.parse.urlparse(origin_hdr)
                         origin_host = (parsed_origin.netloc or "").lower()
-                        expected_host = (
-                            request.headers.get("X-Forwarded-Host") or request.host or ""
-                        ).split(",")[0].strip().lower()
-                        if origin_host and expected_host and origin_host != expected_host:
+                        if app.config.get("TRUST_PROXY_HOST"):
+                            expected_host = (
+                                request.headers.get("X-Forwarded-Host") or request.host or ""
+                            ).split(",")[0].strip().lower()
+                        else:
+                            expected_host = (request.host or "").split(",")[0].strip().lower()
+                        if not origin_host or (expected_host and origin_host != expected_host):
                             return jsonify({"error": "Cross-origin request rejected (CSRF protection)."}), 403
                 g.auth_context = ctx
                 g.auth_token_reset = utils.set_auth_context(ctx)
@@ -674,8 +704,17 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         return response
 
     # -----------------------------------------------------------------------
-    # Authentication Inspection & Logout Endpoints
+    # Healthcheck & Authentication Inspection / Logout Endpoints
     # -----------------------------------------------------------------------
+
+    @app.route("/health")
+    @app.route("/api/health")
+    def health():
+        """Unauthenticated liveness endpoint for Docker healthchecks and reverse proxies."""
+        return jsonify({
+            "status": "ok",
+            "auth_mode": app.config.get("AUTH_MODE", "auto"),
+        })
 
     @app.route("/api/auth/me")
     def api_auth_me():
@@ -717,7 +756,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         user_info = _current_user_public_dict()
         return render_template(
             "index.html",
-            base_url=utils.BASE_URL,
+            base_url=utils.get_public_base_url(),
             target_folder=getattr(manager, "folder_name", None) or EXAMPLE_FOLDER_NAME,
             api_prefix=api_prefix,
             current_user=user_info,
@@ -741,6 +780,22 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                 _status_cache.clear()
             else:
                 _status_cache.pop(scope, None)
+
+    if not hasattr(TASK_MANAGER, "_on_complete_callbacks"):
+        TASK_MANAGER._on_complete_callbacks = []
+    TASK_MANAGER._on_complete_callbacks.append(lambda _tid, _st: invalidate_status_cache(all_users=True))
+
+    def _resolve_workspace_yaml_path(raw_path: Any) -> tuple[Path | None, str | None]:
+        """Validate that raw_path is a string confined within YML/ or test_data/."""
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            return None, "Invalid 'yaml_path': expected a non-empty string."
+        workspace_root = Path.cwd().resolve()
+        allowed_roots = [(workspace_root / "YML").resolve(), (workspace_root / "test_data").resolve()]
+        candidate = Path(raw_path.strip())
+        resolved = (candidate if candidate.is_absolute() else (workspace_root / candidate)).resolve()
+        if not any(resolved.is_relative_to(root) for root in allowed_roots):
+            return None, "Path must be located inside the workspace YML/ or test_data/ directory."
+        return resolved, None
 
     @app.route("/api/status")
     def api_status():
@@ -767,7 +822,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             return jsonify({
                 "connected": False,
                 "message": conn_msg,
-                "base_url": utils.BASE_URL,
+                "base_url": utils.get_public_base_url(),
                 "folder_name": target_folder,
                 "current_user": user_info,
                 "applications": [],
@@ -828,7 +883,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         payload = {
             "connected": True,
             "message": conn_msg,
-            "base_url": utils.BASE_URL,
+            "base_url": utils.get_public_base_url(),
             "folder_name": target_folder,
             "current_user": user_info,
             "applications": status_list,
@@ -856,7 +911,11 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     def api_domains():
         """Retrieve or create organizational domains/folders in CISO Assistant."""
         if request.method == "POST":
-            payload = request.get_json() or {}
+            payload = request.get_json(silent=True)
+            if payload is None:
+                payload = {}
+            if not isinstance(payload, dict):
+                return jsonify({"error": "Invalid JSON body: expected an object."}), 400
             name = (payload.get("name") or "").strip()
             description = (payload.get("description") or "").strip() or None
             parent_domain = (payload.get("parent_domain") or "").strip() or None
@@ -997,7 +1056,12 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     @app.route("/api/tasks/<task_id>")
     def api_task_status(task_id: str):
         """Get status and logs for a specific task."""
-        offset = int(request.args.get("offset", 0))
+        try:
+            offset = int(request.args.get("offset", 0))
+            if offset < 0:
+                raise ValueError("offset must be >= 0")
+        except (ValueError, TypeError):
+            return jsonify({"error": "Invalid 'offset' query parameter; expected a non-negative integer."}), 400
         viewer_id, is_admin = _current_viewer()
         info = TASK_MANAGER.get_task(task_id, viewer_id=viewer_id, is_admin=is_admin)
         if not info:
@@ -1407,37 +1471,46 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
 
         # Determine answers YAML file path if applicable
         resolved_yaml = None
+        temp_yaml_to_cleanup = None
         if answers_source == "profile" and profile_id:
             ex_app = manager.find_example_application(profile_id)
             if ex_app and ex_app.get("yaml_path"):
                 resolved_yaml = ex_app["yaml_path"]
         elif answers_source == "custom":
             if custom_yaml_content:
-                scratch_dir = Path("test_data")
-                scratch_dir.mkdir(parents=True, exist_ok=True)
-                temp_file = scratch_dir / f"custom_{int(time.time())}_{uuid.uuid4().hex[:6]}.yml"
-                with open(temp_file, "w", encoding="utf-8") as f:
-                    f.write(custom_yaml_content)
-                resolved_yaml = str(temp_file)
-            elif custom_yaml_path and Path(custom_yaml_path).exists():
-                resolved_yaml = custom_yaml_path
+                import tempfile
+                with tempfile.NamedTemporaryFile(mode="w", suffix=".yml", delete=False, encoding="utf-8") as tf:
+                    tf.write(custom_yaml_content)
+                    temp_yaml_to_cleanup = Path(tf.name)
+                resolved_yaml = str(temp_yaml_to_cleanup)
+            elif custom_yaml_path is not None:
+                safe_path, path_err = _resolve_workspace_yaml_path(custom_yaml_path)
+                if path_err:
+                    return jsonify({"error": path_err}), 400
+                if safe_path and safe_path.exists():
+                    resolved_yaml = str(safe_path)
 
         def _job():
-            print(f"---> Generating controls and risk scenarios for '{app_name}'...")
-            if resolved_yaml:
-                print(f"     Source Answers: {resolved_yaml}")
-            else:
-                print("     Source Answers: Live answers submitted in CISO Assistant UI")
+            try:
+                print(f"---> Generating controls and risk scenarios for '{app_name}'...")
+                if resolved_yaml:
+                    print(f"     Source Answers: {resolved_yaml}")
+                else:
+                    print("     Source Answers: Live answers submitted in CISO Assistant UI")
 
-            res = manager.generate_controls_and_risks_for_application(
-                app_name,
-                yaml_path=resolved_yaml,
-            )
-            print(f"     [OK] Applied Controls Created: {res.get('applied_controls_count', 0)}")
-            print(f"     [OK] Risk Scenarios Created:   {res.get('scenarios_created', 0)}")
-            print(f"     [OK] Controls Linked:          {res.get('existing_controls_linked', 0)} active, {res.get('planned_controls_linked', 0)} planned")
-            print(f"     [OK] Audit Findings Generated: {res.get('findings_count', 0)}")
-            return res
+                res = manager.generate_controls_and_risks_for_application(
+                    app_name,
+                    yaml_path=resolved_yaml,
+                )
+                print(f"     [OK] Applied Controls Created: {res.get('applied_controls_count', 0)}")
+                print(f"     [OK] Risk Scenarios Created:   {res.get('scenarios_created', 0)}")
+                print(f"     [OK] Controls Linked:          {res.get('existing_controls_linked', 0)} active, {res.get('planned_controls_linked', 0)} planned")
+                print(f"     [OK] Audit Findings Generated: {res.get('findings_count', 0)}")
+                return res
+            finally:
+                if temp_yaml_to_cleanup is not None:
+                    with contextlib.suppress(OSError):
+                        temp_yaml_to_cleanup.unlink(missing_ok=True)
 
         task_id = TASK_MANAGER.create_task(f"Generate Risks & Controls for {app_name}", _job)
         return jsonify({"task_id": task_id, "message": "Risk and control generation started."})
@@ -1704,6 +1777,13 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                 control_ids = payload.get("control_ids") or []
                 if isinstance(control_ids, str):
                     control_ids = [c.strip() for c in control_ids.split(",") if c.strip()]
+                raw_severity = payload.get("severity", 2)
+                if raw_severity is None or isinstance(raw_severity, bool):
+                    return jsonify({"error": "Invalid 'severity' parameter; expected an integer 0..4."}), 400
+                try:
+                    severity_val = int(raw_severity)
+                except (ValueError, TypeError):
+                    return jsonify({"error": "Invalid 'severity' parameter; expected an integer 0..4."}), 400
                 res = manager.create_design_security_exception(
                     app_name=app_name,
                     name=str(payload.get("name") or "").strip(),
@@ -1711,13 +1791,16 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                     expiration_date=str(payload.get("expiration_date") or "").strip(),
                     description=str(payload.get("description") or "").strip(),
                     status=str(payload.get("status") or "in_review").strip(),
-                    severity=int(payload.get("severity", 2)),
+                    severity=severity_val,
                     observation=str(payload.get("observation") or "").strip(),
                     owner_email=str(payload.get("owner_email") or "").strip() or None,
                     ref_id=str(payload.get("ref_id") or "").strip() or None,
                     link=str(payload.get("link") or "").strip() or None,
                     evaluate_after=evaluate_after,
                     framework_ref_or_name=framework,
+                    auto_create_risk_acceptance=bool(payload.get("auto_create_risk_acceptance", False)),
+                    risk_approver_email=str(payload.get("risk_approver_email") or "").strip() or None,
+                    submit_risk_acceptance=bool(payload.get("submit_risk_acceptance", True)),
                 )
             return jsonify(res)
         except ValueError as ve:
@@ -2254,8 +2337,15 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     @app.route("/api/backups/create", methods=["POST"])
     def api_backup_create():
         """Create a new backup (workspace snapshot, framework snapshot, or database dump)."""
-        payload = request.get_json() or {}
-        b_type = payload.get("type", "snapshot").lower()
+        payload = request.get_json(silent=True)
+        if payload is None:
+            payload = {}
+        if not isinstance(payload, dict):
+            return jsonify({"error": "Invalid JSON body: expected an object."}), 400
+        raw_type = payload.get("type", "snapshot")
+        if not isinstance(raw_type, str) or not raw_type.strip():
+            return jsonify({"error": "Invalid 'type' parameter; expected a non-empty string."}), 400
+        b_type = raw_type.strip().lower()
         notes = payload.get("notes")
         fw_id = payload.get("framework_id") or payload.get("framework")
 
@@ -2567,17 +2657,24 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
     @app.route("/api/model-import", methods=["POST"])
     def api_model_import():
         """Import department/entity YAML model into domains and external entities."""
-        payload = request.get_json() or {}
+        payload = request.get_json(silent=True)
+        if payload is None:
+            payload = {}
+        if not isinstance(payload, dict):
+            return jsonify({"error": "Invalid JSON body: expected an object."}), 400
         yaml_path = payload.get("yaml_path", "YML/sample_entity_assessment_model.yml")
         create_assessments = bool(payload.get("create_assessments", False))
 
-        if not Path(yaml_path).exists():
+        resolved_model_path, path_err = _resolve_workspace_yaml_path(yaml_path)
+        if path_err:
+            return jsonify({"error": path_err}), 400
+        if not resolved_model_path or not resolved_model_path.exists():
             return jsonify({"error": f"YAML model file '{yaml_path}' not found."}), 404
 
         def _job():
-            print(f"---> Importing department & TPRM model from {yaml_path}...")
+            print(f"---> Importing department & TPRM model from {resolved_model_path}...")
             summary = import_department_external_entity_model(
-                yaml_path=yaml_path,
+                yaml_path=str(resolved_model_path),
                 create_entity_assessments=create_assessments,
             )
             print(f"     Domains processed: {summary['domains_processed']}")
@@ -2588,7 +2685,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                 print(f"     [WARNING] Issues encountered: {len(summary['issues'])}")
             return summary
 
-        task_id = TASK_MANAGER.create_task(f"Import TPRM Model ({Path(yaml_path).name})", _job)
+        task_id = TASK_MANAGER.create_task(f"Import TPRM Model ({resolved_model_path.name})", _job)
         return jsonify({"task_id": task_id, "message": "Model import started."})
 
     return app
@@ -2596,5 +2693,5 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
 
 if __name__ == "__main__":
     flask_app = create_app()
-    flask_app.run(host="0.0.0.0", port=5000, debug=True)
+    flask_app.run(host="0.0.0.0", port=5000, debug=False)
 

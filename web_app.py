@@ -22,11 +22,17 @@ def main():
             "for local login & Entra ID SSO), or 'api_key' (legacy static API key)."
         ),
     )
+    parser.add_argument(
+        "--trust-proxy-host",
+        action="store_true",
+        default=os.getenv("ORCHESTRATOR_TRUST_PROXY_HOST", "").strip().lower() in ("1", "true", "yes", "on"),
+        help="Trust X-Forwarded-Host for CSRF origin validation (enable only behind a trusted reverse proxy like Caddy).",
+    )
     parser.add_argument("--debug", action="store_true", help="Enable Flask debug mode.")
     parser.add_argument("--open", action="store_true", help="Automatically open browser on launch.")
     args = parser.parse_args()
 
-    app = create_app({"AUTH_MODE": args.auth_mode})
+    app = create_app({"AUTH_MODE": args.auth_mode, "TRUST_PROXY_HOST": args.trust_proxy_host})
     browser_host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
     browser_url = f"http://{browser_host}:{args.port}"
 

@@ -784,11 +784,13 @@ class ComplianceAssessmentDict:
                     likelihood_assessment is not None
                     and likelihood_assessment.has_selected_answer()
                     and not likelihood_assessment.is_unassessed_result()
+                    and not likelihood_assessment.is_not_applicable_result()
                 )
                 impact_answered = (
                     impact_assessment is not None
                     and impact_assessment.has_selected_answer()
                     and not impact_assessment.is_unassessed_result()
+                    and not impact_assessment.is_not_applicable_result()
                 )
                 # Graceful backward compatibility: if an availability impact node is not yet answered
                 # on a legacy assessment, fall back to data_classification when answered.
@@ -796,6 +798,7 @@ class ComplianceAssessmentDict:
                     if (
                         fallback_conf_assessment.has_selected_answer()
                         and not fallback_conf_assessment.is_unassessed_result()
+                        and not fallback_conf_assessment.is_not_applicable_result()
                     ):
                         impact_answered = True
                         impact = fallback_conf_impact

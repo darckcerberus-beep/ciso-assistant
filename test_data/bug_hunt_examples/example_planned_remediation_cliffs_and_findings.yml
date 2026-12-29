@@ -93,12 +93,12 @@ answers:
   result: compliant
 - requirement: authentication_and_mfa
   question: How do users authenticate to the application?
-  answer: Remediation planned / In progress (SSO / enterprise federation integration planned and tracked in backlog)
+  answer: "Remediation planned / In progress: Enterprise SSO federation (SAML 2.0 / OIDC) or M2M authentication migration scheduled"
   result: partially_compliant
   observation: Local auth already enforces strong passwords + admin MFA, and SSO migration is in progress, yet q2/q3 are hidden and score drops from 60 to 50.
 - requirement: os_patching
   question: Are operating system (OS) security patches, kernel updates, and host/container security updates applied automatically within formal SLAs? (e.g. Critical <= 14 days, High <= 30 days)
-  answer: Remediation planned / In progress (automated OS patching rollout tracked in backlog)
+  answer: "Remediation planned – Process/SLA defined and scheduled for rollout"
   result: partially_compliant
   observation: Formal manual patching is already in place while Ansible automation rolls out, yet q2 is hidden and score drops from 100 to 75.
 - requirement: os_patching

@@ -35,7 +35,6 @@ R2_EXAMPLES_DIR = REPO_ROOT / "test_data" / "bug_hunt_examples_r2"
 class TestSimulatorVsLiveParityBugsR2(unittest.TestCase):
     """Verified Round 2 bugs in ApplicationRiskSimulator and live compliance/findings parity."""
 
-    @unittest.expectedFailure
     def test_simulator_load_answers_from_file_supports_yaml_list_multiple_choice(self):
         """BUG (CRITICAL): ApplicationRiskSimulator.load_answers_from_file calls row.get('answer', '').strip(),
         crashing with AttributeError on YAML list multiple_choice answers (Example R2-4)."""
@@ -43,7 +42,6 @@ class TestSimulatorVsLiveParityBugsR2(unittest.TestCase):
         res = sim.evaluate_from_file(str(R2_EXAMPLES_DIR / "example_r2_simulator_live_parity_and_lists.yml"))
         self.assertEqual(res["confidentiality_impact"], 4)
 
-    @unittest.expectedFailure
     def test_simulator_build_mock_ras_marks_zero_score_answers_non_compliant_not_unassessed(self):
         """BUG (CRITICAL): build_mock_requirement_assessments sets result='not_assessed' for all
         score==0 answered requirements, diverging from live ComplianceAssessmentDict.create_risk_assessments."""
@@ -53,10 +51,9 @@ class TestSimulatorVsLiveParityBugsR2(unittest.TestCase):
         self.assertEqual(dit_ra.get_score(), 0)
         self.assertFalse(
             dit_ra.is_unassessed_result(),
-            f"0-score answered requirement was marked result={dit_ra.get_result()!r} (unassessed)!",
+            f"0-score answered requirement was marked result={dit_ra.get_assessment_results()!r} (unassessed)!",
         )
 
-    @unittest.expectedFailure
     def test_not_applicable_requirement_does_not_generate_l4_risk_scenario(self):
         """BUG (HIGH): Neither RequirementAssessment.is_unassessed_result() nor ApplicationRiskSimulator
         skips result='not_applicable', generating L4 Critical risk scenarios for N/A requirements."""
@@ -93,7 +90,6 @@ class TestSimulatorVsLiveParityBugsR2(unittest.TestCase):
             f"Generated risk scenario(s) for a not_applicable requirement: {list(res['scenarios'])}",
         )
 
-    @unittest.expectedFailure
     def test_simulator_does_not_substring_match_bare_no_to_compliant_sso_choice(self):
         """BUG (HIGH): ApplicationRiskSimulator raw substring matching matches answer 'No' against
         authentication_and_mfa:q1:c1 ('...with no local accounts'), awarding score 100!"""
@@ -118,7 +114,6 @@ class TestSimulatorVsLiveParityBugsR2(unittest.TestCase):
             "Answering 'No' misfired into c1 ('...with no local accounts') and scored 100!",
         )
 
-    @unittest.expectedFailure
     def test_simulator_gdpr_fallback_checks_q3_and_rounds_float_scores(self):
         """BUG (HIGH): evaluate_from_requirement_assessments checks (:q4 or :q2) instead of :q3 for GDPR
         and truncates float score 75.8 to 75 (L2) instead of rounding to 76 (L1)."""
@@ -146,7 +141,6 @@ class TestSimulatorVsLiveParityBugsR2(unittest.TestCase):
         sc = next(iter(res["scenarios"].values()))
         self.assertEqual(sc["scaled_likelihood"], 1, "75.8 truncated to 75 (L2) instead of rounding to 76 (L1)!")
 
-    @unittest.expectedFailure
     def test_requirement_assessment_dict_update_asset_criticality_uses_derive_confidentiality(self):
         """BUG (HIGH): RequirementAssessmentDict.update_asset_criticality bypasses derive_confidentiality_impact(),
         overwriting Secret (3) down to Public (0) when q3='No personal data' iterates after q1='Secret'."""
@@ -162,6 +156,7 @@ class TestSimulatorVsLiveParityBugsR2(unittest.TestCase):
             "assets": ["asset-1"],
         })
         rad.requirement_assessments = {"ra-dc": ra}
+        rad.reload = MagicMock()
 
         recorded = []
         mock_ad = MagicMock()
@@ -179,7 +174,6 @@ class TestSimulatorVsLiveParityBugsR2(unittest.TestCase):
         final_conf = [val for _, crit, val in recorded if crit == "confidentiality"][-1]
         self.assertEqual(final_conf, 3, f"Overwrote Secret (3) down to {final_conf} via last-question-wins loop!")
 
-    @unittest.expectedFailure
     def test_create_findings_assessments_links_vulnerabilities_and_threats_for_appsec(self):
         """BUG (HIGH): ComplianceAssessmentDict.create_findings_assessments only reads requirement_node['vulnerabilities'],
         which is absent on all 65 appsec.yml nodes -> attaches ZERO vulnerabilities & threats to all AppSec findings."""
@@ -244,7 +238,6 @@ class TestYamlFrameworkLogicBugsR2(unittest.TestCase):
         cls.recyf = utils.load_yaml_file(str(RECYF_YAML))
         cls.nist = utils.load_yaml_file(str(NIST_CSF_YAML))
 
-    @unittest.expectedFailure
     def test_appsec_authentication_and_mfa_no_c_planned_inversion(self):
         """BUG (HIGH): On authentication_and_mfa, local auth + password policy + MFA scores 60,
         while planning SSO (q1=c_planned) hides q2/q3 and drops score to 50 (and unauthenticated c_planned=50 > Hybrid SSO=40)."""
@@ -261,7 +254,6 @@ class TestYamlFrameworkLogicBugsR2(unittest.TestCase):
         self.assertGreaterEqual(planned_max, local_with_mfa, f"SSO planned ({planned_max}) < local auth + pwd + MFA ({local_with_mfa})")
         self.assertLessEqual(q1_choices["c_planned"], q1_choices["c2"], f"Bare planned SSO ({q1_choices['c_planned']}) > active Hybrid SSO ({q1_choices['c2']})")
 
-    @unittest.expectedFailure
     def test_appsec_os_patching_planned_automation_scores_strictly_below_100(self):
         """BUG (HIGH): os_patching q1=c_planned (20) + q2=c1 (20) + q3=c1 (60) == 100 (same as fully automated)."""
         nodes = {n["ref_id"]: n for n in self.appsec["objects"]["framework"]["requirement_nodes"] if n.get("ref_id")}
@@ -271,7 +263,6 @@ class TestYamlFrameworkLogicBugsR2(unittest.TestCase):
         q3_c1 = next(c["add_score"] for c in qs["urn:intuitem:risk:req_node:appsec:os_patching:q3"]["choices"] if c["urn"].endswith(":c1"))
         self.assertLess(q1_cp + q2_c1 + q3_c1, 100, "Planned OS patching automation scored 100/100 (identical to fully automated)!")
 
-    @unittest.expectedFailure
     def test_appsec_backup_q2_depends_on_has_explicit_condition_and_m2m_q3_depends_on_q2(self):
         """BUG (MEDIUM): backup_and_disaster_recovery:q2 omits condition:'any', and m2m_api_authentication:q3
         depends on q1:c2 instead of q2 in [c1, c_planned], letting unsupported M2M platforms score +60."""
@@ -282,7 +273,6 @@ class TestYamlFrameworkLogicBugsR2(unittest.TestCase):
         m2m_q3_dep = nodes["m2m_api_authentication"]["questions"]["urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q3"]["depends_on"]
         self.assertTrue(m2m_q3_dep["question"].endswith(":q2"), f"m2m q3 depends on {m2m_q3_dep['question']} instead of q2!")
 
-    @unittest.expectedFailure
     def test_appsec_cots_scenario_has_threat_overlap_with_contractual_gap_and_vuln_controls_match(self):
         """BUG (MEDIUM/LOW): cots_misconfiguration_or_eol_exploitation has 0 threat overlap with contractual_gap,
         and inadequate_resilience_backup has mismatched associated_controls vs reference_controls."""
@@ -295,7 +285,6 @@ class TestYamlFrameworkLogicBugsR2(unittest.TestCase):
         irb = vulns["urn:intuitem:risk:vulnerability:appsec:inadequate_resilience_backup"]
         self.assertEqual(set(irb["associated_controls"]), set(irb["reference_controls"]))
 
-    @unittest.expectedFailure
     def test_vdd_cloud_infra_includes_encryption_tenant_isolation_and_exit_controls_and_has_test_metadata(self):
         """BUG (HIGH/MEDIUM): VDD IaaS/PaaS (cloud_infra) is omitted from DATA.02..04, APP.03..04, EXIT.01..03,
         and vendor-due-diligence.yaml lacks test_metadata."""
@@ -305,7 +294,6 @@ class TestYamlFrameworkLogicBugsR2(unittest.TestCase):
             igs = set(nodes[ref].get("implementation_groups") or [])
             self.assertIn("cloud_infra", igs, f"VDD node {ref} omits 'cloud_infra' IG (only has {sorted(igs)})!")
 
-    @unittest.expectedFailure
     def test_newdpp_has_no_orphaned_vulnerabilities_and_explicit_yes_scores(self):
         """BUG (MEDIUM): newDPP.yml defines orphaned lack_of_data_classification vulnerability and
         omits add_score/compute_result on non_prod_data/data_exchange 'Yes' choices."""
@@ -322,7 +310,6 @@ class TestYamlFrameworkLogicBugsR2(unittest.TestCase):
         self.assertIn("add_score", np_q0_yes)
         self.assertIn("compute_result", np_q0_yes)
 
-    @unittest.expectedFailure
     def test_recyf_parent_nodes_have_igs_and_partial_choices_do_not_compute_compliant(self):
         """BUG (MEDIUM): YML/recyf.yml omits implementation_groups on all 34 parent nodes and sets
         compute_result: true on all 91 partial (add_score: 50) choices, hiding gaps from findings."""
@@ -338,7 +325,6 @@ class TestYamlFrameworkLogicBugsR2(unittest.TestCase):
                         partial_marked_compliant.append(c["urn"])
         self.assertEqual(partial_marked_compliant, [], f"{len(partial_marked_compliant)} partial choices have compute_result: true!")
 
-    @unittest.expectedFailure
     def test_nist_csf_score_1_french_translation_does_not_paste_score_2_text(self):
         """BUG (LOW): YML/nist-cst-2.0.yaml Score 1 French translation erroneously appends Score 2's definition."""
         fr_desc = self.nist["objects"]["framework"]["scores_definition"][0]["translations"]["fr"]["description"]
@@ -348,7 +334,6 @@ class TestYamlFrameworkLogicBugsR2(unittest.TestCase):
 class TestProfileConsistencyBugsR2(unittest.TestCase):
     """Verified Round 2 inconsistencies in test_data/, edge_cases/, and bug_hunt_examples/."""
 
-    @unittest.expectedFailure
     def test_saas_uncertified_profiles_do_not_double_count_saas_logging_to_200(self):
         """BUG (HIGH): app_appsec_saas_uncertified.yml and app_manual_saas_uncertified.yml contain a removed
         48h question under saas_logging_and_incidents, double-counting likelihood_score=200 (vs expected 100)."""
@@ -358,7 +343,6 @@ class TestProfileConsistencyBugsR2(unittest.TestCase):
             score = res["requirement_scores"].get("saas_logging_and_incidents")
             self.assertLessEqual(score, 100, f"{fname} double-counted saas_logging_and_incidents to {score}!")
 
-    @unittest.expectedFailure
     def test_six_appsec_profiles_expected_os_patching_likelihood_score_matches_actual_80(self):
         """BUG (HIGH): 6 AppSec/Manual profiles still list expected likelihood_score=100 for os_patching
         while actual evaluated score is 80."""
@@ -369,7 +353,6 @@ class TestProfileConsistencyBugsR2(unittest.TestCase):
         exp = next(s for s in doc["expected_risk_scenarios"] if s["likelihood_requirement"] == "os_patching")
         self.assertEqual(res["requirement_scores"]["os_patching"], exp["likelihood_score"])
 
-    @unittest.expectedFailure
     def test_vdd_profiles_have_no_out_of_scope_ig_answers_or_contradictory_results(self):
         """BUG (MEDIUM): vendor_ai_transcription answers 10 software_dev nodes with q4='No', and
         vendor_shadow_payroll answers 4 ai_service nodes with q2='No' + marks 'Yes' answers partially_compliant."""
@@ -379,7 +362,6 @@ class TestProfileConsistencyBugsR2(unittest.TestCase):
         bad_yes = [a["requirement"] for a in payroll["answers"] if a.get("answer") == "Yes" and a.get("result") == "partially_compliant"]
         self.assertEqual(bad_yes, [], f"Contradictory result='partially_compliant' on answer='Yes': {bad_yes}")
 
-    @unittest.expectedFailure
     def test_round1_bug_hunt_examples_all_questions_and_choices_resolve(self):
         """BUG (HIGH): 3 Round 1 bug_hunt_examples contain paraphrased question/choice texts that fail resolution."""
         appsec_nodes = {n["ref_id"]: n for n in utils.load_yaml_file(str(APPSEC_YAML))["objects"]["framework"]["requirement_nodes"] if n.get("ref_id")}

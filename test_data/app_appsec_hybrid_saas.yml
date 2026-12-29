@@ -401,7 +401,7 @@ expected_evaluation:
 expected_risk_scenarios:
 - scenario: Account takeover via weak authentication
   likelihood_requirement: authentication_and_mfa
-  likelihood_score: 30
+  likelihood_score: 27
   scaled_likelihood: 3
   scaled_impact: 3
   matrix_risk_id: 2

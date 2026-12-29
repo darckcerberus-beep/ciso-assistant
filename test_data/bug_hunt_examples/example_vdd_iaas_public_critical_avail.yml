@@ -34,36 +34,40 @@ application:
     conclusion: blocker
 answers:
 - requirement: PROF.00
-  question: What primary category of service or product does the vendor provide?
-  answer: IaaS / Cloud Infrastructure / Hosting / Managed Network Provider
+  question: What is the primary service delivery model provided by the vendor?
+  answer: Cloud Infrastructure & Hosting (IaaS/PaaS/Datacenter)
   result: compliant
 - requirement: PROF.00
-  question: Does the vendor provide AI/ML models, generative AI features, or automated decision-making services?
-  answer: No - No AI/ML capabilities are used or provided
+  question: Does the vendor service incorporate or integrate Artificial Intelligence (Generative AI, LLMs, or ML)?
+  answer: No - Does not use Artificial Intelligence
   result: compliant
 - requirement: PROF.00
-  question: Does the vendor process or store Payment Cardholder Data (PCI DSS) or provide payment gateway services?
-  answer: No - Not in PCI DSS scope
+  question: Does the vendor rely on third-party sub-processors or subcontractors to process data or deliver the service?
+  answer: No - Direct self-contained service without sub-processors
   result: compliant
 - requirement: PROF.00
-  question: Does the vendor develop, build, or supply custom software, mobile apps, SDKs, or firmware to our organization?
-  answer: No - No custom software or code supply
+  question: Does the vendor develop custom code, maintain an active SDLC, or build application components for your organization?
+  answer: No - Standard off-the-shelf service without custom software development
   result: compliant
 - requirement: PROF.01
-  question: What is the highest sensitivity level of corporate, customer, or personal data handled, accessed, or processed by the vendor?
-  answer: Tier 4 / Public - Publicly available marketing, brochures, or non-sensitive data only
+  question: What is the highest data sensitivity level handled or confidentiality tier of this vendor?
+  answer: Tier 4 / Public - Low Criticality
   result: compliant
   observation: Profiling node incorrectly awards only 25/100 score for low-sensitivity Public data.
 - requirement: PROF.02
-  question: What is the business criticality and required availability tier of the vendor's service (Maximum Tolerable Downtime / MTD)?
-  answer: Tier 1 / Critical - Mission-critical 24x7 (MTD < 4h; direct operational halt or revenue loss)
+  question: What is the maximum tolerable downtime (MTD) or required availability tier for this vendor service?
+  answer: Tier 1 / Critical - Mission-critical (MTD < 4 hours, 24/7 continuous operations, 99.99%+ SLA)
   result: compliant
 - requirement: INF.01
   question: Are all infrastructure components hardened against recognized benchmarks (e.g., CIS Benchmarks) with default credentials disabled?
   answer: 'No'
   result: non_compliant
 - requirement: INF.02
-  question: Is network segmentation (VLANs, VPCs, micro-segmentation, firewall zones) enforced between environments and tenants?
+  question: Are automated DDoS mitigation and network traffic filtering capabilities deployed to safeguard service availability?
+  answer: 'No'
+  result: non_compliant
+- requirement: INF.02
+  question: Is a Web Application Firewall (WAF) deployed in active blocking mode to protect web endpoints against application disruption?
   answer: 'No'
   result: non_compliant
 - requirement: APP.01
@@ -71,7 +75,11 @@ answers:
   answer: 'No'
   result: non_compliant
 - requirement: BAK.06
-  question: Are regular, automated, encrypted, and immutable/offline backups performed and tested for recoverability?
+  question: Are formal Business Continuity Plans (BCP) and Disaster Recovery Plans (DRP) defined, documented, and approved?
+  answer: 'No'
+  result: non_compliant
+- requirement: BAK.06
+  question: Are disaster recovery failover exercises and scenario simulations conducted and validated at least annually?
   answer: 'No'
   result: non_compliant
 expected_evaluation:

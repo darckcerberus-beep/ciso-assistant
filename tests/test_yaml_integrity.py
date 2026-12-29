@@ -906,36 +906,37 @@ class TestYamlIntegrity(unittest.TestCase):
         self.assertIn("sso exclusively", choices[0].get("value", "").lower())
         self.assertEqual(choices[0].get("add_score"), 100)
         self.assertIn("hybrid", choices[1].get("value", "").lower())
-        self.assertEqual(choices[1].get("add_score"), 40)
+        self.assertEqual(choices[1].get("add_score"), 46)
         self.assertIn("direct", choices[2].get("value", "").lower())
         self.assertEqual(choices[2].get("add_score"), 0)
         self.assertIn("machine-to-machine", choices[3].get("value", "").lower())
         self.assertEqual(choices[3].get("add_score"), 100)
         self.assertIn("remediation planned", choices[4].get("value", "").lower())
-        self.assertEqual(choices[4].get("add_score"), 50)
+        self.assertEqual(choices[4].get("add_score"), 45)
 
         hybrid_choice_urn = choices[1].get("urn")
         direct_choice_urn = choices[2].get("urn")
+        planned_choice_urn = choices[4].get("urn")
 
         # q2: Local credential branch (password policy)
         q2 = auth_questions[1]
         self.assertIn("password", q2.get("text", "").lower())
         self.assertEqual(
             q2.get("depends_on", {}).get("answers"),
-            [hybrid_choice_urn, direct_choice_urn],
+            [hybrid_choice_urn, direct_choice_urn, planned_choice_urn],
         )
         self.assertEqual(q2.get("depends_on", {}).get("condition"), "any")
-        self.assertEqual(q2.get("choices", [])[0].get("add_score"), 30)
+        self.assertEqual(q2.get("choices", [])[0].get("add_score"), 27)
 
         # q3: Local credential branch (MFA)
         q3 = auth_questions[2]
         self.assertIn("mfa", q3.get("text", "").lower())
         self.assertEqual(
             q3.get("depends_on", {}).get("answers"),
-            [hybrid_choice_urn, direct_choice_urn],
+            [hybrid_choice_urn, direct_choice_urn, planned_choice_urn],
         )
         self.assertEqual(q3.get("depends_on", {}).get("condition"), "any")
-        self.assertEqual(q3.get("choices", [])[0].get("add_score"), 30)
+        self.assertEqual(q3.get("choices", [])[0].get("add_score"), 27)
 
         # 2. In Chapter 10 (saas_iam), verify admin access to SaaS strictly enforces MFA
         saas_iam_node = appsec_fw["req_nodes"].get("urn:intuitem:risk:req_node:appsec:saas_iam")
@@ -965,15 +966,15 @@ class TestYamlIntegrity(unittest.TestCase):
         sso_choice = q1["choices"][0]
         self.assertEqual(sso_choice["add_score"], 100)
 
-        # Hybrid branch max score: q1 (40) + q2 (30) + q3 (30) = 100
+        # Hybrid branch max score: q1 (46) + q2 (27) + q3 (27) = 100
         hybrid_choice = q1["choices"][1]
         q2_yes_choice = q2["choices"][0]
         q3_yes_choice = q3["choices"][0]
         self.assertEqual(hybrid_choice["add_score"] + q2_yes_choice["add_score"] + q3_yes_choice["add_score"], 100)
 
-        # Direct branch max score: q1 (0) + q2 (30) + q3 (30) = 60 (caps at 60 / L2 because enterprise SSO is omitted)
+        # Direct branch max score: q1 (0) + q2 (27) + q3 (27) = 54 (caps at 54 / L2 because enterprise SSO is omitted)
         direct_choice = q1["choices"][2]
-        self.assertEqual(direct_choice["add_score"] + q2_yes_choice["add_score"] + q3_yes_choice["add_score"], 60)
+        self.assertEqual(direct_choice["add_score"] + q2_yes_choice["add_score"] + q3_yes_choice["add_score"], 54)
 
         # M2M API branch max score: q1 (100) = 100
         m2m_choice = q1["choices"][3]
@@ -2269,22 +2270,22 @@ class TestYamlIntegrity(unittest.TestCase):
             self.assertIn("sso exclusively", choices[0]["value"].lower())
             self.assertEqual(choices[0]["add_score"], 100)
             self.assertIn("hybrid", choices[1]["value"].lower())
-            self.assertEqual(choices[1]["add_score"], 40)
+            self.assertEqual(choices[1]["add_score"], 46)
             self.assertIn("direct", choices[2]["value"].lower())
             self.assertEqual(choices[2]["add_score"], 0)
             self.assertIn("machine-to-machine", choices[3]["value"].lower())
             self.assertEqual(choices[3]["add_score"], 100)
             self.assertIn("remediation planned", choices[4]["value"].lower())
-            self.assertEqual(choices[4]["add_score"], 50)
+            self.assertEqual(choices[4]["add_score"], 45)
 
-            dep_answers = [choices[1]["urn"], choices[2]["urn"]]
+            dep_answers = [choices[1]["urn"], choices[2]["urn"], choices[4]["urn"]]
             self.assertEqual(q2.get("depends_on", {}).get("answers"), dep_answers)
             self.assertEqual(q2.get("depends_on", {}).get("condition"), "any")
-            self.assertEqual(q2["choices"][0]["add_score"], 30)
+            self.assertEqual(q2["choices"][0]["add_score"], 27)
 
             self.assertEqual(q3.get("depends_on", {}).get("answers"), dep_answers)
             self.assertEqual(q3.get("depends_on", {}).get("condition"), "any")
-            self.assertEqual(q3["choices"][0]["add_score"], 30)
+            self.assertEqual(q3["choices"][0]["add_score"], 27)
 
             # 2. session_management: 1 question covering session identifiers and API bearer tokens
             sm_node = fw["req_nodes"].get(f"urn:intuitem:risk:req_node:{fw_ref}:session_management")
@@ -2573,7 +2574,8 @@ class TestYamlIntegrity(unittest.TestCase):
         self.assertEqual(q1["choices"][0]["add_score"], 100)
         self.assertEqual(q1["choices"][1]["add_score"], 0)
         self.assertEqual(q2["depends_on"]["answers"], [f"{node_urn}:q1:c2"])
-        self.assertEqual(q3["depends_on"]["answers"], [f"{node_urn}:q1:c2"])
+        self.assertEqual(q3["depends_on"]["question"], f"{node_urn}:q2")
+        self.assertEqual(q3["depends_on"]["answers"], [f"{node_urn}:q2:c1", f"{node_urn}:q2:c_planned"])
 
         # Capability (40/20/0) + Enforcement (60/30/0) -> full = 100, phased permissive ESB = 70
         self.assertEqual([c["add_score"] for c in q2["choices"]], [40, 20, 0])

@@ -702,13 +702,25 @@ class FrameworkLoader:
                 force_reload=force_reload,
             )
 
-        # 3. Check if target resolves to a local YAML path via ExamplesManager / utils
+        # 3. Check if target explicitly matches a known local catalog entry (without default fallback)
         resolved_path = None
         if self.manager and hasattr(self.manager, "resolve_framework_yaml_path"):
             try:
-                candidate = self.manager.resolve_framework_yaml_path(target_str)
-                if candidate and candidate.exists():
-                    resolved_path = candidate
+                from ..examples_manager import FRAMEWORK_CATALOG
+                t_low = target_str.lower()
+                is_known_catalog = any(
+                    t_low in (
+                        str(k).lower(),
+                        str(meta.get("ref_id", "")).lower(),
+                        str(meta.get("name", "")).lower(),
+                        str(meta.get("yaml_path", "")).lower(),
+                    )
+                    for k, meta in FRAMEWORK_CATALOG.items()
+                )
+                if is_known_catalog:
+                    candidate = self.manager.resolve_framework_yaml_path(target_str)
+                    if candidate and candidate.exists():
+                        resolved_path = candidate
             except Exception:
                 pass
 

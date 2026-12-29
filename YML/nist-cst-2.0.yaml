@@ -42,9 +42,7 @@ objects:
           description: "L\u2019application de la strat\xE9gie de gestion des risques\
             \ cybers\xE9curit\xE9 de l\u2019organisation est g\xE9r\xE9e de mani\xE8\
             re ad hoc.\nLa sensibilisation aux risques cybers\xE9curit\xE9 est limit\xE9\
-            e au niveau organisationnel.\nLes pratiques de gestion des risques sont\
-            \ approuv\xE9es par la direction, mais ne sont peut-\xEAtre pas \xE9tablies\
-            \ comme une politique \xE0 l\u2019\xE9chelle de l\u2019organisation."
+            e au niveau organisationnel."
         es:
           name: Parcial
           description: "La aplicaci\xF3n de la estrategia de riesgo de ciberseguridad\

@@ -1,6 +1,169 @@
 # Caddy Reverse Proxy Guide (Same Hostname & Port as Live CISO Assistant)
 
-This guide documents how the **CISO Assistant Orchestrator Web UI** is exposed under the **same hostname and port** as the live CISO Assistant instance (`https://localhost:8443/orchestrator/` by default, following `CISO_ASSISTANT_URL`), and provides step-by-step instructions to **reapply the Caddy changes** after upgrading or pulling updates in `../ciso-assistant-community`.
+This guide documents how the **CISO Assistant Orchestrator Web UI** runs alongside a live CISO Assistant instance under the **same hostname and port** (`/orchestrator/`), either:
+- **Docker Compose Sidecar (Recommended):** Built from `Dockerfile` and run as an `orchestrator` container on the same Docker network as `backend`, `frontend`, and `caddy` (communicating with `http://backend:8000` internally while exposing public HTTPS links via `CISO_ASSISTANT_PUBLIC_URL`).
+- **Host Process Behind Caddy:** Run directly via `python3 web_app.py` on the Docker host (`host.docker.internal:5000`).
+
+---
+
+## Docker Compose Sidecar Deployment (Recommended)
+
+The repository includes `Dockerfile`, `.dockerignore`, `requirements.txt`, and `wsgi.py` (Gunicorn with `--workers 1 --threads 8 --timeout 0` so in-memory task state and SSE log streams work cleanly under a read-only non-root container).
+
+### Key Environment Variables (Sidecar Mode)
+
+| Variable | Prod (Entra ID SSO) Example | Non-Prod (No Entra ID) Example | Purpose |
+| :--- | :--- | :--- | :--- |
+| `CISO_ASSISTANT_INTERNAL_URL` | `http://backend:8000` | `http://backend:8000` | **Same on both.** Internal Docker URL for orchestrator-to-Django API calls (avoids hairpin NAT/TLS). |
+| `CISO_ASSISTANT_PUBLIC_URL` | `https://ciso-assistant.laredoute.io` | `https://<nonprod-host>` *(or `https://localhost:8443`)* | **Must differ.** Browser-facing URL used for UI links, login/logout fallbacks, and status display. |
+| `CISO_ASSISTANT_URL` | `https://ciso-assistant.laredoute.io` | `https://<nonprod-host>` *(or `https://localhost:8443`)* | **Must differ.** Standard CISO Assistant URL (fallback for both internal and public URLs). |
+| `ORCHESTRATOR_AUTH_MODE` | `session` | `session` *(or `auto` for host dev)* | **Same in Docker sidecar.** Enforces per-user CISO Assistant session cookies (works for both Entra ID SSO and local accounts); no `keys.py` required. |
+| `ORCHESTRATOR_TRUST_PROXY_HOST` | `true` | `true` | **Same behind Caddy.** Trusts `X-Forwarded-Host` from Caddy for CSRF origin validation. |
+| `ORCHESTRATOR_BACKUP_DIR` | `/app/backups` | `/app/backups` | **Same on both.** Writable backup volume mount inside the container. |
+
+---
+
+## Production (Entra ID SSO) vs. Non-Production (Local Accounts, No Entra ID)
+
+The **orchestrator Docker image and Python codebase are 100% identical** for both environments. Both Entra ID SSO and CISO Assistant local login issue the same `token` Knox cookie on `Path=/`, which the orchestrator validates via `GET /api/iam/current-user/` (automatically displaying **Entra ID SSO** when `is_sso=true` and **CISO Session** for local accounts).
+
+However, **the `docker-compose.yml` and Caddyfile cannot be copied verbatim from prod to non-prod**. The table below lists every setting that stays the same vs. every setting that **must** differ:
+
+| Component / Setting | Production (with Entra ID SSO) | Non-Production (without Entra ID) | What breaks if copied verbatim to Non-Prod |
+| :--- | :--- | :--- | :--- |
+| **Orchestrator image & code** | Same `Dockerfile` / `wsgi:app` | Same `Dockerfile` / `wsgi:app` | Nothing — works identically on both. |
+| **`orchestrator` env: `CISO_ASSISTANT_INTERNAL_URL`** | `http://backend:8000` | `http://backend:8000` | Nothing — same Docker network service name. |
+| **`orchestrator` env: `ORCHESTRATOR_AUTH_MODE`** | `session` | `session` | Nothing — `session` validates both local and SSO Knox cookies. |
+| **`orchestrator` env: `ORCHESTRATOR_TRUST_PROXY_HOST`** | `true` | `true` | Nothing — required behind Caddy on both. |
+| **`orchestrator` env: `CISO_ASSISTANT_PUBLIC_URL` & `CISO_ASSISTANT_URL`** | `https://ciso-assistant.laredoute.io` | `https://<nonprod-host>` *(include `:port` if non-443)* | UI "Open in CISO Assistant" links and fallback login/logout URLs point to **production**. |
+| **`backend` & `huey` env: `ALLOWED_HOSTS`, `CISO_ASSISTANT_URL`** | `backend,ciso-assistant.laredoute.io` / prod URL | `backend,<nonprod-host>` / non-prod URL | Django rejects requests (`400 DisallowedHost`) or generates prod URLs. |
+| **`frontend` env: `PUBLIC_BACKEND_API_EXPOSED_URL`, `ORIGIN`** | `https://ciso-assistant.laredoute.io/api` / prod URL | `https://<nonprod-host>/api` / non-prod URL | SvelteKit CSRF origin checks fail and API calls target prod. |
+| **Caddy `@loginPlain` & `@loginWithQuery` redirects (`/login` → `/login?sso`)** | **Required** (auto-redirects `/login` and `/login?next=/orchestrator/` to Entra ID SSO) | **MUST BE REMOVED** | Every login attempt (including unauthenticated `/orchestrator/` redirects) is forced to `?sso` (and to the prod domain), breaking local login. |
+| **Caddy `header_up Host` & `header_up X-Forwarded-Host`** | Hardcoded `ciso-assistant.laredoute.io` (needed when behind an upstream proxy/LB) | **Match non-prod `host[:port]`**, or **omit** both headers so Caddy forwards the incoming `Host` automatically | Every `POST`/`PUT`/`PATCH`/`DELETE` in the orchestrator fails with **`403 Cross-origin request rejected (CSRF protection)`** because `Origin` (`<nonprod-host[:port]>`) will not match `X-Forwarded-Host` (`ciso-assistant.laredoute.io`). |
+| **Caddy port & TLS certs** | `443:443` + `tls /etc/caddy/cert.pem /etc/caddy/key.pem` | Non-prod port (`443:443` or `8443:8443`) + non-prod certs or `tls internal` | Cert hostname mismatch or port conflict. |
+
+### Reference Sidecar `docker-compose.yml` Snippets
+
+#### 1. Production (Entra ID SSO — `https://ciso-assistant.laredoute.io`)
+
+```yaml
+  orchestrator:
+    container_name: orchestrator
+    build:
+      context: ../ciso-assistant
+      dockerfile: Dockerfile
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      - CISO_ASSISTANT_INTERNAL_URL=http://backend:8000
+      - CISO_ASSISTANT_PUBLIC_URL=https://ciso-assistant.laredoute.io
+      - CISO_ASSISTANT_URL=https://ciso-assistant.laredoute.io
+      - ORCHESTRATOR_AUTH_MODE=session
+      - ORCHESTRATOR_TRUST_PROXY_HOST=true
+      - ORCHESTRATOR_BACKUP_DIR=/app/backups
+      - LOG_LEVEL=INFO
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev
+    volumes:
+      - orchestrator_backups:/app/backups
+    user: "1001:1001"
+```
+
+Caddyfile (keeps `@loginPlain` / `@loginWithQuery` SSO redirects):
+```caddy
+:443 {
+  tls /etc/caddy/cert.pem /etc/caddy/key.pem
+
+  # Force Entra ID SSO on /login (preserving ?next=/orchestrator/ and allowing ?local=1 escape hatch)
+  @loginPlain {
+    method GET
+    path /login /login/
+    query ""
+  }
+  redir @loginPlain https://ciso-assistant.laredoute.io/login?sso 302
+
+  @loginWithQuery {
+    method GET
+    path /login /login/
+    not query sso=*
+    not query local=*
+  }
+  redir @loginWithQuery https://ciso-assistant.laredoute.io/login?sso&{http.request.uri.query} 302
+
+  redir /orchestrator /orchestrator/ 308
+  handle_path /orchestrator/* {
+    reverse_proxy orchestrator:5000 {
+      header_up Host ciso-assistant.laredoute.io
+      header_up X-Forwarded-Host ciso-assistant.laredoute.io
+      header_up X-Forwarded-Proto https
+      header_up X-Forwarded-Prefix /orchestrator
+      flush_interval -1
+    }
+  }
+
+  handle {
+    reverse_proxy /api* backend:8000 {
+      header_up Host ciso-assistant.laredoute.io
+      header_up X-Forwarded-Host ciso-assistant.laredoute.io
+      header_up X-Forwarded-Proto https
+    }
+    reverse_proxy /* frontend:3000 {
+      header_up Host ciso-assistant.laredoute.io
+      header_up X-Forwarded-Host ciso-assistant.laredoute.io
+      header_up X-Forwarded-Proto https
+    }
+  }
+}
+```
+
+#### 2. Non-Production (Local Accounts Only, No Entra ID)
+
+Update `CISO_ASSISTANT_PUBLIC_URL` and `CISO_ASSISTANT_URL` on `orchestrator` (as well as `ALLOWED_HOSTS`, `CISO_ASSISTANT_URL`, `PUBLIC_BACKEND_API_EXPOSED_URL`, and `ORIGIN` on `backend`/`huey`/`frontend`) to your non-prod URL (e.g. `https://ciso-nonprod.example.com` or `https://localhost:8443`).
+
+Caddyfile (**no** `@loginPlain` / `@loginWithQuery` SSO redirects, and **no** hardcoded prod `Host`/`X-Forwarded-Host`):
+```caddy
+# Use :443 with non-prod certs, or https://localhost:8443 with `tls internal`
+:443 {
+  tls /etc/caddy/cert.pem /etc/caddy/key.pem   # or `tls internal` on local dev
+
+  redir /orchestrator /orchestrator/ 308
+  handle_path /orchestrator/* {
+    reverse_proxy orchestrator:5000 {
+      # Do NOT hardcode prod Host/X-Forwarded-Host here: Caddy forwards the client's
+      # Host[:port] automatically so CSRF Origin == X-Forwarded-Host matches even on :8443.
+      header_up X-Forwarded-Prefix /orchestrator
+      flush_interval -1
+    }
+  }
+
+  handle {
+    reverse_proxy /api* backend:8000
+    reverse_proxy /* frontend:3000
+  }
+}
+```
+
+> **Tip (Non-standard ports & CSRF):** If non-prod is served on a non-443 port (e.g. `https://localhost:8443`), omitting `header_up Host` and `header_up X-Forwarded-Host` lets Caddy preserve `localhost:8443`, matching the browser's `Origin: https://localhost:8443` header. If you must set `header_up X-Forwarded-Host` explicitly behind another reverse proxy, always include the `:port` when non-443.
+
+### Start / Rebuild the Sidecar & Caddy
+
+```bash
+cd ../ciso-assistant-community
+docker compose up -d --build --no-deps orchestrator
+docker compose up -d --force-recreate --no-deps caddy
+```
+
+Verify container health and routing:
+
+```bash
+docker compose ps orchestrator caddy
+docker exec orchestrator python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:5000/health').read().decode())"
+```
 
 ---
 

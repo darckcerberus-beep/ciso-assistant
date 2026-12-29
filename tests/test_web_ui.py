@@ -1172,6 +1172,59 @@ class TestPerUserSessionAuth(unittest.TestCase):
             self.assertEqual(logout_res.status_code, 200)
             self.assertEqual(logout_res.get_json()["logout_url"], "/logout")
 
+    def test_sidecar_healthcheck_bypasses_session_auth(self):
+        """Health endpoints /health and /api/health return 200 OK even in strict session mode without a token."""
+        app = create_app({"TESTING": True, "AUTH_MODE": "session"}, manager=self.mock_manager)
+        client = app.test_client()
+
+        for path in ("/health", "/api/health"):
+            res = client.get(path, headers={"X-Forwarded-Prefix": "/orchestrator"})
+            self.assertEqual(res.status_code, 200)
+            data = res.get_json()
+            self.assertEqual(data["status"], "ok")
+            self.assertEqual(data["auth_mode"], "session")
+
+    def test_sidecar_public_url_separation_and_trust_proxy_host_env(self):
+        """Sidecar internal URL (http://backend:8000) stays hidden from browser links while PUBLIC_BASE_URL is used,
+        and ORCHESTRATOR_TRUST_PROXY_HOST enables X-Forwarded-Host CSRF validation behind Caddy."""
+        from classes import utils
+
+        with patch.dict("os.environ", {"ORCHESTRATOR_TRUST_PROXY_HOST": "true"}):
+            app = create_app({"TESTING": True, "AUTH_MODE": "session"}, manager=self.mock_manager)
+        self.assertTrue(app.config["TRUST_PROXY_HOST"])
+        client = app.test_client()
+
+        with (
+            patch.object(utils, "BASE_URL", "http://backend:8000"),
+            patch.object(utils, "PUBLIC_BASE_URL", "https://ciso-assistant.example.com"),
+            patch.object(utils, "validate_user_token", return_value=("ok", self.local_admin)),
+        ):
+            # Rendered UI uses public URL, never internal http://backend:8000
+            client.set_cookie("token", "local-admin-token")
+            page = client.get("/", headers={"X-Forwarded-Prefix": "/orchestrator"})
+            self.assertEqual(page.status_code, 200)
+            body = page.get_data(as_text=True)
+            self.assertIn("https://ciso-assistant.example.com", body)
+            self.assertNotIn("http://backend:8000", body)
+
+            # /api/status reports public base_url
+            status_res = client.get("/api/status", headers={"X-Forwarded-Prefix": "/orchestrator"})
+            self.assertEqual(status_res.status_code, 200)
+            self.assertEqual(status_res.get_json()["base_url"], "https://ciso-assistant.example.com")
+
+            # Cookie-authenticated POST behind Caddy passes CSRF check via X-Forwarded-Host
+            client.set_cookie("token", "local-admin-token", domain="orchestrator")
+            post_res = client.post(
+                "/api/auth/logout",
+                base_url="http://orchestrator:5000",
+                headers={
+                    "X-Forwarded-Prefix": "/orchestrator",
+                    "X-Forwarded-Host": "ciso-assistant.example.com",
+                    "Origin": "https://ciso-assistant.example.com",
+                },
+            )
+            self.assertEqual(post_res.status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

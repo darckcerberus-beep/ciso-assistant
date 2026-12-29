@@ -130,6 +130,13 @@ class RequirementAssessment:
             return result.strip().lower() in ['', 'not_assessed', 'null', 'none']
         return False
 
+    def is_not_applicable_result(self):
+        """Return True when the requirement assessment is marked Not Applicable."""
+        result = self.get_assessment_results()
+        if isinstance(result, str):
+            return result.strip().lower() in ('not_applicable', 'n/a', 'na')
+        return False
+
     def get_asset_id_list(self):
         """Return the asset UUID strings linked to the requirement assessment."""
         raw_assets = self.json_object.get('assets', [])

@@ -21,8 +21,33 @@ except ImportError:
     _KEYS_API_TOKEN = ""
     _KEYS_BASE_URL = "https://localhost:8443"
 
-API_TOKEN = os.getenv("CISO_ASSISTANT_API_TOKEN") or _KEYS_API_TOKEN
-BASE_URL = os.getenv("CISO_ASSISTANT_URL") or _KEYS_BASE_URL
+API_TOKEN = os.getenv("CISO_ASSISTANT_API_TOKEN") or os.getenv("CISO_API_TOKEN") or _KEYS_API_TOKEN
+BASE_URL = (
+    os.getenv("CISO_ASSISTANT_INTERNAL_URL")
+    or os.getenv("CISO_ASSISTANT_URL")
+    or os.getenv("CISO_BASE_URL")
+    or _KEYS_BASE_URL
+)
+_INITIAL_BASE_URL = BASE_URL
+PUBLIC_BASE_URL = (
+    os.getenv("CISO_ASSISTANT_PUBLIC_URL")
+    or os.getenv("CISO_ASSISTANT_URL")
+    or BASE_URL
+)
+
+
+def get_public_base_url() -> str:
+    """Return the browser-facing CISO Assistant base URL.
+
+    When running as a sidecar container alongside CISO Assistant, backend API calls
+    can target an internal Docker URL (e.g. ``http://backend:8000`` via
+    ``CISO_ASSISTANT_INTERNAL_URL``) while browser links point to the public URL
+    (``CISO_ASSISTANT_PUBLIC_URL`` or ``CISO_ASSISTANT_URL``).
+    Falls back to ``BASE_URL`` when no distinct public URL is configured.
+    """
+    if PUBLIC_BASE_URL and PUBLIC_BASE_URL != _INITIAL_BASE_URL:
+        return PUBLIC_BASE_URL
+    return BASE_URL
 
 # Suppress warnings for self-signed certificates used by the internal API.
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)

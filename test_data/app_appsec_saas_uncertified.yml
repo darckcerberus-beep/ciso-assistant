@@ -282,12 +282,6 @@ answers:
   result: compliant
   observation: Contract mandates tamper-resistant logging and continuous audit telemetry feed into customer
     SIEM.
-- requirement: saas_logging_and_incidents
-  question: Does the contract legally bind the provider to notify the client of any security incident
-    or anomaly within a maximum of 48 hours of discovery?
-  answer: 'Yes'
-  result: compliant
-  observation: Contract legally binds vendor to notify customer within 48 hours of any security incident.
 - requirement: saas_workstation_security
   question: Does the contract require provider workstations to be protected by session auto-lock after
     inactivity, active local firewalls, hardened configurations, and updated EDR/antivirus?

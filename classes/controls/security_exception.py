@@ -28,6 +28,76 @@ PENDING_EXCEPTION_STATUSES = {"draft", "in_review"}
 NON_CLOSED_EXCEPTION_STATUSES = {"draft", "in_review", "approved"}
 CLOSED_EXCEPTION_STATUSES = {"rejected", "resolved", "expired", "deprecated"}
 
+# Tiered Risk Acceptance threshold for Security-Exception-waived interim Risk Scenarios (1..4 scale):
+# - Level 1 (Low) & Level 2 (Medium): within CISO delegated risk appetite when covered by an
+#   approved, time-bound, justified, non-expired Security Exception (no declined controls).
+# - Level 3 (High) & Level 4 (Critical): exceed CISO delegated appetite and require a formal
+#   time-bound Risk Acceptance signed by a business/executive risk owner.
+HIGH_RISK_ACCEPTANCE_THRESHOLD = 3
+
+_RISK_LEVEL_LABEL_MAP = {
+    "low": 1,
+    "very low": 1,
+    "negligible": 1,
+    "minor": 1,
+    "medium": 2,
+    "moderate": 2,
+    "high": 3,
+    "major": 3,
+    "critical": 4,
+    "very high": 4,
+    "extreme": 4,
+    "severe": 4,
+}
+
+
+def parse_risk_level(raw_level: Any) -> int | None:
+    """Normalize a CISO Assistant RiskScenario ``current_level`` into a 1..4 integer (or None).
+
+    Handles:
+    - Dicts from CISO Assistant API (e.g. ``{"id": 2, "name": "High"}`` or ``{"value": 3}``),
+      preferring semantic ``name``/``label``/``str`` labels over 0-based matrix indices.
+    - Semantic string labels (``"Low"``, ``"Medium"``, ``"High"``, ``"Critical"``).
+    - Integers or numeric strings on the 1..4 scale (1=Low, 2=Medium, 3=High, 4=Critical).
+    """
+    if raw_level is None or isinstance(raw_level, bool):
+        return None
+    if isinstance(raw_level, dict):
+        for key in ("name", "label", "str", "abbreviation"):
+            label = str(raw_level.get(key) or "").strip().lower()
+            if label in _RISK_LEVEL_LABEL_MAP:
+                return _RISK_LEVEL_LABEL_MAP[label]
+        raw_val = raw_level.get("value")
+        if raw_val is None:
+            raw_val = raw_level.get("id")
+        return parse_risk_level(raw_val)
+    if isinstance(raw_level, str):
+        cleaned = raw_level.strip().lower()
+        if not cleaned:
+            return None
+        if cleaned in _RISK_LEVEL_LABEL_MAP:
+            return _RISK_LEVEL_LABEL_MAP[cleaned]
+        try:
+            num = int(cleaned)
+        except ValueError:
+            return None
+        return num if num >= 1 else None
+    if isinstance(raw_level, (int, float)):
+        num = int(raw_level)
+        return num if num >= 1 else None
+    return None
+
+
+def is_high_or_critical_risk_level(
+    raw_level: Any,
+    threshold: int = HIGH_RISK_ACCEPTANCE_THRESHOLD,
+) -> bool:
+    """Return True if ``raw_level`` is >= ``threshold`` (default 3 = High) or unknown (fail-safe)."""
+    parsed = parse_risk_level(raw_level)
+    if parsed is None:
+        return True
+    return parsed >= threshold
+
 
 def _extract_id_list(raw: Any) -> list[str]:
     """Normalize a list of UUID strings or {'id': ...} dicts into unique UUID strings."""
@@ -245,11 +315,119 @@ class SecurityExceptionDict:
         if isinstance(raw_items, list):
             for item in raw_items:
                 if isinstance(item, dict) and item.get("id"):
+                    exc_id = str(item.get("id")).strip()
+                    # In CISO Assistant v4.4+, SecurityExceptionReadSerializer omits the reverse
+                    # M2M fields applied_controls & requirement_assessments, and AppliedControlListSerializer
+                    # omits security_exceptions. Resolve them via filtered list endpoints when absent.
+                    if exceptions_list is None and exc_id:
+                        if "applied_controls" not in item:
+                            try:
+                                linked_ctrls = (
+                                    utils.get_all_results(
+                                        f"/api/applied-controls/?security_exceptions={exc_id}",
+                                        force_reload=True,
+                                    )
+                                    or []
+                                )
+                                item["applied_controls"] = [
+                                    str(c["id"]).strip()
+                                    for c in linked_ctrls
+                                    if isinstance(c, dict) and c.get("id")
+                                ]
+                            except Exception as exc:
+                                utils.log(
+                                    f"Could not resolve applied_controls for security exception {exc_id}: {exc}",
+                                    level=logging.WARNING,
+                                )
+                        if "requirement_assessments" not in item:
+                            try:
+                                linked_ras = (
+                                    utils.get_all_results(
+                                        f"/api/requirement-assessments/?security_exceptions={exc_id}",
+                                        force_reload=True,
+                                    )
+                                    or []
+                                )
+                                item["requirement_assessments"] = [
+                                    str(r["id"]).strip()
+                                    for r in linked_ras
+                                    if isinstance(r, dict) and r.get("id")
+                                ]
+                            except Exception as exc:
+                                utils.log(
+                                    f"Could not resolve requirement_assessments for security exception {exc_id}: {exc}",
+                                    level=logging.WARNING,
+                                )
                     exc_obj = SecurityException(item)
                     self.exceptions[exc_obj.get_id()] = exc_obj
 
     def get_security_exceptions(self) -> dict[str, SecurityException]:
         return self.exceptions
+
+    def hydrate_reverse_links(
+        self,
+        applied_control_dict: Any = None,
+        compliance_assessment_dict: Any = None,
+    ) -> None:
+        """Backfill ``applied_controls`` and ``requirement_assessments`` from forward M2M payloads.
+
+        In CISO Assistant (e.g. v4.4+), ``SecurityExceptionReadSerializer`` omits the reverse
+        M2M fields ``applied_controls`` and ``requirement_assessments`` on ``GET /api/security-exceptions/``,
+        while ``AppliedControl`` and ``RequirementAssessment`` list endpoints include
+        ``security_exceptions: [{"id": "...", "str": "..."}]``. Hydrating from those already-loaded
+        collections restores control/RA linkage with zero extra API calls.
+        """
+        if not self.exceptions:
+            return
+
+        if applied_control_dict is not None and hasattr(applied_control_dict, "get_controls"):
+            controls_map = applied_control_dict.get_controls() or {}
+            controls_iter = controls_map.values() if isinstance(controls_map, dict) else controls_map
+            for ctrl in controls_iter:
+                ctrl_json = (
+                    ctrl.get_json()
+                    if hasattr(ctrl, "get_json")
+                    else (getattr(ctrl, "json_object", None) or (ctrl if isinstance(ctrl, dict) else {}))
+                )
+                if not isinstance(ctrl_json, dict):
+                    continue
+                ctrl_id = str(
+                    (ctrl.get_id() if hasattr(ctrl, "get_id") else ctrl_json.get("id")) or ""
+                ).strip()
+                if not ctrl_id:
+                    continue
+                for exc_id in _extract_id_list(ctrl_json.get("security_exceptions")):
+                    exc_obj = self.exceptions.get(exc_id)
+                    if exc_obj is None:
+                        continue
+                    existing = exc_obj.get_applied_control_ids()
+                    if ctrl_id not in existing:
+                        exc_obj.json_object["applied_controls"] = [*existing, ctrl_id]
+
+        ra_container = getattr(compliance_assessment_dict, "requirement_assessments", None)
+        if ra_container is not None and hasattr(ra_container, "get_requirement_assessments"):
+            ra_map = ra_container.get_requirement_assessments() or {}
+            ra_iter = ra_map.values() if isinstance(ra_map, dict) else ra_map
+            for ra in ra_iter:
+                ra_json = (
+                    ra.get_requirement_json()
+                    if hasattr(ra, "get_requirement_json")
+                    else (getattr(ra, "json_object", None) or (ra if isinstance(ra, dict) else {}))
+                )
+                if not isinstance(ra_json, dict):
+                    continue
+                ra_id = str(
+                    (ra.get_id() if hasattr(ra, "get_id") else ra_json.get("id")) or ""
+                ).strip()
+                if not ra_id:
+                    continue
+                for exc_id in _extract_id_list(ra_json.get("security_exceptions")):
+                    exc_obj = self.exceptions.get(exc_id)
+                    if exc_obj is None:
+                        continue
+                    existing = exc_obj.get_requirement_assessment_ids()
+                    if ra_id not in existing:
+                        exc_obj.json_object["requirement_assessments"] = [*existing, ra_id]
 
     def get_by_id(self, exception_id: str) -> SecurityException | None:
         return self.exceptions.get(str(exception_id or ""))
@@ -388,3 +566,14 @@ class SecurityExceptionDict:
             exc_obj = SecurityException(res)
             self.exceptions[exc_obj.get_id()] = exc_obj
         return res
+
+    def delete_security_exception(self, exception_id: str) -> bool:
+        """Delete a SecurityException via ``DELETE /api/security-exceptions/{id}/``."""
+        exc_id = str(exception_id or "").strip()
+        if not exc_id:
+            return False
+        res = utils.get_return(f"/api/security-exceptions/{exc_id}/", method="DELETE")
+        if res is True or (isinstance(res, dict) and not res.get("error")):
+            self.exceptions.pop(exc_id, None)
+            return True
+        return False

@@ -119,6 +119,7 @@ def _resolve_question_urn(questions, identifier):
     # Prefix/substring fallback for questions with detailed guidance, clarifications, or conditional prefixes
     identifier_clean = identifier_normalized.rstrip("?:.,; ").strip()
     if identifier_clean:
+        substring_candidates = []
         for question_urn, question in questions.items():
             q_text = str(question.get("text", "")).strip().lower()
             q_clean = q_text.rstrip("?:.,; ").strip()
@@ -134,7 +135,12 @@ def _resolve_question_urn(questions, identifier):
                 or identifier_clean in q_clean
                 or q_clean in identifier_clean
             ):
-                return question_urn
+                # Prefer the longest/most-specific question text match
+                matched_len = min(len(q_clean), len(identifier_clean))
+                substring_candidates.append((matched_len, len(q_clean), question_urn))
+        if substring_candidates:
+            substring_candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+            return substring_candidates[0][2]
 
         # Content-word overlap fallback (excluding generic stop-words) when wording is rephrased
         def _content_words(text: str) -> set[str]:
@@ -230,11 +236,31 @@ def _resolve_choice_value(question, raw_answer):
             if len(prefix_candidates) == 1:
                 match = prefix_candidates[0]
             elif not prefix_candidates and is_bool_q and raw_value_normalized in ("yes", "compliant", "true"):
-                compliant = [c.get("urn") for c in choices if c.get("compute_result") or (c.get("add_score", 0) > 0)]
+                compliant = [
+                    c.get("urn")
+                    for c in choices
+                    if c.get("compute_result") is True or (c.get("add_score") or 0) > 0
+                ]
+                if not compliant:
+                    compliant = [
+                        c.get("urn")
+                        for c in choices
+                        if str(c.get("value", "")).strip().lower().startswith(("yes", "true", "compliant"))
+                    ]
                 if compliant:
                     match = compliant[0]
             elif not prefix_candidates and is_bool_q and raw_value_normalized in ("no", "non-compliant", "false"):
-                non_compliant = [c.get("urn") for c in choices if not c.get("compute_result") or (c.get("add_score", 0) == 0)]
+                non_compliant = [
+                    c.get("urn")
+                    for c in choices
+                    if c.get("compute_result") is False or (c.get("add_score") or 0) == 0
+                ]
+                if not non_compliant:
+                    non_compliant = [
+                        c.get("urn")
+                        for c in choices
+                        if str(c.get("value", "")).strip().lower().startswith(("no", "false", "non-compliant"))
+                    ]
                 if non_compliant:
                     match = non_compliant[-1]
         if match:

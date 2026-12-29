@@ -655,6 +655,7 @@ objects:
           - **Information Asset Register (CMDB)**: Entry reflecting confirmed sensitivity tiers across application data stores
           - **Data Flow Diagram (DFD)**: Tagged with sensitivity markers on datastores, message queues, and external interfaces
           - **DPIA / PCI-DSS AoC**: Formal impact assessments or compliance attestations (for cardholder or secret personal data)
+        vulnerabilities: ["urn:intuitem:risk:vulnerability:mls:lack_of_data_classification"]
         reference_controls: ["urn:intuitem:risk:control:mls:identify_data_classification"]
         implementation_groups: ["info"]
         questions:
@@ -817,6 +818,8 @@ objects:
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:mls:non_prod_data:question:0:choice:2
                 value: "Yes"
+                add_score: 0
+                compute_result: false
                 color: "#dc3545"
           urn:intuitem:risk:req_node:mls:non_prod_data:question:1:
             type: unique_choice
@@ -833,6 +836,8 @@ objects:
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:mls:non_prod_data:question:1:choice:2
                 value: "Yes"
+                add_score: 0
+                compute_result: false
                 color: "#dc3545"
           urn:intuitem:risk:req_node:mls:non_prod_data:question:2:
             type: unique_choice
@@ -912,6 +917,8 @@ objects:
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:mls:data_exchange:question:1:choice:2
                 value: "Yes"
+                add_score: 0
+                compute_result: false
                 color: "#fd7e14"
           urn:intuitem:risk:req_node:mls:data_exchange:question:2:
             type: unique_choice

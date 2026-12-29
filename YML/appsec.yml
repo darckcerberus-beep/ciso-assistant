@@ -988,7 +988,7 @@ objects:
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q1:c2
                 value: "Hybrid: Enterprise SSO for users, with local admin / break-glass or external accounts"
-                add_score: 40
+                add_score: 46
                 compute_result: true
                 color: "#ffc107"
               - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q1:c3
@@ -1003,7 +1003,7 @@ objects:
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q1:c_planned
                 value: "Remediation planned / In progress: Enterprise SSO federation (SAML 2.0 / OIDC) or M2M authentication migration scheduled"
-                add_score: 50
+                add_score: 45
                 compute_result: true
                 color: "#f0ad4e"
           urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q2:
@@ -1014,16 +1014,17 @@ objects:
               answers:
                 - "urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q1:c2"
                 - "urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q1:c3"
+                - "urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q1:c_planned"
               condition: any
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q2:c1
                 value: "Yes"
-                add_score: 30
+                add_score: 27
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q2:c_planned
                 value: "Remediation planned / In progress (documented in backlog, pending deployment)"
-                add_score: 15
+                add_score: 14
                 compute_result: true
                 color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q2:c2
@@ -1039,16 +1040,17 @@ objects:
               answers:
                 - "urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q1:c2"
                 - "urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q1:c3"
+                - "urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q1:c_planned"
               condition: any
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q3:c1
                 value: "Yes"
-                add_score: 30
+                add_score: 27
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q3:c_planned
                 value: "Remediation planned / In progress (documented in backlog, pending deployment)"
-                add_score: 15
+                add_score: 14
                 compute_result: true
                 color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:authentication_and_mfa:q3:c2
@@ -1119,8 +1121,10 @@ objects:
             type: unique_choice
             text: "Is M2M authentication strictly enforced for all consuming applications, or are unauthenticated legacy callers temporarily permitted during a phased migration?"
             depends_on:
-              question: urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q1
-              answers: ["urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q1:c2"]
+              question: urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q2
+              answers:
+                - "urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q2:c1"
+                - "urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q2:c_planned"
               condition: any
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:m2m_api_authentication:q3:c1
@@ -2318,6 +2322,7 @@ objects:
               answers:
                 - "urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q1:c1"
                 - "urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q1:c_planned"
+              condition: any
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:backup_and_disaster_recovery:q2:c1
                 value: "Yes"
@@ -2390,12 +2395,12 @@ objects:
             choices:
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q2:c1
                 value: "Yes"
-                add_score: 20
+                add_score: 18
                 compute_result: true
                 color: "#33a745"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q2:c_planned
                 value: "Remediation planned – Process/SLA defined and scheduled for rollout"
-                add_score: 10
+                add_score: 9
                 compute_result: true
                 color: "#f0ad4e"
               - urn: urn:intuitem:risk:req_node:appsec:os_patching:q2:c2
@@ -4288,6 +4293,7 @@ objects:
       threats:
         - urn:intuitem:risk:threat:appsec:unauthorized_access
         - urn:intuitem:risk:threat:appsec:service_disruption
+        - urn:intuitem:risk:threat:appsec:data_exfiltration
       vulnerabilities:
         - urn:intuitem:risk:vulnerability:appsec:untested_application_security
         - urn:intuitem:risk:vulnerability:appsec:contractual_gap
@@ -5026,6 +5032,7 @@ objects:
         - urn:intuitem:risk:control:appsec:backup_and_disaster_recovery
         - urn:intuitem:risk:control:appsec:os_and_host_patching
         - urn:intuitem:risk:control:appsec:saas_resilience_and_data_portability
+        - urn:intuitem:risk:control:appsec:identify_availability_classification
       reference_controls:
         - urn:intuitem:risk:control:appsec:backup_and_disaster_recovery
         - urn:intuitem:risk:control:appsec:os_and_host_patching

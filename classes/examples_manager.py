@@ -26,10 +26,13 @@ from classes.core.user import RISK_APPROVER_ROLE_PROFILES, UserDict
 from classes.controls.applied import AppliedControlDict, DECLINED_CONTROL_STATUSES
 from classes.controls.reference import ReferenceControlDict
 from classes.controls.security_exception import (
+    HIGH_RISK_ACCEPTANCE_THRESHOLD,
     NON_CLOSED_EXCEPTION_STATUSES,
     PENDING_EXCEPTION_STATUSES,
     SecurityException,
     SecurityExceptionDict,
+    is_high_or_critical_risk_level,
+    parse_risk_level,
 )
 from classes.audits.compliance import (
     AUDITOR_SCORE_METHOD,
@@ -309,6 +312,12 @@ class ExamplesManager:
                     for k, cls in constructors.items()
                 }
                 fresh_data = {k: f.result() for k, f in futures.items()}
+            sec_exc_dict = fresh_data.get("security_exception_dict")
+            if sec_exc_dict and hasattr(sec_exc_dict, "hydrate_reverse_links"):
+                sec_exc_dict.hydrate_reverse_links(
+                    applied_control_dict=fresh_data.get("applied_control_dict"),
+                    compliance_assessment_dict=fresh_data.get("compliance_assessment_dict"),
+                )
             fresh_data["framework_file"] = FrameworkFile(str(self.framework_yaml))
             with self._data_lock:
                 self._data_by_scope[scope] = fresh_data
@@ -2716,7 +2725,7 @@ class ExamplesManager:
             "compliance_status": ca_obj.get_status() if ca_obj else "in_progress",
             "requirement_assessments_count": len(req_ids),
             "assignment_id": assignment_id,
-            "direct_url": f"{utils.BASE_URL}/",
+            "direct_url": f"{utils.get_public_base_url().rstrip('/')}/",
             "framework_id": framework_id,
             "framework_name": framework_name,
             "framework_ref": framework_ref,
@@ -4263,17 +4272,37 @@ class ExamplesManager:
                 if risk_dict.delete_risk_assessment(ra_id):
                     deleted["risk_assessments_deleted"] += 1
 
-        # 1b. Delete Security Exceptions scoped to this app's controls or asset
+        # 1b. Delete Security Exceptions scoped to this app's controls, RAs, asset, or name
         if security_exception_dict and hasattr(security_exception_dict, "get_security_exceptions"):
             app_ctrl_ids_for_exc = {
                 ctrl.get_id()
                 for ctrl in applied_ctrl_dict.get_controls().values()
                 if self._control_belongs_to_app(ctrl, app_name, asset_id=asset_id)
             }
+            app_ca_ids_for_exc = {
+                ca.get_id()
+                for ca in compliance_dict.get_compliance_assessments().values()
+                if (perimeter_id and ca.get_perimeter_id() == perimeter_id) or _exact_app_ref_match(ca.get_name(), app_name)
+            }
+            app_ra_ids_for_exc: set[str] = set()
+            ra_container = getattr(compliance_dict, "requirement_assessments", None)
+            if app_ca_ids_for_exc and ra_container and hasattr(ra_container, "get_requirement_assessments"):
+                app_ra_ids_for_exc = {
+                    ra.get_id()
+                    for ra in (ra_container.get_requirement_assessments() or {}).values()
+                    if ra.get_compliance_assessment_id() in app_ca_ids_for_exc and ra.get_id()
+                }
             for exc in list((security_exception_dict.get_security_exceptions() or {}).values()):
                 exc_ctrls = set(exc.get_applied_control_ids() if hasattr(exc, "get_applied_control_ids") else [])
+                exc_ras = set(exc.get_requirement_assessment_ids() if hasattr(exc, "get_requirement_assessment_ids") else [])
                 exc_assets = set(exc.get_asset_ids() if hasattr(exc, "get_asset_ids") else [])
-                if (app_ctrl_ids_for_exc and (exc_ctrls & app_ctrl_ids_for_exc)) or (asset_id and asset_id in exc_assets):
+                exc_name = exc.get_name() if hasattr(exc, "get_name") else ""
+                if (
+                    (app_ctrl_ids_for_exc and (exc_ctrls & app_ctrl_ids_for_exc))
+                    or (app_ra_ids_for_exc and (exc_ras & app_ra_ids_for_exc))
+                    or (asset_id and asset_id in exc_assets)
+                    or _exact_app_ref_match(exc_name, app_name)
+                ):
                     if hasattr(security_exception_dict, "delete_security_exception") and security_exception_dict.delete_security_exception(exc.get_id()):
                         deleted["security_exceptions_deleted"] += 1
 
@@ -7330,9 +7359,28 @@ class ExamplesManager:
         accepted_treatments = {"accept", "accepted", "mitigate", "mitigated", "avoid", "avoided", "transfer", "transferred"}
         accepted_risk_scenarios: list[dict[str, Any]] = []
         unaccepted_risk_scenarios: list[dict[str, Any]] = []
+        delegated_exception_risk_scenarios: list[dict[str, Any]] = []
+        high_risk_waived_scenarios_requiring_acceptance: list[dict[str, Any]] = []
+        risk_acceptance_expiry_mismatches: list[dict[str, Any]] = []
         pending_risk_acceptances: list[dict[str, Any]] = []
         expired_risk_acceptances: list[dict[str, Any]] = []
         app_scenario_ids: set[str] = set()
+        all_scenario_entries: list[dict[str, Any]] = []
+
+        # Map waived control IDs -> their qualifying active Security Exception summary
+        waived_ctrl_exc_map: dict[str, dict[str, Any]] = {}
+        for w_entry in exception_waived_controls:
+            w_cid = str(w_entry.get("id") or "").strip()
+            w_exc = w_entry.get("security_exception")
+            if w_cid and isinstance(w_exc, dict):
+                waived_ctrl_exc_map[w_cid] = w_exc
+        # Also include conditional P3/P4 controls that carry a qualifying Security Exception
+        for c_entry in conditional_open_controls:
+            c_cid = str(c_entry.get("id") or "").strip()
+            c_exc = c_entry.get("security_exception")
+            if c_cid and isinstance(c_exc, dict) and c_cid not in waived_ctrl_exc_map:
+                waived_ctrl_exc_map[c_cid] = c_exc
+        declined_ctrl_ids = {str(d.get("id") or "").strip() for d in declined_controls if d.get("id")}
 
         sc_coll = (
             risk_scenario_dict.get_risk_scenarios()
@@ -7351,6 +7399,18 @@ class ExamplesManager:
                 app_scenario_ids.add(sc_id)
             treatment = str(sc_json.get("treatment") or "open").strip().lower()
 
+            sc_ctrl_ids = self._extract_scenario_control_ids(sc_json)
+            linked_exc_by_id: dict[str, dict[str, Any]] = {}
+            for cid_in_sc in sc_ctrl_ids:
+                w_exc = waived_ctrl_exc_map.get(cid_in_sc)
+                if w_exc and w_exc.get("id"):
+                    linked_exc_by_id[str(w_exc["id"])] = w_exc
+            linked_security_exceptions = list(linked_exc_by_id.values())
+
+            has_declined_ctrl = bool(sc_ctrl_ids & declined_ctrl_ids)
+            risk_level_num = parse_risk_level(sc_json.get("current_level"))
+            is_high_or_crit = is_high_or_critical_risk_level(sc_json.get("current_level"))
+
             sc_acceptances = (
                 risk_acceptance_dict.get_acceptances_for_scenario(sc_id)
                 if sc_id and risk_acceptance_dict and hasattr(risk_acceptance_dict, "get_acceptances_for_scenario")
@@ -7367,6 +7427,12 @@ class ExamplesManager:
                 "name": sc_json.get("name", ""),
                 "treatment": treatment,
                 "current_level": sc_json.get("current_level"),
+                "risk_level_num": risk_level_num,
+                "is_high_or_critical": is_high_or_crit,
+                "applied_controls": sorted(sc_ctrl_ids),
+                "linked_security_exceptions": linked_security_exceptions,
+                "accepted_via_security_exception": False,
+                "requires_formal_risk_acceptance": False,
                 "risk_acceptances": [a.to_summary(as_of_date=ref_date) for a in sc_acceptances],
                 "has_active_risk_acceptance": bool(active_ra_objs),
                 "has_pending_risk_acceptance": bool(pending_ra_objs),
@@ -7374,6 +7440,24 @@ class ExamplesManager:
             }
             if active_ra_objs:
                 sc_entry["accepted_via_risk_acceptance"] = True
+                # Verify expiry alignment when paired with a time-bound Security Exception
+                if linked_security_exceptions:
+                    exc_exps = sorted(
+                        e["expiration_date"] for e in linked_security_exceptions if e.get("expiration_date")
+                    )
+                    latest_exc_exp = exc_exps[-1] if exc_exps else None
+                    if latest_exc_exp:
+                        ra_exps = [a.get_expiry_date() for a in active_ra_objs]
+                        # Warn if no active RA has an expiry date matching or covering the exception expiry
+                        if not any(re_str and re_str >= latest_exc_exp for re_str in ra_exps):
+                            risk_acceptance_expiry_mismatches.append(
+                                {
+                                    "scenario_id": sc_id,
+                                    "scenario_name": sc_entry["name"],
+                                    "exception_expiration_date": latest_exc_exp,
+                                    "risk_acceptance_expiry_dates": [r for r in ra_exps if r],
+                                }
+                            )
                 accepted_risk_scenarios.append(sc_entry)
             elif treatment in {"accept", "accepted"} and sc_acceptances:
                 # Linked Risk Acceptance(s) exist (expired, revoked, rejected, or pending) with zero active acceptances.
@@ -7397,7 +7481,25 @@ class ExamplesManager:
                     )
             elif treatment in accepted_treatments:
                 accepted_risk_scenarios.append(sc_entry)
+            elif (
+                not strict
+                and linked_security_exceptions
+                and not has_declined_ctrl
+                and not is_high_or_crit
+            ):
+                # Tiered governance rule: Low / Medium interim risk (level <= 2) covered solely by an
+                # approved, time-bound, justified, non-expired CISO Security Exception is accepted
+                # temporarily under delegated CISO risk appetite.
+                sc_entry["accepted_via_security_exception"] = True
+                sc_entry["requires_formal_risk_acceptance"] = False
+                accepted_risk_scenarios.append(sc_entry)
+                delegated_exception_risk_scenarios.append(sc_entry)
             else:
+                if linked_security_exceptions and not has_declined_ctrl and is_high_or_crit:
+                    # High / Critical interim risk (level >= 3) exceeds CISO delegated appetite:
+                    # requires a formal time-bound Risk Acceptance signed by a business/executive owner.
+                    sc_entry["requires_formal_risk_acceptance"] = True
+                    high_risk_waived_scenarios_requiring_acceptance.append(sc_entry)
                 unaccepted_risk_scenarios.append(sc_entry)
                 for pend_acc in pending_ra_objs:
                     pending_risk_acceptances.append(
@@ -7415,6 +7517,7 @@ class ExamplesManager:
                             "risk_acceptance": exp_acc.to_summary(as_of_date=ref_date),
                         }
                     )
+            all_scenario_entries.append(sc_entry)
 
         app_risk_acceptances = (
             [
@@ -7536,6 +7639,33 @@ class ExamplesManager:
                 f"{len(unaccepted_risk_scenarios)} Risk Scenario(s) are still open and require formal treatment/acceptance."
             )
 
+        if high_risk_waived_scenarios_requiring_acceptance:
+            blockers.append(
+                f"{len(high_risk_waived_scenarios_requiring_acceptance)} High/Critical interim Risk Scenario(s) linked to "
+                "Security Exception(s) exceed CISO delegated appetite and require a formal time-bound Risk Acceptance "
+                "signed by a business/executive risk owner (matching the exception expiration date)."
+            )
+
+        if delegated_exception_risk_scenarios:
+            del_exps = sorted(
+                e["expiration_date"]
+                for sc_e in delegated_exception_risk_scenarios
+                for e in (sc_e.get("linked_security_exceptions") or [])
+                if e.get("expiration_date")
+            )
+            del_exp_str = del_exps[0] if del_exps else "N/A"
+            warnings.append(
+                f"Delegated Temporary Risk Acceptance: {len(delegated_exception_risk_scenarios)} Low/Medium interim "
+                f"Risk Scenario(s) are temporarily accepted under CISO-approved time-bound Security Exception(s) "
+                f"(earliest expiration: {del_exp_str})."
+            )
+
+        if risk_acceptance_expiry_mismatches:
+            warnings.append(
+                f"Risk Acceptance Expiry Alignment: {len(risk_acceptance_expiry_mismatches)} paired Risk Acceptance(s) "
+                "have an expiry date that does not cover the linked Security Exception expiration date."
+            )
+
         if pending_risk_acceptances:
             pending_ra_ids = {
                 item["risk_acceptance"]["id"]
@@ -7587,8 +7717,9 @@ class ExamplesManager:
                 f"{len(not_applicable_without_justification)} Not Applicable (N/A) control(s) are missing a written justification (commitment_notes or observation)."
             )
 
-        # Surface a non-blocking warning if approved Security-Exception-waived controls have not
-        # been evaluated into interim Risk Scenarios yet (encourage formal risk quantification).
+        # Check if approved Security-Exception-waived controls have been evaluated into interim
+        # Risk Scenarios yet. For P1/P2 (or unprioritized) controls, missing quantification is a
+        # blocker because High/Critical interim risks require formal business Risk Acceptance.
         unevaluated_waived_controls = (
             self._find_unevaluated_declined_controls(
                 app_controls=app_controls,
@@ -7607,15 +7738,30 @@ class ExamplesManager:
             else []
         )
         if unevaluated_waived_controls:
-            warnings.append(
-                f"{len(unevaluated_waived_controls)} Security-Exception-waived control(s) have no interim Risk Scenario yet. "
-                f"Run '--evaluate-design {app_name}' to quantify interim risk during phased remediation."
-            )
+            high_prio_uneval = [
+                c for c in unevaluated_waived_controls if c.get("priority") in (None, 1, 2)
+            ]
+            low_prio_uneval = [
+                c for c in unevaluated_waived_controls if c.get("priority") in (3, 4)
+            ]
+            if high_prio_uneval:
+                blockers.append(
+                    f"{len(high_prio_uneval)} P1/P2 Security-Exception-waived control(s) have no interim Risk Scenario yet. "
+                    f"Run '--evaluate-design {app_name}' to quantify High/Critical interim risk and verify formal Risk Acceptance."
+                )
+            if low_prio_uneval:
+                warnings.append(
+                    f"{len(low_prio_uneval)} P3/P4 Security-Exception-waived control(s) have no interim Risk Scenario yet. "
+                    f"Run '--evaluate-design {app_name}' to quantify interim risk during phased remediation."
+                )
 
         app_ra_ids = [ra.get_id() for ra in app_ras if hasattr(ra, "get_id") and ra.get_id()]
         app_security_exceptions = (
             [
-                exc.to_summary(as_of_date=ref_date)
+                self._enrich_security_exception_summary_with_risks(
+                    exc.to_summary(as_of_date=ref_date),
+                    all_scenario_entries,
+                )
                 for exc in security_exception_dict.get_exceptions_for_app(
                     set(app_controls.keys()), app_ra_ids=app_ra_ids, asset_id=asset_id
                 )
@@ -7747,6 +7893,10 @@ class ExamplesManager:
             "not_applicable_without_justification": not_applicable_without_justification,
             "accepted_risk_scenarios": accepted_risk_scenarios,
             "unaccepted_risk_scenarios": unaccepted_risk_scenarios,
+            "delegated_exception_risk_scenarios": delegated_exception_risk_scenarios,
+            "high_risk_waived_scenarios_requiring_acceptance": high_risk_waived_scenarios_requiring_acceptance,
+            "risk_acceptance_expiry_mismatches": risk_acceptance_expiry_mismatches,
+            "high_risk_acceptance_threshold": HIGH_RISK_ACCEPTANCE_THRESHOLD,
             "risk_acceptances": app_risk_acceptances,
             "pending_risk_acceptances": pending_risk_acceptances,
             "expired_risk_acceptances": expired_risk_acceptances,
@@ -8204,6 +8354,139 @@ class ExamplesManager:
     # Security Exceptions for Phased Enforcement & Go-Live Waivers
     # -----------------------------------------------------------------------
 
+    @staticmethod
+    def _extract_scenario_control_ids(sc_json: dict[str, Any]) -> set[str]:
+        """Extract all AppliedControl UUIDs linked to a RiskScenario (planned + existing)."""
+        out: set[str] = set()
+        if not isinstance(sc_json, dict):
+            return out
+        for field in ("applied_controls", "existing_applied_controls"):
+            raw_list = sc_json.get(field)
+            if not isinstance(raw_list, list):
+                continue
+            for item in raw_list:
+                val = item.get("id") if isinstance(item, dict) else item
+                s = str(val or "").strip()
+                if s:
+                    out.add(s)
+        return out
+
+    @staticmethod
+    def _enrich_security_exception_summary_with_risks(
+        exc_summary: dict[str, Any],
+        scenario_entries: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Attach indirectly linked Risk Scenarios and tiered Risk Acceptance metadata to an exception summary."""
+        exc_ctrl_ids = {str(c).strip() for c in (exc_summary.get("applied_controls") or []) if str(c).strip()}
+        linked_scenarios: list[dict[str, Any]] = []
+        requires_formal_ra = False
+        delegated_temp = False
+
+        if exc_ctrl_ids and scenario_entries:
+            for sc_e in scenario_entries:
+                sc_ctrls = set(sc_e.get("applied_controls") or [])
+                if not (sc_ctrls & exc_ctrl_ids):
+                    continue
+                sc_summary = {
+                    "id": sc_e.get("id"),
+                    "name": sc_e.get("name", ""),
+                    "treatment": sc_e.get("treatment", "open"),
+                    "current_level": sc_e.get("current_level"),
+                    "risk_level_num": sc_e.get("risk_level_num"),
+                    "is_high_or_critical": bool(sc_e.get("is_high_or_critical")),
+                    "has_active_risk_acceptance": bool(sc_e.get("has_active_risk_acceptance")),
+                    "accepted_via_security_exception": bool(sc_e.get("accepted_via_security_exception")),
+                    "requires_formal_risk_acceptance": bool(sc_e.get("requires_formal_risk_acceptance")),
+                }
+                linked_scenarios.append(sc_summary)
+                if sc_summary["requires_formal_risk_acceptance"]:
+                    requires_formal_ra = True
+                if sc_summary["accepted_via_security_exception"]:
+                    delegated_temp = True
+
+        exc_summary["linked_risk_scenarios"] = linked_scenarios
+        exc_summary["requires_formal_risk_acceptance"] = requires_formal_ra
+        exc_summary["delegated_temp_acceptance"] = delegated_temp
+        return exc_summary
+
+    def _build_app_scenario_entries_for_exceptions(
+        self,
+        data: dict[str, Any],
+        perimeter_id: str,
+        active_waiver_ctrl_ids: set[str],
+        ref_date: Any,
+    ) -> list[dict[str, Any]]:
+        """Build lightweight RiskScenario summary entries for enriching SecurityException payloads."""
+        risk_assessment_dict = data.get("risk_assessment_dict")
+        risk_scenario_dict = data.get("risk_scenario_dict")
+        risk_acceptance_dict = data.get("risk_acceptance_dict")
+        if not risk_assessment_dict or not risk_scenario_dict:
+            return []
+
+        ra_coll = (
+            risk_assessment_dict.get_risk_assessments()
+            if hasattr(risk_assessment_dict, "get_risk_assessments")
+            else risk_assessment_dict.get_assessments()
+        )
+        ra_items = ra_coll.values() if isinstance(ra_coll, dict) else ra_coll
+        perimeter_ra_ids = {
+            r_assess.get_id()
+            for r_assess in ra_items
+            if r_assess.get_perimeter_id() == perimeter_id
+        }
+        if not perimeter_ra_ids:
+            return []
+
+        sc_coll = (
+            risk_scenario_dict.get_risk_scenarios()
+            if hasattr(risk_scenario_dict, "get_risk_scenarios")
+            else {}
+        )
+        sc_items = sc_coll.values() if isinstance(sc_coll, dict) else sc_coll
+        accepted_treatments = {"accept", "accepted", "mitigate", "mitigated", "avoid", "avoided", "transfer", "transferred"}
+        entries: list[dict[str, Any]] = []
+        for sc in sc_items:
+            sc_json = sc.get_json() if hasattr(sc, "get_json") else (sc if isinstance(sc, dict) else {})
+            sc_ra = sc_json.get("risk_assessment")
+            sc_ra_id = sc_ra.get("id") if isinstance(sc_ra, dict) else sc_ra
+            if sc_ra_id not in perimeter_ra_ids:
+                continue
+            sc_id = str(sc_json.get("id") or "")
+            treatment = str(sc_json.get("treatment") or "open").strip().lower()
+            sc_ctrl_ids = self._extract_scenario_control_ids(sc_json)
+            risk_level_num = parse_risk_level(sc_json.get("current_level"))
+            is_high_or_crit = is_high_or_critical_risk_level(sc_json.get("current_level"))
+
+            sc_acceptances = (
+                risk_acceptance_dict.get_acceptances_for_scenario(sc_id)
+                if sc_id and risk_acceptance_dict and hasattr(risk_acceptance_dict, "get_acceptances_for_scenario")
+                else []
+            )
+            has_active_ra = any(a.is_active_acceptance(as_of_date=ref_date) for a in sc_acceptances)
+            has_pending_ra = any(a.is_pending() for a in sc_acceptances)
+            is_waived = bool(sc_ctrl_ids & active_waiver_ctrl_ids)
+            is_open_untreated = (treatment not in accepted_treatments) and not has_active_ra
+
+            accepted_via_exc = bool(is_open_untreated and is_waived and not is_high_or_crit)
+            requires_formal_ra = bool(is_open_untreated and is_waived and is_high_or_crit)
+
+            entries.append(
+                {
+                    "id": sc_id,
+                    "name": sc_json.get("name", ""),
+                    "treatment": treatment,
+                    "current_level": sc_json.get("current_level"),
+                    "risk_level_num": risk_level_num,
+                    "is_high_or_critical": is_high_or_crit,
+                    "applied_controls": sorted(sc_ctrl_ids),
+                    "has_active_risk_acceptance": has_active_ra,
+                    "has_pending_risk_acceptance": has_pending_ra,
+                    "accepted_via_security_exception": accepted_via_exc,
+                    "requires_formal_risk_acceptance": requires_formal_ra,
+                }
+            )
+        return entries
+
     def get_design_security_exceptions(
         self,
         app_name: str,
@@ -8260,12 +8543,24 @@ class ExamplesManager:
             if security_exception_dict and hasattr(security_exception_dict, "get_exceptions_for_app")
             else []
         )
+        active_waiver_ctrl_ids: set[str] = set()
+        for exc in matched:
+            if exc.is_active_waiver(as_of_date=ref_date):
+                active_waiver_ctrl_ids.update(exc.get_applied_control_ids())
+        scenario_entries = self._build_app_scenario_entries_for_exceptions(
+            data=data,
+            perimeter_id=perimeter_id,
+            active_waiver_ctrl_ids=active_waiver_ctrl_ids,
+            ref_date=ref_date,
+        )
+
         summaries: list[dict[str, Any]] = []
         for exc in matched:
             s = exc.to_summary(as_of_date=ref_date)
             s["applied_control_names"] = [
                 app_controls[cid].get_name() for cid in s.get("applied_controls", []) if cid in app_controls
             ]
+            self._enrich_security_exception_summary_with_risks(s, scenario_entries)
             summaries.append(s)
 
         return {
@@ -8277,6 +8572,10 @@ class ExamplesManager:
             "active_waivers_count": sum(1 for s in summaries if s.get("is_active_waiver")),
             "pending_count": sum(1 for s in summaries if s.get("is_pending")),
             "expired_count": sum(1 for s in summaries if s.get("is_expired")),
+            "requiring_formal_risk_acceptance_count": sum(
+                1 for s in summaries if s.get("requires_formal_risk_acceptance")
+            ),
+            "high_risk_acceptance_threshold": HIGH_RISK_ACCEPTANCE_THRESHOLD,
             "security_exceptions": summaries,
         }
 
@@ -8295,6 +8594,9 @@ class ExamplesManager:
         link: str | None = None,
         evaluate_after: bool = True,
         framework_ref_or_name: str | None = None,
+        auto_create_risk_acceptance: bool = False,
+        risk_approver_email: str | None = None,
+        submit_risk_acceptance: bool = True,
     ) -> dict[str, Any]:
         """Create a time-bound Security Exception waiving one or more open design controls for Go-Live.
 
@@ -8370,23 +8672,128 @@ class ExamplesManager:
             if p_owner:
                 owner_ids = [p_owner]
 
-        res = security_exception_dict.create_security_exception(
-            name=name,
-            folder=folder_id,
-            description=description,
-            status=status,
-            severity=severity,
-            expiration_date=norm_exp,
-            applied_controls=target_ctrl_ids,
-            requirement_assessments=linked_ra_ids,
-            assets=[asset_id] if asset_id else [],
-            owners=owner_ids,
-            observation=observation,
-            ref_id=ref_id,
-            link=link,
+        base_name = str(name).strip()[:200]
+        target_ctrl_set = set(target_ctrl_ids)
+
+        def _is_duplicate_name_error(resp: Any) -> bool:
+            if not isinstance(resp, dict) or not resp.get("error"):
+                return False
+            details = resp.get("details")
+            name_err = details.get("name", "") if isinstance(details, dict) else (details or "")
+            low = f"{name_err} {resp.get('error', '')}".lower()
+            return "already used in this scope" in low or "already exists" in low or "unique" in low
+
+        def _make_unique_name(raw_base: str, taken_lower: set[str]) -> str:
+            if raw_base.lower() not in taken_lower:
+                return raw_base
+            # Try appending expiration date first for readability, then numbered suffixes.
+            date_suffix = f" ({norm_exp})"
+            candidate = f"{raw_base[: max(1, 200 - len(date_suffix))].rstrip()}{date_suffix}"
+            if candidate.lower() not in taken_lower:
+                return candidate
+            for idx in range(2, 100):
+                num_suffix = f" ({norm_exp} #{idx})"
+                candidate = f"{raw_base[: max(1, 200 - len(num_suffix))].rstrip()}{num_suffix}"
+                if candidate.lower() not in taken_lower:
+                    return candidate
+            return raw_base
+
+        # Check existing Security Exceptions in the same folder scope to prevent HTTP 400
+        # duplicate-name failures ("<name> is already used in this scope").
+        existing_in_folder: list[SecurityException] = []
+        if hasattr(security_exception_dict, "get_security_exceptions"):
+            for exc in (security_exception_dict.get_security_exceptions() or {}).values():
+                exc_folder = exc.get_folder_id() if hasattr(exc, "get_folder_id") else ""
+                if not folder_id or not exc_folder or exc_folder == folder_id:
+                    existing_in_folder.append(exc)
+
+        taken_names_lower = {
+            exc.get_name().strip().lower()
+            for exc in existing_in_folder
+            if hasattr(exc, "get_name") and exc.get_name().strip()
+        }
+
+        same_name_exc = next(
+            (
+                exc
+                for exc in existing_in_folder
+                if hasattr(exc, "get_name") and exc.get_name().strip().lower() == base_name.lower()
+            ),
+            None,
         )
+
+        # If an active/pending exception with the exact same name already covers the same control(s),
+        # update it in place instead of failing with a duplicate-name error.
+        updated_existing = False
+        if (
+            same_name_exc is not None
+            and same_name_exc.get_status() in NON_CLOSED_EXCEPTION_STATUSES
+            and target_ctrl_set
+            and (set(same_name_exc.get_applied_control_ids()) & target_ctrl_set)
+        ):
+            merged_ctrls = list(dict.fromkeys([*same_name_exc.get_applied_control_ids(), *target_ctrl_ids]))
+            merged_ras = list(dict.fromkeys([*same_name_exc.get_requirement_assessment_ids(), *linked_ra_ids]))
+            merged_assets = list(
+                dict.fromkeys([*same_name_exc.get_asset_ids(), *([asset_id] if asset_id else [])])
+            )
+            merged_owners = list(dict.fromkeys([*same_name_exc.get_owner_ids(), *owner_ids]))
+            res = security_exception_dict.update_security_exception(
+                exception_id=same_name_exc.get_id(),
+                status=status,
+                expiration_date=norm_exp,
+                description=description,
+                observation=observation or None,
+                severity=severity,
+                applied_controls=merged_ctrls,
+                requirement_assessments=merged_ras,
+                assets=merged_assets,
+                owners=merged_owners,
+                link=link,
+            )
+            updated_existing = True
+        else:
+            effective_name = _make_unique_name(base_name, taken_names_lower)
+            res = security_exception_dict.create_security_exception(
+                name=effective_name,
+                folder=folder_id,
+                description=description,
+                status=status,
+                severity=severity,
+                expiration_date=norm_exp,
+                applied_controls=target_ctrl_ids,
+                requirement_assessments=linked_ra_ids,
+                assets=[asset_id] if asset_id else [],
+                owners=owner_ids,
+                observation=observation,
+                ref_id=ref_id,
+                link=link,
+            )
+            # Safety net: if CISO Assistant still reports a scope name collision (e.g. from a
+            # stale cache or concurrent creation), retry with a freshly disambiguated name.
+            retry_idx = 0
+            while _is_duplicate_name_error(res) and retry_idx < 5:
+                taken_names_lower.add(effective_name.lower())
+                effective_name = _make_unique_name(base_name, taken_names_lower)
+                retry_idx += 1
+                res = security_exception_dict.create_security_exception(
+                    name=effective_name,
+                    folder=folder_id,
+                    description=description,
+                    status=status,
+                    severity=severity,
+                    expiration_date=norm_exp,
+                    applied_controls=target_ctrl_ids,
+                    requirement_assessments=linked_ra_ids,
+                    assets=[asset_id] if asset_id else [],
+                    owners=owner_ids,
+                    observation=observation,
+                    ref_id=ref_id,
+                    link=link,
+                )
+
         if not isinstance(res, dict) or res.get("error"):
-            raise RuntimeError(f"Failed to create Security Exception in CISO Assistant: {res}")
+            action_verb = "update" if updated_existing else "create"
+            raise RuntimeError(f"Failed to {action_verb} Security Exception in CISO Assistant: {res}")
 
         evaluation_result = None
         if evaluate_after:
@@ -8395,11 +8802,76 @@ class ExamplesManager:
                 framework_ref_or_name=framework_ref_or_name,
             )
 
-        exc_summary = SecurityException(res).to_summary() if isinstance(res, dict) else {}
+        exc_obj = SecurityException(res) if isinstance(res, dict) else None
+        exc_summary = exc_obj.to_summary() if exc_obj is not None else {}
+
+        # Resolve indirectly linked interim Risk Scenarios and optionally pair a time-bound
+        # Risk Acceptance when High/Critical interim risk exceeds CISO delegated appetite.
+        linked_risk_scenarios: list[dict[str, Any]] = []
+        requires_formal_ra = False
+        delegated_temp_acceptance = False
+        paired_risk_acceptance = None
+        try:
+            from datetime import datetime, timezone
+            ref_today = datetime.now(timezone.utc).date()
+            post_data = self._init_data(force_reload=True) if evaluate_after else data
+            waiver_ctrls = set(target_ctrl_ids) if (exc_obj and exc_obj.is_active_waiver(as_of_date=ref_today)) else set()
+            sc_entries = self._build_app_scenario_entries_for_exceptions(
+                data=post_data,
+                perimeter_id=perimeter_id,
+                active_waiver_ctrl_ids=waiver_ctrls or set(target_ctrl_ids),
+                ref_date=ref_today,
+            )
+            self._enrich_security_exception_summary_with_risks(exc_summary, sc_entries)
+            linked_risk_scenarios = exc_summary.get("linked_risk_scenarios") or []
+            requires_formal_ra = bool(exc_summary.get("requires_formal_risk_acceptance"))
+            delegated_temp_acceptance = bool(
+                exc_summary.get("delegated_temp_acceptance") and exc_obj and exc_obj.is_active_waiver(as_of_date=ref_today)
+            )
+
+            if auto_create_risk_acceptance and requires_formal_ra:
+                high_risk_sc_ids = [
+                    str(s["id"])
+                    for s in linked_risk_scenarios
+                    if s.get("id") and s.get("requires_formal_risk_acceptance")
+                ]
+                # Avoid creating duplicate pending/active acceptances for already-covered scenarios
+                pending_covered = {
+                    str(s["id"])
+                    for s in sc_entries
+                    if s.get("id") and (s.get("has_active_risk_acceptance") or s.get("has_pending_risk_acceptance"))
+                }
+                needing_ra_ids = [sid for sid in high_risk_sc_ids if sid not in pending_covered]
+                if needing_ra_ids:
+                    exc_label = exc_summary.get("name") or base_name
+                    ra_just = (
+                        f"Paired with Security Exception '{exc_label}' (expires {norm_exp}). "
+                        f"{str(description or observation or '').strip()}"
+                    ).strip()[:500]
+                    paired_risk_acceptance = self.create_risk_acceptance(
+                        app_name=app_name,
+                        name=f"Temp Risk Acceptance - {exc_label}"[:200],
+                        scenario_ids=needing_ra_ids,
+                        approver_email=risk_approver_email,
+                        expiry_date=norm_exp,
+                        justification=ra_just,
+                        submit=bool(submit_risk_acceptance),
+                    )
+        except Exception as link_exc:
+            utils.log(
+                f"Non-fatal error resolving linked risks for Security Exception on '{app_name}': {link_exc}",
+                level=logging.WARNING,
+            )
+
         return {
             "app_name": app_name,
-            "created": True,
+            "created": not updated_existing,
+            "updated": updated_existing,
             "security_exception": exc_summary,
+            "linked_risk_scenarios": linked_risk_scenarios,
+            "requires_formal_risk_acceptance": requires_formal_ra,
+            "delegated_temp_acceptance": delegated_temp_acceptance,
+            "risk_acceptance": paired_risk_acceptance,
             "evaluation": evaluation_result,
         }
 

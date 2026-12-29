@@ -1093,7 +1093,7 @@ class TestGoLiveGateAndPromoteToProduction(unittest.TestCase):
         ra_hosting.update_answers.assert_called_once_with(
             {
                 "urn:intuitem:risk:req_node:appsec:hosting:q1": "urn:intuitem:risk:req_node:appsec:hosting:q1:c1",
-                "urn:intuitem:risk:req_node:appsec:hosting:q2": "urn:intuitem:risk:req_node:appsec:hosting:q2:c2",
+                "urn:intuitem:risk:req_node:appsec:hosting:q2": ["urn:intuitem:risk:req_node:appsec:hosting:q2:c2"],
                 "urn:intuitem:risk:req_node:appsec:hosting:q4": "urn:intuitem:risk:req_node:appsec:hosting:q4:c1",
                 "urn:intuitem:risk:req_node:appsec:hosting:q5": "urn:intuitem:risk:req_node:appsec:hosting:q5:c1",
                 "urn:intuitem:risk:req_node:appsec:hosting:q7": "urn:intuitem:risk:req_node:appsec:hosting:q7:c1",
@@ -1658,7 +1658,7 @@ class TestAssetLifecycleMaterialization(unittest.TestCase):
         carryover = ExamplesManager._extract_design_hosting_carryover([ra_dh])
         self.assertEqual(
             carryover["hosting_answers"]["urn:intuitem:risk:req_node:appsec:hosting:q2"],
-            "urn:intuitem:risk:req_node:appsec:hosting:q2:c3",
+            ["urn:intuitem:risk:req_node:appsec:hosting:q2:c3"],
         )
         self.assertIn("internal_internet_exposed", carryover["inferred_tracks"])
         self.assertNotIn("internet_facing", carryover["inferred_tracks"])

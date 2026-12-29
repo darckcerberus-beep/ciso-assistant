@@ -380,7 +380,7 @@ expected_risk_scenarios:
   control_priority: 3
 - scenario: Host or OS compromise via unpatched system vulnerabilities
   likelihood_requirement: os_patching
-  likelihood_score: 100
+  likelihood_score: 78
   scaled_likelihood: 1
   scaled_impact: 3
   matrix_risk_id: 1

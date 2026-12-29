@@ -19,7 +19,11 @@ from classes import utils
 from classes.audits.requirement_assessment import RequirementAssessment
 from classes.controls.applied import AppliedControlDict
 from classes.examples_manager import FRAMEWORK_CATALOG
-from classes.integrations.answers_import import read_answers_file, resolve_question_urn
+from classes.integrations.answers_import import (
+    _resolve_choice_value,
+    read_answers_file,
+    resolve_question_urn,
+)
 
 
 class ApplicationRiskSimulator:
@@ -48,13 +52,60 @@ class ApplicationRiskSimulator:
         answers_by_req = {}
         rows = read_answers_file(file_path)
         for row in rows:
-            req = row.get("requirement", "").strip()
-            question = row.get("question", "").strip()
-            answer = row.get("answer", "").strip()
+            raw_req = row.get("requirement", "")
+            req = raw_req.strip() if isinstance(raw_req, str) else str(raw_req or "").strip()
+            raw_q = row.get("question", "")
+            question = raw_q.strip() if isinstance(raw_q, str) else str(raw_q or "").strip()
+            raw_ans = row.get("answer", "")
+            if isinstance(raw_ans, str):
+                answer = raw_ans.strip()
+            elif isinstance(raw_ans, (list, tuple)):
+                answer = [
+                    item.strip() if isinstance(item, str) else item
+                    for item in raw_ans
+                    if item is not None
+                ]
+            elif raw_ans is None:
+                answer = ""
+            else:
+                answer = raw_ans
+            item = {"question": question, "answer": answer}
+            if row.get("result") is not None:
+                item["result"] = str(row.get("result")).strip()
             if req not in answers_by_req:
                 answers_by_req[req] = []
-            answers_by_req[req].append({"question": question, "answer": answer})
+            answers_by_req[req].append(item)
         return answers_by_req
+
+    @staticmethod
+    def _match_choice_urns(q_def, raw_answer):
+        """Resolve choice URN(s) safely without raw substring false positives."""
+        choices = q_def.get("choices", []) or []
+        if not choices:
+            return []
+        resolved, unresolved = _resolve_choice_value(q_def, raw_answer)
+        if not unresolved and resolved:
+            return resolved if isinstance(resolved, list) else [resolved]
+        # Fallback: exact URN / value match only (never raw substring `ans in c_val`)
+        candidates = raw_answer if isinstance(raw_answer, (list, tuple)) else [raw_answer]
+        matched = []
+        for cand in candidates:
+            if cand is None:
+                continue
+            cand_norm = (
+                ("yes" if cand else "no")
+                if isinstance(cand, bool)
+                else str(cand).strip().lower()
+            )
+            if not cand_norm:
+                continue
+            for choice in choices:
+                c_val = str(choice.get("value", "")).strip().lower()
+                c_urn = str(choice.get("urn", "")).strip().lower()
+                if c_val == cand_norm or c_urn == cand_norm:
+                    matched.append(choice.get("urn"))
+                    break
+        return matched
 
     def build_mock_requirement_assessments(self, yml_path_or_dict):
         """Construct RequirementAssessment objects from a YAML application profile's answers."""
@@ -86,46 +137,50 @@ class ApplicationRiskSimulator:
             answers_dict = {}
             total_score = 0
             has_score = False
+            seen_q_urns = set()
+            explicit_result = None
 
             for a in ans_list:
-                ans_text = str(a.get("answer", "")).strip().lower()
-                q_text = str(a.get("question", "")).strip()
+                raw_ans = a.get("answer", "")
+                raw_q = a.get("question", "")
+                q_text = raw_q.strip() if isinstance(raw_q, str) else str(raw_q or "").strip()
+                if a.get("result"):
+                    explicit_result = str(a.get("result")).strip().lower()
 
                 matched_urn = resolve_question_urn(q_text, q_dict)
-                if matched_urn:
+                if matched_urn and matched_urn not in seen_q_urns:
+                    seen_q_urns.add(matched_urn)
                     q_def = q_dict[matched_urn]
-                    for choice in q_def.get("choices", []):
-                        c_val = str(choice.get("value", "")).strip().lower()
-                        c_urn = str(choice.get("urn", "")).strip().lower()
-                        if c_val == ans_text or c_urn == ans_text or (ans_text and (ans_text in c_val or c_val in ans_text)):
-                            answers_dict[matched_urn] = choice.get("urn")
-                            add_score = choice.get("add_score")
-                            if add_score is not None:
-                                total_score += int(add_score)
-                                has_score = True
-                            break
-                    if matched_urn not in answers_dict:
-                        if ans_text in ("yes", "compliant", "true"):
-                            for choice in q_def.get("choices", []):
-                                if choice.get("compute_result") or (choice.get("add_score", 0) > 0):
-                                    answers_dict[matched_urn] = choice.get("urn")
-                                    total_score += int(choice.get("add_score", 0))
+                    q_type = q_def.get("type")
+                    choices_by_urn = {c.get("urn"): c for c in q_def.get("choices", []) or []}
+                    if q_def.get("choices"):
+                        matched_urns = self._match_choice_urns(q_def, raw_ans)
+                        if matched_urns:
+                            answers_dict[matched_urn] = (
+                                matched_urns if q_type == "multiple_choice" else matched_urns[0]
+                            )
+                            for c_urn in matched_urns:
+                                add_score = (choices_by_urn.get(c_urn) or {}).get("add_score")
+                                if add_score is not None:
+                                    total_score += int(add_score)
                                     has_score = True
-                                    break
-                        elif ans_text in ("no", "non-compliant", "false"):
-                            for choice in reversed(q_def.get("choices", [])):
-                                if not choice.get("compute_result") or (choice.get("add_score", 0) == 0):
-                                    answers_dict[matched_urn] = choice.get("urn")
-                                    total_score += int(choice.get("add_score", 0))
-                                    has_score = True
-                                    break
+                    elif raw_ans not in (None, ""):
+                        answers_dict[matched_urn] = raw_ans
+
+            clamped_score = min(100, max(0, total_score)) if has_score else 0
+            if not answers_dict:
+                res_status = "not_assessed"
+            elif total_score > 0 or not has_score:
+                res_status = "compliant"
+            else:
+                res_status = "non_compliant"
 
             ras.append(RequirementAssessment({
                 "id": f"ra-{idx}",
                 "requirement": {"ref_id": rn_ref_id, "urn": rn_urn},
                 "answers": answers_dict,
-                "score": total_score if has_score else 0,
-                "result": "compliant" if total_score > 0 else "not_assessed",
+                "score": clamped_score,
+                "result": res_status,
             }))
         return ras
 
@@ -173,6 +228,14 @@ class ApplicationRiskSimulator:
                         urn = req_obj.get("urn")
             if not rn_ref and urn:
                 rn_ref = urn.rsplit(":", 1)[-1]
+
+            raw_result = (
+                ra.get_assessment_results()
+                if hasattr(ra, "get_assessment_results")
+                else (ra.get("result") if isinstance(ra, dict) else "")
+            )
+            if isinstance(raw_result, str) and raw_result.strip().lower() in ("not_applicable", "n/a", "na"):
+                continue
 
             answers_dict = ra.get_answers() if hasattr(ra, "get_answers") else (ra.get("answers") if isinstance(ra, dict) else {})
             has_answers = (
@@ -246,7 +309,7 @@ class ApplicationRiskSimulator:
             score_val = ra.get_score() if hasattr(ra, "get_score") else (ra.get("score") if isinstance(ra, dict) else None)
             if score_val is not None and score_val != "":
                 try:
-                    num_score = int(score_val)
+                    num_score = int(round(float(score_val)))
                     if urn:
                         scores[urn] = num_score
                     if rn_ref:
@@ -338,7 +401,7 @@ class ApplicationRiskSimulator:
                 q2_val = confidentiality_map[data_personal_choice_urn]
             else:
                 for k, v in confidentiality_map.items():
-                    if (":q4" in k or ":q2" in k) and (k in str(data_personal_choice_urn) or str(data_personal_choice_urn).lower() in k.lower()):
+                    if (":q3" in k or ":q2" in k or ":q4" in k) and (k in str(data_personal_choice_urn) or str(data_personal_choice_urn).lower() in k.lower()):
                         q2_val = v
                         break
             if q2_val is not None and q2_val > 0:
@@ -493,43 +556,45 @@ class ApplicationRiskSimulator:
 
             questions_dict = rn.get("questions", {})
             total_score = 0
+            seen_q_urns = set()
+
             for ans_item in answers:
-                q_text = ans_item["question"].strip()
-                ans_text = ans_item["answer"].strip().lower()
+                q_text = str(ans_item.get("question", "")).strip()
+                raw_ans = ans_item.get("answer", "")
 
                 matched_urn = resolve_question_urn(q_text, questions_dict)
-                if matched_urn:
+                if matched_urn and matched_urn not in seen_q_urns:
+                    seen_q_urns.add(matched_urn)
                     q_def = questions_dict[matched_urn]
-                    for choice in q_def.get("choices", []):
-                        c_val = choice.get("value", "").strip().lower()
-                        c_urn = choice.get("urn", "").strip().lower()
-                        if c_val == ans_text or c_urn == ans_text or (ans_text and (ans_text in c_val or c_val in ans_text)):
-                            add_score = choice.get("add_score")
-                            if add_score is not None:
-                                total_score += int(add_score)
+                    choices_by_urn = {c.get("urn"): c for c in q_def.get("choices", []) or []}
+                    matched_urns = self._match_choice_urns(q_def, raw_ans)
+                    for c_real_urn in matched_urns:
+                        choice = choices_by_urn.get(c_real_urn) or {}
+                        add_score = choice.get("add_score")
+                        if add_score is not None:
+                            total_score += int(add_score)
 
-                            c_real_urn = choice.get("urn", "")
-                            if is_conf_node:
-                                is_4q = (
-                                    any(":q3" in str(k) for k in confidentiality_map.keys())
-                                    or any(":q4" in str(k) for k in quantity_multiplier_map.keys())
-                                )
-                                if c_real_urn in quantity_multiplier_map or (is_4q and (":q4" in c_real_urn or ":q4" in matched_urn)) or (not is_4q and (":q3" in c_real_urn or ":q3" in matched_urn)):
-                                    data_qty_choice_urn = c_real_urn
-                                elif is_4q and (":q3" in c_real_urn or ":q3" in matched_urn):
-                                    data_personal_choice_urn = c_real_urn
-                                elif is_4q and (":q2" in c_real_urn or ":q2" in matched_urn):
-                                    data_impact_choice_urn = c_real_urn
-                                elif not is_4q and (":q2" in c_real_urn or ":q2" in matched_urn):
-                                    data_personal_choice_urn = c_real_urn
-                                elif c_real_urn in confidentiality_map or ":q1" in c_real_urn or ":q1" in matched_urn:
-                                    data_class_choice_urn = c_real_urn
-                            elif is_avail_node or c_real_urn in availability_map:
-                                data_avail_choice_urn = c_real_urn
-                            elif is_integ_node or c_real_urn in integrity_map:
-                                data_integ_choice_urn = c_real_urn
-                            break
+                        if is_conf_node:
+                            is_4q = (
+                                any(":q3" in str(k) for k in confidentiality_map.keys())
+                                or any(":q4" in str(k) for k in quantity_multiplier_map.keys())
+                            )
+                            if c_real_urn in quantity_multiplier_map or (is_4q and (":q4" in c_real_urn or ":q4" in matched_urn)) or (not is_4q and (":q3" in c_real_urn or ":q3" in matched_urn)):
+                                data_qty_choice_urn = c_real_urn
+                            elif is_4q and (":q3" in c_real_urn or ":q3" in matched_urn):
+                                data_personal_choice_urn = c_real_urn
+                            elif is_4q and (":q2" in c_real_urn or ":q2" in matched_urn):
+                                data_impact_choice_urn = c_real_urn
+                            elif not is_4q and (":q2" in c_real_urn or ":q2" in matched_urn):
+                                data_personal_choice_urn = c_real_urn
+                            elif c_real_urn in confidentiality_map or ":q1" in c_real_urn or ":q1" in matched_urn:
+                                data_class_choice_urn = c_real_urn
+                        elif is_avail_node or c_real_urn in availability_map:
+                            data_avail_choice_urn = c_real_urn
+                        elif is_integ_node or c_real_urn in integrity_map:
+                            data_integ_choice_urn = c_real_urn
 
+            total_score = min(100, max(0, total_score))
             node_ref = rn.get("ref_id")
             node_urn = rn.get("urn")
             if node_ref:

@@ -47,7 +47,6 @@ WEB_APP_PY = REPO_ROOT / "web" / "app.py"
 class TestWebSecurityRbacCsrfAndApiBugsR2(unittest.TestCase):
     """Verified Round 2 Web UI security, RBAC, CSRF, validation, and concurrency bugs."""
 
-    @unittest.expectedFailure
     def test_non_admin_is_blocked_from_destructive_and_global_endpoints(self):
         """BUG (CRITICAL): _ADMIN_ONLY_ENDPOINTS omits /api/remove, /api/pipeline, /api/model-import,
         /api/provision/all, /api/domains, and /api/risk-approvers -> non-admin gets 200 OK."""
@@ -67,7 +66,6 @@ class TestWebSecurityRbacCsrfAndApiBugsR2(unittest.TestCase):
         self.assertEqual(r_pipe.status_code, 403, f"Non-admin allowed to POST /api/pipeline: {r_pipe.status_code}")
         self.assertEqual(r_import.status_code, 403, f"Non-admin allowed to POST /api/model-import: {r_import.status_code}")
 
-    @unittest.expectedFailure
     def test_api_model_import_rejects_path_traversal_outside_workspace_yml(self):
         """BUG (CRITICAL): POST /api/model-import accepts arbitrary filesystem paths like /etc/passwd
         and acts as a synchronous file-existence oracle (200 vs 404)."""
@@ -79,7 +77,6 @@ class TestWebSecurityRbacCsrfAndApiBugsR2(unittest.TestCase):
             resp = client.post("/api/model-import", json={"yaml_path": "/etc/passwd"})
         self.assertIn(resp.status_code, (400, 403), f"Path traversal accepted with status {resp.status_code}!")
 
-    @unittest.expectedFailure
     def test_api_generate_risks_custom_yaml_does_not_leak_files_into_test_data(self):
         """BUG (CRITICAL): POST /api/generate-risks writes custom_*.yml directly into test_data/ and
         never deletes it, permanently polluting ExamplesManager.load_example_applications()."""
@@ -103,7 +100,6 @@ class TestWebSecurityRbacCsrfAndApiBugsR2(unittest.TestCase):
             f.unlink(missing_ok=True)
         self.assertEqual(leaked, set(), f"Leaked permanent file(s) into test_data/: {leaked}")
 
-    @unittest.expectedFailure
     def test_cookie_auth_csrf_rejects_origin_null_and_spoofed_x_forwarded_host(self):
         """BUG (HIGH): Cookie-auth CSRF fails open on Origin: null and trusts spoofed X-Forwarded-Host."""
         mock_mgr = MagicMock()
@@ -121,7 +117,6 @@ class TestWebSecurityRbacCsrfAndApiBugsR2(unittest.TestCase):
         self.assertEqual(r_null.status_code, 403, f"Origin: null bypassed CSRF ({r_null.status_code})!")
         self.assertEqual(r_spoof.status_code, 403, f"Spoofed X-Forwarded-Host bypassed CSRF ({r_spoof.status_code})!")
 
-    @unittest.expectedFailure
     def test_rest_endpoints_return_400_not_500_on_invalid_types_and_non_dict_json(self):
         """BUG (HIGH): Invalid query/JSON types crash with HTTP 500 across multiple routes."""
         mock_mgr = MagicMock()
@@ -138,7 +133,6 @@ class TestWebSecurityRbacCsrfAndApiBugsR2(unittest.TestCase):
         self.assertEqual(r_list.status_code, 400)
         self.assertEqual(r_btype.status_code, 400)
 
-    @unittest.expectedFailure
     def test_status_cache_invalidated_after_mutating_task(self):
         """BUG (HIGH): /api/status returns stale cached payload for 4 seconds even after mutations complete."""
         mock_mgr = MagicMock()
@@ -168,7 +162,6 @@ class TestWebSecurityRbacCsrfAndApiBugsR2(unittest.TestCase):
         r2 = client.get("/api/status").get_json()
         self.assertEqual(r2["applications"][0]["name"], "After", "Returned stale cached /api/status after domain creation!")
 
-    @unittest.expectedFailure
     def test_background_task_manager_clear_queue_does_not_leak_unfinished_tasks(self):
         """BUG (HIGH): BackgroundTaskManager.clear_queue() pops retained items without calling task_done()
         and re-puts them, inflating queue.unfinished_tasks forever."""
@@ -194,13 +187,11 @@ class TestWebSecurityRbacCsrfAndApiBugsR2(unittest.TestCase):
             release.set()
             tm.stop()
 
-    @unittest.expectedFailure
     def test_web_app_main_does_not_enable_debug_on_0_0_0_0(self):
         """BUG (HIGH): web/app.py __main__ runs flask_app.run(host='0.0.0.0', port=5000, debug=True)."""
         src = WEB_APP_PY.read_text(encoding="utf-8")
         self.assertNotIn("debug=True", src)
 
-    @unittest.expectedFailure
     def test_index_html_avoids_xss_and_ui_mismatches(self):
         """BUG (CRITICAL/HIGH/MEDIUM): index.html injects raw ${message} into toast.innerHTML,
         mislabels framework_snapshot as 'DB Dump', reads absent b.sha256, and opens 'assign' tab for 'manage'."""
@@ -213,7 +204,6 @@ class TestWebSecurityRbacCsrfAndApiBugsR2(unittest.TestCase):
 class TestMainCliAndIntegrationsBugsR2(unittest.TestCase):
     """Verified Round 2 bugs in main.py, BackupManager, FrameworkLoader, answers_import, and ReCyF."""
 
-    @unittest.expectedFailure
     def test_main_link_controls_ui_allows_custom_non_catalog_applications(self):
         """BUG (HIGH): main.link_controls_ui rejects any app not in find_example_application()."""
         mock_mgr = MagicMock()
@@ -225,7 +215,6 @@ class TestMainCliAndIntegrationsBugsR2(unittest.TestCase):
         main_cli.link_controls_ui(mock_mgr, target="App-Audit-Demo")
         mock_mgr.link_controls_for_application.assert_called_once_with("App-Audit-Demo")
 
-    @unittest.expectedFailure
     def test_main_commit_controls_eta_only_does_not_force_commitment_state_committed(self):
         """BUG (HIGH): --commitment-state defaults to 'committed', so `--commit-controls App --eta 2026-06-01`
         unintentionally overwrites commitment_state to 'committed'."""
@@ -237,7 +226,6 @@ class TestMainCliAndIntegrationsBugsR2(unittest.TestCase):
         mock_commit_ui.assert_called_once()
         self.assertIsNone(mock_commit_ui.call_args.kwargs.get("commitment_state"))
 
-    @unittest.expectedFailure
     def test_backup_restore_workspace_snapshot_normalizes_nested_fk_dicts_before_post(self):
         """BUG (CRITICAL): restore_workspace_snapshot POSTs raw GET dicts containing nested
         folder={'id': ..., 'str': ...} and read-only fields verbatim, failing DRF validation."""
@@ -272,7 +260,6 @@ class TestMainCliAndIntegrationsBugsR2(unittest.TestCase):
             self.assertEqual(posted_payloads[0].get("folder"), "folder-uuid-1", f"Sent raw nested dict for folder: {posted_payloads[0]}")
             self.assertNotIn("created_at", posted_payloads[0])
 
-    @unittest.expectedFailure
     def test_backup_restore_framework_snapshot_handles_null_perimeter_name_and_text_remap_rules(self):
         """BUG (HIGH): restore_framework_snapshot crashes with AttributeError when perimeter_name is None,
         and explicit remap_rules silently fail on non-choice text questions."""
@@ -325,7 +312,6 @@ class TestMainCliAndIntegrationsBugsR2(unittest.TestCase):
         self.assertEqual(res["remapped_answers_count"], 1)
         self.assertEqual(res["unmapped_questions_count"], 0)
 
-    @unittest.expectedFailure
     def test_backup_diff_framework_snapshots_detects_added_or_removed_assessments(self):
         """BUG (HIGH): diff_framework_snapshots ignores entire compliance assessments added or deleted
         between snapshots and returns has_differences=False."""
@@ -340,7 +326,6 @@ class TestMainCliAndIntegrationsBugsR2(unittest.TestCase):
             diff = bm.diff_framework_snapshots(snap_a, snap_b)
         self.assertTrue(diff["has_differences"], "Deleted compliance assessment went undetected!")
 
-    @unittest.expectedFailure
     def test_framework_loader_raises_value_error_for_nonexistent_target_instead_of_uploading_default(self):
         """BUG (HIGH): FrameworkLoader.load_framework('nonexistent_xyz') falls back to ExamplesManager.resolve_framework_yaml_path
         which returns YML/newDPP.yml, silently uploading the default framework!"""
@@ -353,7 +338,6 @@ class TestMainCliAndIntegrationsBugsR2(unittest.TestCase):
                 loader.load_framework("nonexistent_framework_xyz", backup_first=False)
         mock_upload.assert_not_called()
 
-    @unittest.expectedFailure
     def test_answers_import_resolve_choice_handles_null_add_score_and_non_compliant_without_compute_result(self):
         """BUG (HIGH): _resolve_choice_value crashes with TypeError when add_score is None, and
         resolves 'non-compliant' to 'Yes' (score 100) when compute_result is omitted."""
@@ -376,7 +360,6 @@ class TestMainCliAndIntegrationsBugsR2(unittest.TestCase):
         self.assertEqual(val_nc, "c:no", f"'non-compliant' resolved to {val_nc!r} instead of 'c:no'!")
         self.assertIsNotNone(val_null)
 
-    @unittest.expectedFailure
     def test_answers_import_resolve_question_urn_prefers_more_specific_question_over_shorter_prefix(self):
         """BUG (HIGH): _resolve_question_urn bidirectional substring check matches shorter q1 instead of q2."""
         qs = {
@@ -386,7 +369,6 @@ class TestMainCliAndIntegrationsBugsR2(unittest.TestCase):
         matched = _resolve_question_urn(qs, "Does the application use SSO for admin access (privileged)?")
         self.assertEqual(matched, "urn:q2", f"Matched shorter q1 instead of q2: {matched}")
 
-    @unittest.expectedFailure
     def test_recyf_provision_does_not_report_success_with_none_ids_when_api_fails(self):
         """BUG (HIGH): ReCyFDomainManager.provision_nis2_recyf_environment ignores failed POSTs and
         returns total_assets=10 with id=None entries."""

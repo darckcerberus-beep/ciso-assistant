@@ -1778,8 +1778,9 @@
         </div>
 
         <div>
-          <label class="block text-xs font-medium text-slate-300 mb-1">Expiration Date <span class="text-slate-500 font-normal">(Optional)</span></label>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Risk Acceptance End Date <span class="text-slate-500 font-normal">(Optional)</span></label>
           <input type="date" id="ra-modal-expiry" class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-violet-500">
+          <div id="ra-modal-exc-expiry-suggestions" class="hidden mt-1.5 space-y-1"></div>
         </div>
 
         <div>
@@ -1797,6 +1798,51 @@
         <div class="pt-3 border-t border-slate-800 flex items-center justify-end space-x-2.5">
           <button type="button" onclick="closeModal('create-risk-acceptance-modal')" class="px-4 py-2 rounded-lg bg-surface-800 hover:bg-slate-700 text-slate-300 text-xs font-medium">Cancel</button>
           <button type="submit" id="ra-modal-submit-btn" class="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition shadow-sm">Create Risk Acceptance</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Specify / Update Risk Acceptance End Date Modal -->
+  <div id="edit-risk-acceptance-expiry-modal" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-surface-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div class="flex items-center space-x-2.5">
+          <div class="w-8 h-8 rounded-lg bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-300">
+            <i data-lucide="calendar-clock" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-white">Specify Risk Acceptance End Date</h3>
+            <p id="ra-expiry-modal-subtitle" class="text-[11px] text-slate-400">Align end date with associated Security Exception.</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal('edit-risk-acceptance-expiry-modal')" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <form id="edit-risk-acceptance-expiry-form" onsubmit="submitEditRiskAcceptanceExpiryModal(event)" class="space-y-3.5">
+        <input type="hidden" id="ra-expiry-modal-acceptance-id" value="">
+
+        <div class="p-3 rounded-lg bg-surface-800/70 border border-slate-800 text-xs space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span id="ra-expiry-modal-name" class="font-semibold text-white truncate"></span>
+            <span id="ra-expiry-modal-state" class="px-2 py-0.5 rounded border font-mono text-[10px] bg-slate-700/60 text-slate-200 border-slate-500/40"></span>
+          </div>
+          <div class="text-[11px] text-slate-400">
+            Current end date: <span id="ra-expiry-modal-current" class="font-mono text-slate-200">None</span>
+          </div>
+        </div>
+
+        <div>
+          <label for="ra-expiry-modal-date" class="block text-xs font-medium text-slate-300 mb-1">Risk Acceptance End Date</label>
+          <input type="date" id="ra-expiry-modal-date" required class="w-full px-3 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-sky-500">
+          <div id="ra-expiry-modal-exc-suggestions" class="hidden mt-2 space-y-1.5"></div>
+        </div>
+
+        <div id="ra-expiry-modal-error" class="hidden p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200"></div>
+
+        <div class="pt-3 border-t border-slate-800 flex items-center justify-end space-x-2.5">
+          <button type="button" onclick="closeModal('edit-risk-acceptance-expiry-modal')" class="px-4 py-2 rounded-lg bg-surface-800 hover:bg-slate-700 text-slate-300 text-xs font-medium">Cancel</button>
+          <button type="submit" id="ra-expiry-modal-submit-btn" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition shadow-sm">Save End Date</button>
         </div>
       </form>
     </div>
@@ -1888,10 +1934,31 @@
       return `${API_PREFIX}${normalized}`;
     }
 
-    // Intercept 401 session-expired responses globally across all orchestrator API calls
+    // Intercept 401 session-expired responses and upstream SSO proxy 302 redirects (e.g. Entra ID App Proxy)
     const _nativeFetch = window.fetch.bind(window);
     window.fetch = async function(input, init) {
-      const response = await _nativeFetch(input, init);
+      let fetchInit = init;
+      try {
+        const rawUrl = typeof input === "string" ? input : (input && input.url ? input.url : "");
+        const resolved = new URL(rawUrl, window.location.href);
+        if (resolved.origin === window.location.origin && !(init && init.redirect)) {
+          fetchInit = Object.assign({}, init || {}, { redirect: "manual" });
+        }
+      } catch (_) {
+        // Fallback to original init if URL parsing fails
+      }
+
+      const response = await _nativeFetch(input, fetchInit);
+      if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
+        if (!_authRedirectInProgress) {
+          _authRedirectInProgress = true;
+          if (typeof showToast === "function") {
+            showToast("SSO session expired — refreshing authentication...", "warning");
+          }
+          setTimeout(() => { window.location.reload(); }, 400);
+        }
+        throw new Error("SSO session expired — refreshing authentication...");
+      }
       if (response.status === 401 && !_authRedirectInProgress) {
         try {
           const clone = response.clone();
@@ -3608,7 +3675,7 @@
         alert("Please select a Target Production Application first.");
         return;
       }
-      openManageGroupsModal(appName, mode === "assign" ? "assign" : undefined);
+      openManageGroupsModal(appName, mode === "assign" ? "assign" : "manual");
     }
 
     function triggerLinkSelectedProdApp() {
@@ -4176,7 +4243,11 @@
         let actionsHtml = `<button type="button" onclick="quickAssignSbdOwner('${cidEsc}')" title="Assign accountable owner email" class="px-2 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 border border-indigo-500/30 text-[10px] font-medium transition">Owner</button>`;
         actionsHtml += ` <button type="button" onclick="quickEditSbdComment('${cidEsc}')" title="Add or edit comment/observation" class="px-2 py-1 rounded bg-slate-700/50 hover:bg-slate-600/70 text-slate-200 border border-slate-600/50 text-[10px] font-medium transition">Note</button>`;
         if (c.status !== "active" && !c.is_declined && !c.is_not_applicable) {
-          actionsHtml += ` <button type="button" onclick="quickCreateSbdException('${cidEsc}')" title="Create a time-bound Security Exception waiver for phased rollout (allows Conditional Go-Live on P1/P2 while keeping ETA tracking)" class="px-2 py-1 rounded bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/30 text-[10px] font-medium transition">Waive</button>`;
+          const waiveLabel = (activeExc || pendingExc) ? "Edit Waiver" : "Waive";
+          const waiveTitle = (activeExc || pendingExc)
+            ? "Update existing Security Exception waiver (status, expiration date, or rationale)"
+            : "Create a time-bound Security Exception waiver for phased rollout (allows Conditional Go-Live on P1/P2 while keeping ETA tracking)";
+          actionsHtml += ` <button type="button" onclick="quickCreateSbdException('${cidEsc}')" title="${waiveTitle}" class="px-2 py-1 rounded bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/30 text-[10px] font-medium transition">${waiveLabel}</button>`;
         }
         if (mode === "two_user") {
           actionsHtml += `
@@ -4305,6 +4376,55 @@
       if (!appName) return;
       const controls = (CURRENT_SBD_COMMITMENTS && CURRENT_SBD_COMMITMENTS.controls) || [];
       const ctrl = controls.find(c => c.id === controlId);
+      const ctrlExcs = Array.isArray(ctrl && ctrl.security_exceptions) ? ctrl.security_exceptions : [];
+      const existingExc = ctrlExcs.find(ex => ex && (ex.is_active_waiver || ex.is_pending));
+
+      if (existingExc && existingExc.id) {
+        const expDate = prompt(
+          `Update Security Exception "${existingExc.name || existingExc.id}" — expiration date (YYYY-MM-DD, must be >= control ETA):`,
+          existingExc.expiration_date || (ctrl && ctrl.eta) || ""
+        );
+        if (expDate === null || !expDate.trim()) return;
+        const reason = prompt(
+          "Compensating controls & phased migration rationale (required):",
+          existingExc.description || existingExc.justification || "Compensating network segmentation / IP allow-listing & SIEM monitoring of unauthenticated calls during phased consumer migration."
+        );
+        if (reason === null || !reason.trim()) {
+          alert("Written rationale and compensating controls are required.");
+          return;
+        }
+        const statusChoice = prompt(
+          "Exception status ('in_review', 'approved', 'resolved', or 'rejected'):",
+          existingExc.status || "approved"
+        );
+        if (statusChoice === null) return;
+        const statusNorm = (statusChoice || existingExc.status || "approved").trim().toLowerCase();
+        _showSbdCommitmentErrors([]);
+        try {
+          const res = await fetch(apiUrl("/api/design-exceptions"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              app_name: appName,
+              exception_id: existingExc.id,
+              expiration_date: expDate.trim(),
+              description: reason.trim(),
+              status: statusNorm,
+              evaluate_after: true,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            _showSbdCommitmentErrors([{ name: "Security Exception", error: data.error || "Failed to update Security Exception." }]);
+            return;
+          }
+          await loadSbdReadiness();
+        } catch (err) {
+          _showSbdCommitmentErrors([{ name: "Security Exception", error: "Network error while updating Security Exception." }]);
+        }
+        return;
+      }
+
       const defaultName = `Phased Rollout Exception: ${(ctrl && ctrl.name) || controlId}`;
       const excName = prompt("Security Exception title:", defaultName);
       if (excName === null || !excName.trim()) return;
@@ -4420,7 +4540,10 @@
       const accepted = (readinessData && readinessData.accepted_risk_scenarios) || [];
       const unaccepted = (readinessData && readinessData.unaccepted_risk_scenarios) || [];
       const allScenarios = [...unaccepted.map(s => ({ ...s, _is_accepted: false })), ...accepted.map(s => ({ ...s, _is_accepted: true }))];
+      window.CURRENT_SBD_RISK_SCENARIOS = allScenarios;
+      window.CURRENT_SBD_SECURITY_EXCEPTIONS = (readinessData && readinessData.security_exceptions) || [];
       const acceptances = (readinessData && readinessData.risk_acceptances) || [];
+      window.CURRENT_SBD_RISK_ACCEPTANCES = acceptances;
 
       if (allScenarios.length === 0 && acceptances.length === 0) {
         panel.classList.add("hidden");
@@ -4449,13 +4572,19 @@
             const trt = escapeHtml(sc.treatment || "open");
             let statusBadge = `<span class="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 font-mono text-[10px]">OPEN</span>`;
             if (sc._is_accepted) {
-              statusBadge = sc.has_active_risk_acceptance
-                ? `<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px]">ACCEPTED (RA)</span>`
-                : `<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px]">TREATED</span>`;
+              if (sc.has_active_risk_acceptance) {
+                statusBadge = `<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px]">ACCEPTED (RA)</span>`;
+              } else if (sc.accepted_via_security_exception) {
+                statusBadge = `<span class="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono text-[10px]" title="Low/Medium interim risk temporarily accepted under CISO-approved time-bound Security Exception">DELEGATED (SEC EXCEPTION)</span>`;
+              } else {
+                statusBadge = `<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px]">TREATED</span>`;
+              }
             } else if (sc.has_expired_risk_acceptance) {
               statusBadge = `<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-500/40 font-mono text-[10px]">EXPIRED RA</span>`;
             } else if (sc.has_pending_risk_acceptance) {
               statusBadge = `<span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono text-[10px]">PENDING APPROVAL</span>`;
+            } else if (sc.requires_formal_risk_acceptance) {
+              statusBadge = `<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-500/40 font-mono text-[10px]" title="High/Critical interim risk exceeds CISO delegated appetite and requires a formal business Risk Acceptance">REQUIRES BUSINESS RA</span>`;
             }
             const actionBtn = !sc._is_accepted
               ? `<button type="button" onclick="quickCreateRiskAcceptance('${sidEsc}')" class="px-2.5 py-1 rounded bg-violet-600/80 hover:bg-violet-500 text-white text-[10px] font-medium transition">Request Acceptance</button>`
@@ -4492,6 +4621,9 @@
               : (stateColors[st] || stateColors.created);
             const badgeTxt = isExp ? "EXPIRED" : st.toUpperCase();
             const btns = [];
+            if (st === "created" || st === "submitted" || st === "accepted") {
+              btns.push(`<button type="button" onclick="openEditRiskAcceptanceExpiryModal('${aidEsc}')" class="px-2 py-1 rounded bg-sky-600/80 hover:bg-sky-500 text-white text-[10px] font-medium transition" title="Specify or align Risk Acceptance end date with associated Security Exception">Set End Date</button>`);
+            }
             if (st === "created") {
               btns.push(`<button type="button" onclick="quickTransitionRiskAcceptance('${aidEsc}', 'submit')" class="px-2 py-1 rounded bg-amber-600/80 hover:bg-amber-500 text-white text-[10px] font-medium transition">Submit</button>`);
               btns.push(`<button type="button" onclick="quickDeleteRiskAcceptance('${aidEsc}')" class="px-2 py-1 rounded bg-slate-700 hover:bg-rose-600 text-slate-200 text-[10px] font-medium transition">Delete</button>`);
@@ -4528,6 +4660,138 @@
       }
     }
 
+    function _collectAssociatedSecurityExceptions(scenarioIds) {
+      const allScs = Array.isArray(window.CURRENT_SBD_RISK_SCENARIOS) ? window.CURRENT_SBD_RISK_SCENARIOS : [];
+      const allExcs = Array.isArray(window.CURRENT_SBD_SECURITY_EXCEPTIONS) ? window.CURRENT_SBD_SECURITY_EXCEPTIONS : [];
+      const sidSet = new Set((scenarioIds || []).filter(Boolean));
+      const byId = new Map();
+
+      const targetScs = sidSet.size > 0 ? allScs.filter(s => s && sidSet.has(s.id)) : allScs;
+      for (const sc of targetScs) {
+        const linked = Array.isArray(sc && sc.linked_security_exceptions) ? sc.linked_security_exceptions : [];
+        for (const exc of linked) {
+          if (exc && exc.id && exc.expiration_date && !byId.has(exc.id)) {
+            byId.set(exc.id, exc);
+          }
+        }
+      }
+      // Also check app-level security_exceptions whose linked_risk_scenarios overlap
+      for (const exc of allExcs) {
+        if (!exc || !exc.id || !exc.expiration_date || byId.has(exc.id)) continue;
+        const excScs = Array.isArray(exc.linked_risk_scenarios) ? exc.linked_risk_scenarios : [];
+        if (sidSet.size === 0 || excScs.some(s => s && sidSet.has(s.id))) {
+          byId.set(exc.id, exc);
+        }
+      }
+      // Fallback: if no direct scenario link found, propose active/pending time-bound app Security Exceptions
+      if (byId.size === 0) {
+        for (const exc of allExcs) {
+          if (exc && exc.id && exc.expiration_date && (exc.is_active_waiver || exc.is_pending || exc.status === "approved")) {
+            byId.set(exc.id, exc);
+          }
+        }
+      }
+      return Array.from(byId.values()).sort((a, b) =>
+        String(b.expiration_date || "").localeCompare(String(a.expiration_date || ""))
+      );
+    }
+
+    function _renderSecurityExceptionExpirySuggestions(containerEl, inputEl, exceptions) {
+      if (!containerEl) return;
+      if (!Array.isArray(exceptions) || exceptions.length === 0) {
+        containerEl.classList.add("hidden");
+        containerEl.innerHTML = "";
+        return;
+      }
+      containerEl.classList.remove("hidden");
+      containerEl.innerHTML = exceptions.map(exc => {
+        const expEsc = escapeHtml(exc.expiration_date || "");
+        const nameEsc = escapeHtml(exc.name || exc.id || "Security Exception");
+        const inputIdEsc = escapeHtml(inputEl ? inputEl.id : "");
+        return `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/30 text-[11px]">
+            <div class="text-sky-200 truncate" title="${nameEsc}">
+              <span class="text-sky-400 font-semibold">Security Exception end date:</span>
+              <span class="font-mono font-semibold text-white">${expEsc}</span>
+              <span class="text-slate-400">(${nameEsc})</span>
+            </div>
+            <button type="button" onclick="const el=document.getElementById('${inputIdEsc}'); if(el){el.value='${expEsc}'; el.focus();}" class="shrink-0 px-2 py-0.5 rounded bg-sky-600/80 hover:bg-sky-500 text-white text-[10px] font-medium transition">Use ${expEsc}</button>
+          </div>`;
+      }).join("");
+    }
+
+    function openEditRiskAcceptanceExpiryModal(acceptanceId) {
+      const appName = _getSbdAppName();
+      if (!appName || !acceptanceId) return;
+      const allAccs = Array.isArray(window.CURRENT_SBD_RISK_ACCEPTANCES) ? window.CURRENT_SBD_RISK_ACCEPTANCES : [];
+      const acc = allAccs.find(a => a && a.id === acceptanceId);
+      if (!acc) return;
+
+      const idInput = document.getElementById("ra-expiry-modal-acceptance-id");
+      const nameEl = document.getElementById("ra-expiry-modal-name");
+      const stateEl = document.getElementById("ra-expiry-modal-state");
+      const currentEl = document.getElementById("ra-expiry-modal-current");
+      const dateInput = document.getElementById("ra-expiry-modal-date");
+      const suggBox = document.getElementById("ra-expiry-modal-exc-suggestions");
+      const errBox = document.getElementById("ra-expiry-modal-error");
+      const subEl = document.getElementById("ra-expiry-modal-subtitle");
+
+      const associatedExcs = _collectAssociatedSecurityExceptions(acc.risk_scenarios || []);
+      const proposedExp = (associatedExcs[0] && associatedExcs[0].expiration_date) || acc.expiry_date || "";
+
+      if (idInput) idInput.value = acc.id;
+      if (nameEl) nameEl.innerText = acc.name || acc.id;
+      if (stateEl) stateEl.innerText = String(acc.state || "created").toUpperCase();
+      if (currentEl) currentEl.innerText = acc.expiry_date || "No expiry";
+      if (subEl) subEl.innerText = `Application: ${appName}`;
+      if (dateInput) dateInput.value = proposedExp;
+      if (errBox) { errBox.classList.add("hidden"); errBox.innerText = ""; }
+
+      _renderSecurityExceptionExpirySuggestions(suggBox, dateInput, associatedExcs);
+      openModal("edit-risk-acceptance-expiry-modal");
+      if (window.lucide) lucide.createIcons();
+    }
+
+    async function submitEditRiskAcceptanceExpiryModal(event) {
+      event.preventDefault();
+      const appName = _getSbdAppName();
+      if (!appName) return;
+      const acceptanceId = (document.getElementById("ra-expiry-modal-acceptance-id")?.value || "").trim();
+      const expiryDate = (document.getElementById("ra-expiry-modal-date")?.value || "").trim();
+      const errBox = document.getElementById("ra-expiry-modal-error");
+      const submitBtn = document.getElementById("ra-expiry-modal-submit-btn");
+
+      if (!acceptanceId || !expiryDate) return;
+      if (errBox) { errBox.classList.add("hidden"); errBox.innerText = ""; }
+      if (submitBtn) submitBtn.disabled = true;
+
+      try {
+        const res = await fetch(apiUrl("/api/risk-acceptances"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            acceptance_id: acceptanceId,
+            app_name: appName,
+            expiry_date: expiryDate,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          const msg = data.error || "Failed to update Risk Acceptance end date.";
+          if (errBox) { errBox.innerText = msg; errBox.classList.remove("hidden"); }
+          return;
+        }
+        closeModal("edit-risk-acceptance-expiry-modal");
+        showToast(`Risk Acceptance end date updated to ${expiryDate}.`, "success");
+        await loadSbdReadiness();
+      } catch (err) {
+        const msg = "Network error while updating Risk Acceptance end date.";
+        if (errBox) { errBox.innerText = msg; errBox.classList.remove("hidden"); }
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    }
+
     async function quickCreateRiskAcceptance(scenarioId) {
       const appName = _getSbdAppName();
       if (!appName) return;
@@ -4537,6 +4801,7 @@
       const approverInput = document.getElementById("ra-modal-approver-email");
       const roleSelect = document.getElementById("ra-modal-approver-role");
       const expiryInput = document.getElementById("ra-modal-expiry");
+      const excSuggBox = document.getElementById("ra-modal-exc-expiry-suggestions");
       const justInput = document.getElementById("ra-modal-justification");
       const submitCb = document.getElementById("ra-modal-submit-now");
       const errBox = document.getElementById("ra-modal-error");
@@ -4544,8 +4809,15 @@
 
       if (sidInput) sidInput.value = scenarioId || "";
       if (titleInput) titleInput.value = defaultTitle;
-      if (expiryInput) expiryInput.value = "";
-      if (justInput) justInput.value = "";
+      const associatedExcs = _collectAssociatedSecurityExceptions(scenarioId ? [scenarioId] : []);
+      const primaryExc = associatedExcs[0] || null;
+      if (expiryInput) expiryInput.value = (primaryExc && primaryExc.expiration_date) ? primaryExc.expiration_date : "";
+      _renderSecurityExceptionExpirySuggestions(excSuggBox, expiryInput, associatedExcs);
+      if (justInput) {
+        justInput.value = primaryExc
+          ? `Temporary business risk acceptance paired with Security Exception "${primaryExc.name || primaryExc.id}" (expires ${primaryExc.expiration_date || "N/A"}).`
+          : "";
+      }
       if (submitCb) submitCb.checked = true;
       if (roleSelect) roleSelect.value = "approver";
       if (errBox) { errBox.classList.add("hidden"); errBox.innerText = ""; }
@@ -5260,8 +5532,11 @@
     async function loadBackups() {
       try {
         const res = await fetch(apiUrl("/api/backups"));
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
         const backups = await res.json();
-        renderBackupsTable(backups);
+        renderBackupsTable(Array.isArray(backups) ? backups : []);
       } catch (err) {
         showToast("Failed to load backups list", "error");
       }
@@ -5283,17 +5558,21 @@
 
         const typeBadge = b.type === "workspace_snapshot"
           ? `<span class="px-2 py-0.5 rounded bg-brand-500/15 text-brand-300 font-bold border border-brand-500/30 text-[10px]">JSON Snapshot</span>`
-          : `<span class="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-bold border border-cyan-500/30 text-[10px]">DB Dump</span>`;
+          : (b.type === "framework_snapshot" || b.type === "framework_answers_snapshot")
+            ? `<span class="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-bold border border-indigo-500/30 text-[10px]">Framework Snapshot</span>`
+            : `<span class="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-bold border border-cyan-500/30 text-[10px]">DB Dump</span>`;
 
-        const shortHash = b.sha256 ? `${b.sha256.substring(0, 12)}...` : "-";
+        const hashVal = b.sha256 || b.hash || "";
+        const shortHash = hashVal ? `${hashVal.substring(0, 12)}...` : "-";
+        const safeFilename = escapeHtml(b.filename || "");
 
         tr.innerHTML = `
           <td class="py-3 px-4 text-slate-500 font-mono">${idx + 1}</td>
-          <td class="py-3 px-4 font-mono font-bold text-white">${b.filename}</td>
+          <td class="py-3 px-4 font-mono font-bold text-white">${safeFilename}</td>
           <td class="py-3 px-4">${typeBadge}</td>
-          <td class="py-3 px-4 text-slate-300 font-mono">${b.size_formatted}</td>
-          <td class="py-3 px-4 text-slate-400 font-mono text-[11px]">${b.modified_at ? b.modified_at.substring(0, 19).replace('T', ' ') : '-'}</td>
-          <td class="py-3 px-4 font-mono text-[11px] text-slate-500" title="${b.sha256}">${shortHash}</td>
+          <td class="py-3 px-4 text-slate-300 font-mono">${escapeHtml(b.size_formatted || "-")}</td>
+          <td class="py-3 px-4 text-slate-400 font-mono text-[11px]">${b.modified_at ? escapeHtml(b.modified_at.substring(0, 19).replace('T', ' ')) : '-'}</td>
+          <td class="py-3 px-4 font-mono text-[11px] text-slate-500" title="${escapeHtml(hashVal)}">${escapeHtml(shortHash)}</td>
           <td class="py-3 px-4 text-right">
             <div class="flex items-center justify-end space-x-2">
               <button onclick="inspectBackupFile('${b.filename}')" class="p-1.5 rounded hover:bg-surface-800 text-slate-300" title="Inspect Resource Breakdown">
@@ -5497,7 +5776,7 @@
       toast.className = `pointer-events-auto flex items-center space-x-3 px-4 py-3 rounded-xl border shadow-xl text-xs font-medium transition-all duration-300 transform translate-y-2 opacity-0 ${bg}`;
       toast.innerHTML = `
         <i data-lucide="${icon}" class="w-4 h-4 shrink-0"></i>
-        <span>${message}</span>
+        <span>${escapeHtml(message)}</span>
       `;
       container.appendChild(toast);
       lucide.createIcons();
