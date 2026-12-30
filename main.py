@@ -332,6 +332,9 @@ def create_audit_demo_ui(
     control_owner_email: str | None = None,
     risk_approver_email: str | None = None,
     risk_approver_role: str = "ciso",
+    existing_app: bool = False,
+    audit_name: str | None = None,
+    create_new_audit: bool = False,
 ):
     """Create an application and assign its compliance assessment to a user (interactive audit demo)."""
     ok, msg = manager.test_connection()
@@ -372,13 +375,42 @@ def create_audit_demo_ui(
     # 1. Prompt for Application Name (and Domain if in interactive demo)
     is_interactive_demo = (app_name is None)
     if is_interactive_demo:
+        existing_apps = []
+        if hasattr(manager, "list_existing_applications"):
+            try:
+                raw_existing = manager.list_existing_applications(force_reload=False)
+                if isinstance(raw_existing, list):
+                    existing_apps = [a for a in raw_existing if isinstance(a, dict) and a.get("name")]
+            except Exception:
+                existing_apps = []
+
+        if existing_apps:
+            print("\nExisting Applications in CISO Assistant (enter number to reuse, or type a new name):")
+            for idx, ex in enumerate(existing_apps, start=1):
+                dom_str = f" [{ex['domain_name']}]" if ex.get("domain_name") else ""
+                audits_cnt = len(ex.get("existing_audits") or [])
+                audit_note = f" ({audits_cnt} audit(s))" if audits_cnt else " (no audit yet)"
+                print(f"  {idx}) {ex['name']}{dom_str}{audit_note}")
+
         default_app_name = "App-Audit-Demo"
-        prompt_str = f"Enter application name [default: {default_app_name}] (or 'c' to cancel): "
+        prompt_str = (
+            f"Enter application name or existing app # [default: {default_app_name}] (or 'c' to cancel): "
+            if existing_apps
+            else f"Enter application name [default: {default_app_name}] (or 'c' to cancel): "
+        )
         entered = input(prompt_str).strip()
         if entered.lower() in ("c", "cancel"):
             print("Operation canceled.")
             return
-        app_name = entered or default_app_name
+        if existing_apps and entered.isdigit() and 1 <= int(entered) <= len(existing_apps):
+            picked = existing_apps[int(entered) - 1]
+            app_name = picked["name"]
+            existing_app = True
+            if not domain_name and picked.get("domain_name"):
+                domain_name = picked["domain_name"]
+            print(f"[INFO] Selected existing application '{app_name}' (domain: {domain_name or 'auto'}).")
+        else:
+            app_name = entered or default_app_name
 
         if not domain_name:
             default_domain = manager.folder_name or EXAMPLE_FOLDER_NAME
@@ -535,6 +567,12 @@ def create_audit_demo_ui(
         if risk_approver_email is not None:
             audit_call_kwargs["risk_approver_email"] = risk_approver_email
             audit_call_kwargs["risk_approver_role"] = risk_approver_role
+        if existing_app:
+            audit_call_kwargs["existing_app"] = True
+        if audit_name:
+            audit_call_kwargs["audit_name"] = audit_name
+        if create_new_audit:
+            audit_call_kwargs["create_new_audit"] = True
         res = manager.create_application_for_audit(**audit_call_kwargs)
         print("\n" + "=" * 80)
         print("          AUDIT DEMONSTRATION APPLICATION READY")
@@ -2715,7 +2753,22 @@ def main():
         nargs="?",
         const="App-Audit-Demo",
         metavar="APP_NAME",
-        help="Create application and assign compliance assessment to user without answers ('App-Audit-Demo' or custom name).",
+        help="Create application (or reuse an existing app) and assign compliance assessment to user without answers ('App-Audit-Demo' or custom name).",
+    )
+    parser.add_argument(
+        "--existing-app",
+        action="store_true",
+        help="With --create-audit: require the application to already exist in CISO Assistant and reuse its Domain, Perimeter, Asset, and Entity.",
+    )
+    parser.add_argument(
+        "--audit-name",
+        metavar="AUDIT_NAME",
+        help="With --create-audit: optional custom name for the Compliance Assessment.",
+    )
+    parser.add_argument(
+        "--new-audit",
+        action="store_true",
+        help="With --create-audit: always create a new separate Compliance Assessment even if one already exists for the same framework.",
     )
     parser.add_argument(
         "--groups", "--implementation-groups",
@@ -3307,6 +3360,12 @@ def main():
         if args.risk_approver:
             audit_call_kwargs["risk_approver_email"] = args.risk_approver
             audit_call_kwargs["risk_approver_role"] = args.risk_approver_role
+        if getattr(args, "existing_app", False):
+            audit_call_kwargs["existing_app"] = True
+        if getattr(args, "audit_name", None):
+            audit_call_kwargs["audit_name"] = args.audit_name
+        if getattr(args, "new_audit", False):
+            audit_call_kwargs["create_new_audit"] = True
         create_audit_demo_ui(
             manager,
             **audit_call_kwargs,

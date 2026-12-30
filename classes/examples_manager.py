@@ -5,6 +5,7 @@ via the REST API so that compliance assessments, questionnaire answers, risk sce
 applied controls, and asset criticalities can be visualized directly in the CISO Assistant UI.
 """
 
+from datetime import date
 import logging
 from pathlib import Path
 import re
@@ -672,6 +673,26 @@ class ExamplesManager:
             data = self._init_data()
             framework_dict: FrameworkDict = data.get("framework_dict")
             if framework_dict:
+                # Build loaded-library version lookup (CISO Assistant stores version on LoadedLibrary)
+                lib_ver_by_id: dict[str, Any] = {}
+                lib_ver_by_key: dict[str, Any] = {}
+                try:
+                    loaded_libs = utils.get_all_results("/api/loaded-libraries/", force_reload=False) or []
+                    for lib in loaded_libs:
+                        if not isinstance(lib, dict):
+                            continue
+                        ver = lib.get("version")
+                        if ver is None:
+                            continue
+                        if lib.get("id"):
+                            lib_ver_by_id[str(lib["id"])] = ver
+                        for k in ("urn", "ref_id", "name"):
+                            val = str(lib.get(k) or "").strip().lower()
+                            if val:
+                                lib_ver_by_key[val] = ver
+                except Exception:
+                    pass
+
                 for fw in framework_dict.get_frameworks():
                     fw_id = fw.get_id()
                     if not fw_id:
@@ -683,11 +704,29 @@ class ExamplesManager:
                     description = fw_json.get("description", "")
                     yaml_path = str(self.resolve_framework_yaml_path(ref_id or fw_name))
                     ig_defs = get_framework_implementation_groups(fw)
+
+                    lib_field = fw_json.get("library")
+                    lib_id = fw.get_library_id() if hasattr(fw, "get_library_id") else (
+                        lib_field.get("id") if isinstance(lib_field, dict) else (str(lib_field) if lib_field else None)
+                    )
+                    fw_version = fw_json.get("version")
+                    if fw_version is None and isinstance(lib_field, dict):
+                        fw_version = lib_field.get("version")
+                    if fw_version is None and lib_id and str(lib_id) in lib_ver_by_id:
+                        fw_version = lib_ver_by_id[str(lib_id)]
+                    if fw_version is None:
+                        for candidate in (urn, ref_id, fw_name):
+                            ck = str(candidate or "").strip().lower()
+                            if ck and ck in lib_ver_by_key:
+                                fw_version = lib_ver_by_key[ck]
+                                break
+
                     entry = {
                         "id": fw_id,
                         "name": fw_name,
                         "ref_id": ref_id,
                         "urn": urn,
+                        "version": fw_version,
                         "description": description,
                         "yaml_path": yaml_path,
                         "installed": True,
@@ -697,6 +736,7 @@ class ExamplesManager:
                     for cat in FRAMEWORK_CATALOG:
                         if cat["ref_id"].lower() == ref_id.lower() or cat["name"].lower() == fw_name.lower():
                             entry["catalog_name"] = cat["name"]
+                            entry["local_version"] = cat.get("version")
                             break
                     frameworks_list.append(entry)
         except Exception as e:
@@ -745,6 +785,8 @@ class ExamplesManager:
                     "name": cat["name"],
                     "ref_id": cat["ref_id"],
                     "urn": "",
+                    "version": cat.get("version"),
+                    "local_version": cat.get("version"),
                     "description": cat.get("description", ""),
                     "yaml_path": cat["yaml_path"],
                     "installed": False,
@@ -1643,19 +1685,47 @@ class ExamplesManager:
                     folder_id = d.get_id()
                     break
 
-        custom_entities = []
+        custom_candidates: list[tuple[str, str | None]] = []
+        seen_candidate_names: set[str] = set()
         for ent in entity_dict.get_entities():
+            if hasattr(ent, "is_builtin") and callable(ent.is_builtin) and ent.is_builtin() is True:
+                continue
             ent_name = ent.get_name()
-            if ent_name and ent_name not in known_names:
-                ent_folder = ent.json_object.get("folder", {})
+            if isinstance(ent_name, str) and ent_name.strip() and ent_name not in known_names and ent_name not in seen_candidate_names:
+                ent_folder = ent.json_object.get("folder", {}) if isinstance(getattr(ent, "json_object", None), dict) else {}
                 ent_fid = ent_folder.get("id") if isinstance(ent_folder, dict) else ent_folder
                 # Match application in target folder, or discover custom entity with associated folder
                 if folder_id and ent_fid == folder_id:
-                    custom_entities.append((ent_name, ent_fid))
+                    custom_candidates.append((ent_name, ent_fid))
+                    seen_candidate_names.add(ent_name)
                 elif ent_fid:
-                    custom_entities.append((ent_name, ent_fid))
+                    custom_candidates.append((ent_name, ent_fid))
+                    seen_candidate_names.add(ent_name)
 
-        for app_name, ent_fid in custom_entities:
+        # Also discover existing Perimeters and Primary Assets that do not yet have a TPRM External Entity
+        raw_perimeters = perimeter_dict.get_perimeters() if hasattr(perimeter_dict, "get_perimeters") else []
+        if isinstance(raw_perimeters, list):
+            for perim in raw_perimeters:
+                p_name = perim.get_name() if hasattr(perim, "get_name") else None
+                if isinstance(p_name, str) and p_name.strip() and p_name not in known_names and p_name not in seen_candidate_names:
+                    p_fid = perim.get_folder_uuid() if hasattr(perim, "get_folder_uuid") else None
+                    custom_candidates.append((p_name, p_fid if isinstance(p_fid, str) else None))
+                    seen_candidate_names.add(p_name)
+
+        raw_assets = asset_dict.get_assets() if hasattr(asset_dict, "get_assets") else []
+        if isinstance(raw_assets, list):
+            for asset_obj in raw_assets:
+                a_name = asset_obj.get_name() if hasattr(asset_obj, "get_name") else None
+                a_type = asset_obj.get_asset_type() if hasattr(asset_obj, "get_asset_type") else "PR"
+                a_type_str = str(a_type).strip().upper() if isinstance(a_type, str) else ""
+                if a_type_str and a_type_str not in ("PR", "PRIMARY"):
+                    continue
+                if isinstance(a_name, str) and a_name.strip() and a_name not in known_names and a_name not in seen_candidate_names:
+                    a_fid = asset_obj.get_folder_id() if hasattr(asset_obj, "get_folder_id") else None
+                    custom_candidates.append((a_name, a_fid if isinstance(a_fid, str) else None))
+                    seen_candidate_names.add(a_name)
+
+        for app_name, ent_fid in custom_candidates:
             known_names.add(app_name)
             perimeter_id = perimeter_dict.get_id_from_name(app_name)
             asset_id = asset_dict.get_asset_id_from_perimeter_name(app_name)
@@ -2237,6 +2307,150 @@ class ExamplesManager:
         }
 
 
+    def list_existing_applications(self, force_reload: bool = False) -> list[dict[str, Any]]:
+        """List all applications currently existing in CISO Assistant.
+
+        Aggregates existing Perimeters, Primary Assets (``PR``), and non-builtin
+        External Entities, enriched with their organizational Domain/Folder,
+        Asset lifecycle stage, and any existing Compliance Assessments.
+        """
+        data = self._init_data(force_reload=force_reload)
+        perimeter_dict = data.get("perimeter_dict")
+        asset_dict = data.get("asset_dict")
+        entity_dict = data.get("entity_dict")
+        compliance_dict = data.get("compliance_assessment_dict")
+        domain_dict = data.get("domain_dict")
+        framework_dict = data.get("framework_dict")
+
+        apps_by_key: dict[str, dict[str, Any]] = {}
+
+        def _ensure_entry(name: str) -> dict[str, Any]:
+            key = name.strip().lower()
+            if key not in apps_by_key:
+                apps_by_key[key] = {
+                    "name": name.strip(),
+                    "domain_id": None,
+                    "domain_name": None,
+                    "perimeter_id": None,
+                    "asset_id": None,
+                    "asset_lifecycle_stage": None,
+                    "entity_id": None,
+                    "existing_audits": [],
+                    "has_audit": False,
+                    "is_pre_production": False,
+                }
+            return apps_by_key[key]
+
+        raw_perimeters = perimeter_dict.get_perimeters() if (perimeter_dict and hasattr(perimeter_dict, "get_perimeters")) else []
+        if isinstance(raw_perimeters, list):
+            for perim in raw_perimeters:
+                p_name = perim.get_name() if hasattr(perim, "get_name") else None
+                if not isinstance(p_name, str) or not p_name.strip():
+                    continue
+                entry = _ensure_entry(p_name)
+                p_id = perim.get_id() if hasattr(perim, "get_id") else None
+                if isinstance(p_id, str) and p_id:
+                    entry["perimeter_id"] = p_id
+                p_fid = perim.get_folder_uuid() if hasattr(perim, "get_folder_uuid") else None
+                if isinstance(p_fid, str) and p_fid and not entry["domain_id"]:
+                    entry["domain_id"] = p_fid
+
+        raw_assets = asset_dict.get_assets() if (asset_dict and hasattr(asset_dict, "get_assets")) else []
+        if isinstance(raw_assets, list):
+            for asset_obj in raw_assets:
+                a_name = asset_obj.get_name() if hasattr(asset_obj, "get_name") else None
+                if not isinstance(a_name, str) or not a_name.strip():
+                    continue
+                a_type = asset_obj.get_asset_type() if hasattr(asset_obj, "get_asset_type") else "PR"
+                a_type_str = str(a_type).strip().upper() if isinstance(a_type, str) else ""
+                if a_type_str and a_type_str not in ("PR", "PRIMARY"):
+                    continue
+                entry = _ensure_entry(a_name)
+                a_id = asset_obj.get_id() if hasattr(asset_obj, "get_id") else None
+                if isinstance(a_id, str) and a_id and not entry["asset_id"]:
+                    entry["asset_id"] = a_id
+                a_fid = asset_obj.get_folder_id() if hasattr(asset_obj, "get_folder_id") else None
+                if isinstance(a_fid, str) and a_fid and not entry["domain_id"]:
+                    entry["domain_id"] = a_fid
+                a_stage = asset_obj.get_lifecycle_stage_name() if hasattr(asset_obj, "get_lifecycle_stage_name") else None
+                if isinstance(a_stage, str) and a_stage.strip() and not entry["asset_lifecycle_stage"]:
+                    entry["asset_lifecycle_stage"] = a_stage.strip().lower()
+
+        raw_entities = entity_dict.get_entities() if (entity_dict and hasattr(entity_dict, "get_entities")) else []
+        if isinstance(raw_entities, list):
+            for ent in raw_entities:
+                if hasattr(ent, "is_builtin") and callable(ent.is_builtin) and ent.is_builtin() is True:
+                    continue
+                e_name = ent.get_name() if hasattr(ent, "get_name") else None
+                if not isinstance(e_name, str) or not e_name.strip():
+                    continue
+                entry = _ensure_entry(e_name)
+                e_id = ent.get_id() if hasattr(ent, "get_id") else None
+                if isinstance(e_id, str) and e_id and not entry["entity_id"]:
+                    entry["entity_id"] = e_id
+                e_fid = ent.get_folder_id() if hasattr(ent, "get_folder_id") else None
+                if not isinstance(e_fid, str) or not e_fid:
+                    ent_json = getattr(ent, "json_object", None)
+                    if isinstance(ent_json, dict):
+                        ent_f = ent_json.get("folder")
+                        e_fid = ent_f.get("id") if isinstance(ent_f, dict) else (ent_f if isinstance(ent_f, str) else None)
+                if isinstance(e_fid, str) and e_fid and not entry["domain_id"]:
+                    entry["domain_id"] = e_fid
+
+        raw_cas = (
+            list(compliance_dict.get_compliance_assessments().values())
+            if (compliance_dict and hasattr(compliance_dict, "get_compliance_assessments") and isinstance(compliance_dict.get_compliance_assessments(), dict))
+            else []
+        )
+
+        for entry in apps_by_key.values():
+            if entry["domain_id"] and domain_dict and hasattr(domain_dict, "get_name_from_id"):
+                dom_name = domain_dict.get_name_from_id(entry["domain_id"])
+                if isinstance(dom_name, str) and dom_name.strip():
+                    entry["domain_name"] = dom_name.strip()
+
+            audits: list[dict[str, Any]] = []
+            for ca in raw_cas:
+                ca_perim = ca.get_perimeter_id() if hasattr(ca, "get_perimeter_id") else None
+                ca_name = ca.get_name() if hasattr(ca, "get_name") else ""
+                if not ((entry["perimeter_id"] and ca_perim == entry["perimeter_id"]) or (isinstance(ca_name, str) and self._exact_app_ref_match(ca_name, entry["name"]))):
+                    continue
+                fw_id = ca.get_framework_id() if hasattr(ca, "get_framework_id") else None
+                fw_name = None
+                fw_ref = None
+                if fw_id and framework_dict and hasattr(framework_dict, "get_framework_by_identifier"):
+                    fw_obj = framework_dict.get_framework_by_identifier(fw_id)
+                    if fw_obj:
+                        fw_name = fw_obj.get_name() if hasattr(fw_obj, "get_name") else None
+                        fw_json = getattr(fw_obj, "json_object", {}) or {}
+                        fw_ref = fw_json.get("ref_id")
+                sel_igs = (
+                    ca.get_selected_implementation_groups()
+                    if hasattr(ca, "get_selected_implementation_groups")
+                    else []
+                ) or []
+                audits.append({
+                    "id": ca.get_id() if hasattr(ca, "get_id") else None,
+                    "name": ca_name,
+                    "framework_id": fw_id,
+                    "framework_name": fw_name,
+                    "framework_ref": fw_ref,
+                    "status": ca.get_status() if hasattr(ca, "get_status") else None,
+                    "selected_implementation_groups": list(sel_igs) if isinstance(sel_igs, (list, tuple)) else [],
+                })
+
+            entry["existing_audits"] = audits
+            entry["has_audit"] = len(audits) > 0
+            stage_low = str(entry["asset_lifecycle_stage"] or "").lower()
+            has_new_app_ig = any(
+                str(g).strip().lower() == "new_app"
+                for a in audits
+                for g in (a.get("selected_implementation_groups") or [])
+            )
+            entry["is_pre_production"] = stage_low in ("planned", "implementing") or has_new_app_ig
+
+        return sorted(apps_by_key.values(), key=lambda x: x["name"].lower())
+
     def create_application_for_audit(
         self,
         app_name: str,
@@ -2250,6 +2464,9 @@ class ExamplesManager:
         control_owner_email: str | None = None,
         risk_approver_email: str | None = None,
         risk_approver_role: str = "ciso",
+        existing_app: bool = False,
+        audit_name: str | None = None,
+        create_new_audit: bool = False,
     ) -> dict[str, Any]:
         """Create an application in CISO Assistant for an audit demonstration.
 
@@ -2315,13 +2532,107 @@ class ExamplesManager:
         )
 
         data = self._init_data(force_reload=True)
-        folder_id = self.get_or_create_folder(domain_name)
         domain_dict = data.get("domain_dict")
+        perimeter_dict: PerimeterDict = data["perimeter_dict"]
+        asset_dict: AssetDict = data["asset_dict"]
+        entity_dict: EntityDict = data["entity_dict"]
+
+        # Detect whether the application already exists in CISO Assistant (Perimeter, Primary Asset, or External Entity)
+        explicit_folder_id = None
+        if domain_name:
+            explicit_folder_id = self.get_or_create_folder(domain_name)
+
+        def _find_existing_app_records(target_folder_id: str | None):
+            perim_match = None
+            raw_perims = perimeter_dict.get_perimeters() if hasattr(perimeter_dict, "get_perimeters") else []
+            if isinstance(raw_perims, list):
+                for p in raw_perims:
+                    p_name = p.get_name() if hasattr(p, "get_name") else None
+                    if isinstance(p_name, str) and p_name.strip().lower() == app_name.lower():
+                        p_fid = p.get_folder_uuid() if hasattr(p, "get_folder_uuid") else None
+                        if target_folder_id and isinstance(p_fid, str) and p_fid == str(target_folder_id):
+                            perim_match = p
+                            break
+                        if perim_match is None:
+                            perim_match = p
+
+            asset_match = None
+            raw_assets = asset_dict.get_assets() if hasattr(asset_dict, "get_assets") else []
+            if isinstance(raw_assets, list):
+                for a in raw_assets:
+                    a_name = a.get_name() if hasattr(a, "get_name") else None
+                    if isinstance(a_name, str) and a_name.strip().lower() == app_name.lower():
+                        a_fid = a.get_folder_id() if hasattr(a, "get_folder_id") else None
+                        if target_folder_id and isinstance(a_fid, str) and a_fid == str(target_folder_id):
+                            asset_match = a
+                            break
+                        if asset_match is None:
+                            asset_match = a
+
+            entity_match = None
+            raw_entities = entity_dict.get_entities() if hasattr(entity_dict, "get_entities") else []
+            if isinstance(raw_entities, list):
+                for e in raw_entities:
+                    if hasattr(e, "is_builtin") and callable(e.is_builtin) and e.is_builtin() is True:
+                        continue
+                    e_name = e.get_name() if hasattr(e, "get_name") else None
+                    if isinstance(e_name, str) and e_name.strip().lower() == app_name.lower():
+                        e_fid = e.get_folder_id() if hasattr(e, "get_folder_id") else None
+                        if target_folder_id and isinstance(e_fid, str) and e_fid == str(target_folder_id):
+                            entity_match = e
+                            break
+                        if entity_match is None:
+                            entity_match = e
+
+            return perim_match, asset_match, entity_match
+
+        existing_perimeter, existing_asset, existing_entity = _find_existing_app_records(explicit_folder_id)
+        reused_existing_app = bool(existing_perimeter or existing_asset or existing_entity)
+
+        if existing_app and not reused_existing_app:
+            raise ValueError(
+                f"Existing application '{app_name}' was not found in CISO Assistant "
+                f"(no matching Perimeter, Asset, or Entity). Create the application first or disable existing-app mode."
+            )
+
+        # Preserve canonical name from existing record when reusing an existing app
+        if reused_existing_app:
+            for existing_rec in (existing_perimeter, existing_asset, existing_entity):
+                if existing_rec is not None and hasattr(existing_rec, "get_name"):
+                    rec_name = existing_rec.get_name()
+                    if isinstance(rec_name, str) and rec_name.strip():
+                        app_name = rec_name.strip()
+                        break
+
+        # Resolve target folder: explicit domain_name wins; otherwise inherit existing app's folder before defaulting
+        if explicit_folder_id is not None:
+            folder_id = explicit_folder_id
+        else:
+            inherited_folder_id = None
+            if existing_perimeter is not None and hasattr(existing_perimeter, "get_folder_uuid"):
+                pf = existing_perimeter.get_folder_uuid()
+                if isinstance(pf, str) and pf.strip():
+                    inherited_folder_id = pf.strip()
+            if not inherited_folder_id and existing_asset is not None and hasattr(existing_asset, "get_folder_id"):
+                af = existing_asset.get_folder_id()
+                if isinstance(af, str) and af.strip():
+                    inherited_folder_id = af.strip()
+            if not inherited_folder_id and existing_entity is not None:
+                ef = existing_entity.get_folder_id() if hasattr(existing_entity, "get_folder_id") else None
+                if isinstance(ef, str) and ef.strip():
+                    inherited_folder_id = ef.strip()
+            folder_id = inherited_folder_id or self.get_or_create_folder(domain_name)
+
         resolved_domain_name = (
             domain_dict.get_name_from_id(folder_id)
             if (domain_dict and hasattr(domain_dict, "get_name_from_id") and folder_id)
             else (domain_name or self.folder_name)
         )
+        if reused_existing_app:
+            utils.log(
+                f"Reusing existing application '{app_name}' in domain '{resolved_domain_name}' (folder_id={folder_id})",
+                level=logging.INFO,
+            )
         framework = self.find_target_framework(framework_ref_or_name)
 
         if not framework:
@@ -2449,17 +2760,19 @@ class ExamplesManager:
                         folder_id=folder_id,
                     )
 
-        # Step 2: Create External Entity for TPRM
-        entity_dict: EntityDict = data["entity_dict"]
+        # Step 2: Create or reuse External Entity for TPRM
         entity_rep_dict: EntityRepresentativeDict = data["entity_representative_dict"]
         entity_assessment_dict: EntityAssessmentDict = data["entity_assessment_dict"]
 
-        entity_res = entity_dict.create_entity(
-            name=app_name,
-            folder_id=folder_id,
-            description=f"External entity for {app_name} (audit demonstration)",
-        )
-        entity_id = entity_res.get("id") if isinstance(entity_res, dict) else entity_dict.get_id_from_name(app_name)
+        if existing_entity is not None and hasattr(existing_entity, "get_id") and isinstance(existing_entity.get_id(), str) and existing_entity.get_id():
+            entity_id = existing_entity.get_id()
+        else:
+            entity_res = entity_dict.create_entity(
+                name=app_name,
+                folder_id=folder_id,
+                description=f"External entity for {app_name} (audit demonstration)",
+            )
+            entity_id = entity_res.get("id") if isinstance(entity_res, dict) else entity_dict.get_id_from_name(app_name)
         if not entity_id:
             raise RuntimeError(f"Failed to create or find external entity '{app_name}'")
         utils.log(f"External Entity '{app_name}' ready with ID: {entity_id}", level=logging.INFO)
@@ -2472,16 +2785,18 @@ class ExamplesManager:
                 role="representative",
             )
 
-        # Step 4: Create Perimeter (default_assignee = Control Owner so provisioned controls inherit it)
-        perimeter_dict: PerimeterDict = data["perimeter_dict"]
-        perimeter = perimeter_dict.create_perimeter(app_name, control_owner_actor_id, folder_id)
-        perimeter_dict.reload()
-        perimeter_id = perimeter_dict.get_id_from_name(app_name)
+        # Step 4: Create or reuse Perimeter (default_assignee = Control Owner so provisioned controls inherit it)
+        if existing_perimeter is not None and hasattr(existing_perimeter, "get_id") and isinstance(existing_perimeter.get_id(), str) and existing_perimeter.get_id():
+            perimeter_id = existing_perimeter.get_id()
+            utils.log(f"Reusing existing Perimeter '{app_name}' (ID: {perimeter_id})", level=logging.INFO)
+        else:
+            perimeter_dict.create_perimeter(app_name, control_owner_actor_id, folder_id)
+            perimeter_dict.reload()
+            perimeter_id = perimeter_dict.get_id_from_name(app_name)
         if not perimeter_id:
             raise RuntimeError(f"Failed to create or find perimeter '{app_name}'")
 
-        # Step 5: Create Asset (owner = Control Owner)
-        asset_dict: AssetDict = data["asset_dict"]
+        # Step 5: Create or reuse Asset (owner = Control Owner)
         initial_asset_stage = None
         if implementation_groups:
             ig_lower = {str(g).strip().lower() for g in implementation_groups if g}
@@ -2489,33 +2804,69 @@ class ExamplesManager:
                 initial_asset_stage = "planned"
             elif any(x in ig_lower for x in ("existing_app", "existing application profiling & track assignment")):
                 initial_asset_stage = "active"
-        try:
-            asset = asset_dict.create_asset(
-                app_name, "PR", folder_id, owner_id=control_owner_actor_id, lifecycle_stage=initial_asset_stage
-            )
-        except TypeError:
-            asset = asset_dict.create_asset(app_name, "PR", folder_id, owner_id=control_owner_actor_id)
-        asset_dict.reload()
-        asset_id = asset_dict.get_asset_id_from_perimeter_name(app_name)
-        if not asset_id and asset is not None:
-            asset_id = asset.get_id() if hasattr(asset, "get_id") else (asset.get("id") if isinstance(asset, dict) else None)
-        if asset_id and control_owner_actor_id:
-            for a in asset_dict.get_assets():
-                if a.get_id() == asset_id:
-                    a.set_owner_if_missing(control_owner_actor_id)
-                    break
-        if asset_id and initial_asset_stage:
-            self._sync_asset_lifecycle_stage(asset_dict, asset_id, initial_asset_stage)
+
+        if existing_asset is not None and hasattr(existing_asset, "get_id") and isinstance(existing_asset.get_id(), str) and existing_asset.get_id():
+            asset_id = existing_asset.get_id()
+            utils.log(f"Reusing existing Asset '{app_name}' (ID: {asset_id})", level=logging.INFO)
+            if control_owner_actor_id and hasattr(existing_asset, "set_owner_if_missing"):
+                existing_asset.set_owner_if_missing(control_owner_actor_id)
+            # Preserve an existing app's current lifecycle stage if already set
+            cur_stage = existing_asset.get_lifecycle_stage_name() if hasattr(existing_asset, "get_lifecycle_stage_name") else None
+            if initial_asset_stage and (not existing_app or not (isinstance(cur_stage, str) and cur_stage.strip())):
+                self._sync_asset_lifecycle_stage(asset_dict, asset_id, initial_asset_stage)
+        else:
+            try:
+                asset = asset_dict.create_asset(
+                    app_name, "PR", folder_id, owner_id=control_owner_actor_id, lifecycle_stage=initial_asset_stage
+                )
+            except TypeError:
+                asset = asset_dict.create_asset(app_name, "PR", folder_id, owner_id=control_owner_actor_id)
+            asset_dict.reload()
+            asset_id = asset_dict.get_asset_id_from_perimeter_name(app_name)
+            if not asset_id and asset is not None:
+                asset_id = asset.get_id() if hasattr(asset, "get_id") else (asset.get("id") if isinstance(asset, dict) else None)
+            if asset_id and control_owner_actor_id:
+                for a in asset_dict.get_assets():
+                    if a.get_id() == asset_id:
+                        a.set_owner_if_missing(control_owner_actor_id)
+                        break
+            if asset_id and initial_asset_stage:
+                self._sync_asset_lifecycle_stage(asset_dict, asset_id, initial_asset_stage)
 
         # Step 6: Create Compliance Assessment
         compliance_dict: ComplianceAssessmentDict = data["compliance_assessment_dict"]
-        ca_name = utils.format_audit_name(app_name, framework_name, framework_ref)
+        explicit_audit_name = (audit_name or "").strip()
+        ca_name = explicit_audit_name or utils.format_audit_name(app_name, framework_name, framework_ref)
+        existing_cas = list(compliance_dict.get_compliance_assessments().values())
+        existing_ca_names = {
+            str(ca.get_name()).strip().lower()
+            for ca in existing_cas
+            if hasattr(ca, "get_name") and isinstance(ca.get_name(), str)
+        }
 
         ca_obj = None
-        for ca in compliance_dict.get_compliance_assessments().values():
-            if ca.get_name() == ca_name or (ca.get_perimeter_id() == perimeter_id and ca.get_framework_id() == framework_id):
-                ca_obj = ca
-                break
+        if create_new_audit:
+            # Always create a brand-new Compliance Assessment; disambiguate name if already taken
+            if ca_name.lower() in existing_ca_names:
+                base_candidate = f"{ca_name} ({date.today().isoformat()})"
+                candidate = base_candidate
+                suffix_idx = 2
+                while candidate.lower() in existing_ca_names:
+                    candidate = f"{base_candidate} #{suffix_idx}"
+                    suffix_idx += 1
+                ca_name = candidate
+        elif explicit_audit_name:
+            for ca in existing_cas:
+                if ca.get_name() == ca_name:
+                    ca_obj = ca
+                    break
+        else:
+            for ca in existing_cas:
+                if ca.get_name() == ca_name or (ca.get_perimeter_id() == perimeter_id and ca.get_framework_id() == framework_id):
+                    ca_obj = ca
+                    break
+
+        audit_created = ca_obj is None
 
         # When the orchestrator explicitly creates an SbD ('new_app') or Existing App ('existing_app')
         # intake, omit 'lifecycle_selection' (matched by ref_id, name, or URN) so CISO Assistant hides
@@ -2596,19 +2947,54 @@ class ExamplesManager:
 
         # Step 7: Create TPRM Entity Assessment linking external entity & compliance assessment
         ea_name = f"Third-party assessment for {app_name}"
-        ea_res = entity_assessment_dict.create_entity_assessment(
-            name=ea_name,
-            entity_id=entity_id,
-            compliance_assessment_id=ca_id,
-            representative_ids=[user_id] if user_id else None,
-            status="in_progress",
+        existing_eas = list(entity_assessment_dict.get_entity_assessments() or [])
+        same_ca_ea = next(
+            (
+                ea for ea in existing_eas
+                if ea.get_entity_id() == entity_id
+                and hasattr(ea, "get_compliance_assessment_id")
+                and ea.get_compliance_assessment_id() == ca_id
+            ),
+            None,
         )
-        ea_id = ea_res.get("id") if isinstance(ea_res, dict) else ""
-        if not ea_id:
-            for ea in entity_assessment_dict.get_entity_assessments():
-                if ea.get_entity_id() == entity_id:
-                    ea_id = ea.get_id()
-                    break
+        if same_ca_ea is not None:
+            ea_id = same_ca_ea.get_id()
+            ea_name = same_ca_ea.get_name() if hasattr(same_ca_ea, "get_name") else ea_name
+        else:
+            # If the default EA name is already used by another compliance assessment for this entity,
+            # use a distinct name bound to the new audit so both audits can coexist cleanly.
+            name_in_use_for_other_ca = any(
+                ea.get_entity_id() == entity_id
+                and hasattr(ea, "get_name")
+                and ea.get_name() == ea_name
+                and (not hasattr(ea, "get_compliance_assessment_id") or ea.get_compliance_assessment_id() != ca_id)
+                for ea in existing_eas
+            )
+            if name_in_use_for_other_ca:
+                ea_name = f"Third-party assessment for {ca_name}"
+            ea_res = entity_assessment_dict.create_entity_assessment(
+                name=ea_name,
+                entity_id=entity_id,
+                compliance_assessment_id=ca_id,
+                representative_ids=[user_id] if user_id else None,
+                status="in_progress",
+            )
+            ea_id = ea_res.get("id") if isinstance(ea_res, dict) else ""
+            if not ea_id:
+                refreshed_eas = list(entity_assessment_dict.get_entity_assessments() or [])
+                for ea in refreshed_eas:
+                    if (
+                        ea.get_entity_id() == entity_id
+                        and hasattr(ea, "get_compliance_assessment_id")
+                        and ea.get_compliance_assessment_id() == ca_id
+                    ):
+                        ea_id = ea.get_id()
+                        break
+                if not ea_id:
+                    for ea in refreshed_eas:
+                        if ea.get_entity_id() == entity_id:
+                            ea_id = ea.get_id()
+                            break
         utils.log(f"Entity Assessment '{ea_name}' ready with ID: {ea_id}", level=logging.INFO)
 
         # Step 8: Ensure requirement assessments are populated and loaded from API
@@ -2719,6 +3105,8 @@ class ExamplesManager:
 
         return {
             "app_name": app_name,
+            "reused_existing_app": reused_existing_app,
+            "audit_created": audit_created,
             "domain_id": folder_id,
             "domain_name": resolved_domain_name,
             "user_email": user_email,
@@ -2758,6 +3146,45 @@ class ExamplesManager:
             ),
             "available_implementation_groups": list(get_framework_implementation_groups(framework or framework_id)),
         }
+
+    def create_audit_for_existing_app(
+        self,
+        app_name: str,
+        user_email: str,
+        framework_ref_or_name: str | None = None,
+        domain_name: str | None = None,
+        implementation_groups: list[str] | None = None,
+        control_owner_email: str | None = None,
+        risk_approver_email: str | None = None,
+        risk_approver_role: str = "ciso",
+        audit_name: str | None = None,
+        create_new_audit: bool = False,
+        first_name: str = "",
+        last_name: str = "",
+        is_third_party: bool = False,
+    ) -> dict[str, Any]:
+        """Create and assign a compliance audit for an application that already exists in CISO Assistant.
+
+        Reuses the application's existing Domain/Folder, Perimeter, Primary Asset, and External Entity
+        (creating only missing companion objects in the same domain) and raises ``ValueError`` if the
+        application does not exist yet in CISO Assistant.
+        """
+        return self.create_application_for_audit(
+            app_name=app_name,
+            user_email=user_email,
+            first_name=first_name,
+            last_name=last_name,
+            is_third_party=is_third_party,
+            framework_ref_or_name=framework_ref_or_name,
+            domain_name=domain_name,
+            implementation_groups=implementation_groups,
+            control_owner_email=control_owner_email,
+            risk_approver_email=risk_approver_email,
+            risk_approver_role=risk_approver_role,
+            existing_app=True,
+            audit_name=audit_name,
+            create_new_audit=create_new_audit,
+        )
 
     def get_framework_implementation_groups(self, framework_ref_or_name: str | None = None) -> list[dict[str, Any]]:
         """Return the list of implementation group definitions for a framework."""

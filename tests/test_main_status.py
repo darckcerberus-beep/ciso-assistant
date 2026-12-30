@@ -1469,6 +1469,32 @@ class TestMainStatus(unittest.TestCase):
             self.assertEqual(kwargs.get("app_name"), "App-IG-Demo")
             self.assertEqual(kwargs.get("implementation_groups"), ["baseline", "saas_app"])
 
+    def test_cli_create_audit_for_existing_app_dispatch(self):
+        """Verify CLI --create-audit APP --existing-app --audit-name --new-audit dispatches correctly."""
+        from main import main
+        test_args = [
+            "main.py",
+            "--create-audit",
+            "Existing-ERP",
+            "--existing-app",
+            "--audit-name",
+            "Existing-ERP Q4 Audit",
+            "--new-audit",
+            "--user",
+            "auditor@example.com",
+        ]
+        with (
+            patch("sys.argv", test_args),
+            patch("main.create_audit_demo_ui") as mock_ui,
+        ):
+            main()
+            mock_ui.assert_called_once()
+            _args, kwargs = mock_ui.call_args
+            self.assertEqual(kwargs.get("app_name"), "Existing-ERP")
+            self.assertTrue(kwargs.get("existing_app"))
+            self.assertEqual(kwargs.get("audit_name"), "Existing-ERP Q4 Audit")
+            self.assertTrue(kwargs.get("create_new_audit"))
+
 
 if __name__ == "__main__":
     unittest.main()

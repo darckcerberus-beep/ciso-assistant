@@ -884,6 +884,7 @@ def discover_framework_catalog(yml_dir: str | Path | None = None) -> list[dict[s
             ref_id = str(data.get("ref_id") or fw_obj.get("ref_id") or yf.stem).strip()
             name = str(data.get("name") or fw_obj.get("name") or ref_id).strip()
             desc = str(fw_obj.get("description") or data.get("description") or "").strip()
+            version = data.get("version") if data.get("version") is not None else fw_obj.get("version")
             try:
                 rel_path = str(yf.relative_to(Path.cwd()))
             except ValueError:
@@ -897,6 +898,7 @@ def discover_framework_catalog(yml_dir: str | Path | None = None) -> list[dict[s
                 "name": name,
                 "yaml_path": rel_path,
                 "description": desc,
+                "version": version,
             })
         except Exception:
             pass

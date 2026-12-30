@@ -880,7 +880,11 @@
                 <p class="text-xs text-slate-400">Operational track delegation, automated Risk Derivation, Audit Findings &amp; P1–P4 Control Synchronization</p>
               </div>
             </div>
-            <div class="flex items-center space-x-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="openExistingAppAuditModal(document.getElementById('gen-app-select')?.value || '')" class="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-medium flex items-center space-x-1.5 transition">
+                <i data-lucide="file-plus" class="w-3.5 h-3.5"></i>
+                <span>Create Audit for Existing App</span>
+              </button>
               <button type="button" onclick="openIntakeModal('production')" class="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-medium flex items-center space-x-1.5 transition">
                 <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
                 <span>New Production Audit Intake</span>
@@ -1315,6 +1319,61 @@
           </div>
         </div>
 
+        <!-- Framework Library Loader & Updater -->
+        <div class="md:col-span-2 bg-surface-900 border border-slate-800 p-6 rounded-xl shadow-lg">
+          <div class="flex items-start justify-between gap-4 mb-4">
+            <div class="flex items-center space-x-3">
+              <div class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                <i data-lucide="package-plus" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <h3 class="text-sm font-bold text-white">Framework Library Loader &amp; Updater</h3>
+                <p class="text-xs text-slate-400">Load or update server-side YAML frameworks directly into CISO Assistant (<code class="text-brand-400">--load-framework</code>)</p>
+              </div>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+            <div>
+              <label for="framework-load-preset" class="block text-xs font-medium text-slate-300 mb-1">Server YAML Preset</label>
+              <select id="framework-load-preset" onchange="onFrameworkPresetChange()" class="w-full px-3 py-1.5 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-brand-500">
+                <option value="YML/appsec.yml">AppSec Framework (YML/appsec.yml)</option>
+                <option value="YML/newDPP.yml">Multi-level DPP (YML/newDPP.yml)</option>
+                <option value="YML/vendor-due-diligence.yaml">Vendor Due Diligence (YML/vendor-due-diligence.yaml)</option>
+                <option value="YML/recyf.yml">ReCyF / NIS2 (YML/recyf.yml)</option>
+                <option value="YML/nist-cst-2.0.yaml">NIST CSF 2.0 (YML/nist-cst-2.0.yaml)</option>
+                <option value="YML/nist-maturity.yml">NIST Maturity (YML/nist-maturity.yml)</option>
+              </select>
+            </div>
+            <div>
+              <label for="framework-load-target" class="block text-xs font-medium text-slate-300 mb-1">Target Path / Library URN</label>
+              <input type="text" id="framework-load-target" value="YML/appsec.yml" placeholder="YML/appsec.yml or urn:..." class="w-full px-3 py-1.5 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white font-mono focus:outline-none focus:border-brand-500">
+            </div>
+            <div>
+              <label for="framework-load-backup-type" class="block text-xs font-medium text-slate-300 mb-1">Pre-Update Backup Type</label>
+              <select id="framework-load-backup-type" class="w-full px-3 py-1.5 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-brand-500">
+                <option value="snapshot" selected>Framework &amp; Answers Snapshot (fast)</option>
+                <option value="database">Full CISO Assistant DB Backup</option>
+              </select>
+            </div>
+          </div>
+          <div class="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-5">
+              <label class="flex items-center space-x-2 text-xs text-slate-300 cursor-pointer">
+                <input type="checkbox" id="framework-load-backup" checked class="w-4 h-4 rounded text-emerald-500 bg-surface-800 border-slate-700 focus:ring-0">
+                <span>Create pre-update backup first</span>
+              </label>
+              <label class="flex items-center space-x-2 text-xs text-slate-300 cursor-pointer">
+                <input type="checkbox" id="framework-load-force" class="w-4 h-4 rounded text-amber-500 bg-surface-800 border-slate-700 focus:ring-0">
+                <span>Force reload (overwrite same version)</span>
+              </label>
+            </div>
+            <button id="btn-load-framework" onclick="runFrameworkLoad()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-emerald-600/20">
+              <i data-lucide="upload-cloud" class="w-4 h-4"></i>
+              <span>Load / Update Framework</span>
+            </button>
+          </div>
+        </div>
+
         <!-- Instance Configuration & Diagnostics -->
         <div class="md:col-span-2 bg-surface-900 border border-slate-800 p-6 rounded-xl shadow-lg">
           <h3 class="text-sm font-bold text-white mb-4 flex items-center space-x-2">
@@ -1603,14 +1662,47 @@
       </div>
 
       <form id="audit-demo-form" onsubmit="submitAuditDemo(event)" class="space-y-4">
-        <!-- Application Name -->
-        <div>
+        <!-- Application Source Mode Toggle (New vs Existing App) -->
+        <div class="grid grid-cols-2 gap-2 p-1 rounded-lg bg-surface-950 border border-slate-800">
+          <button type="button" id="intake-target-new-btn" onclick="setIntakeTargetMode(false)" class="px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center justify-center space-x-1.5 bg-brand-600/20 text-brand-300 border border-brand-500/40">
+            <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+            <span>New Application</span>
+          </button>
+          <button type="button" id="intake-target-existing-btn" onclick="setIntakeTargetMode(true)" class="px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center justify-center space-x-1.5 text-slate-400 hover:text-slate-200 border border-transparent">
+            <i data-lucide="folder-check" class="w-3.5 h-3.5"></i>
+            <span>Existing Application</span>
+          </button>
+        </div>
+
+        <!-- Existing Application Picker (shown in Existing Application mode) -->
+        <div id="audit-existing-app-section" class="hidden space-y-2">
+          <label class="block text-xs font-medium text-slate-300">Select Existing Application in CISO Assistant</label>
+          <select id="audit-existing-app-select" onchange="onExistingAppSelected()" class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white focus:outline-none focus:border-emerald-500 transition">
+            <option value="">Select an existing application...</option>
+          </select>
+          <div id="audit-existing-app-info" class="hidden p-2.5 rounded-lg bg-surface-800/60 border border-slate-700/70 text-[11px] text-slate-300 space-y-1"></div>
+        </div>
+
+        <!-- Application Name (shown in New Application mode) -->
+        <div id="audit-app-name-section">
           <label class="block text-xs font-medium text-slate-300 mb-1.5">Application / Entity Name</label>
           <input type="text" id="audit-app-name" value="App-New-Design" required class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition">
           <div id="intake-presets-row" class="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
             <span>Quick Presets:</span>
             <button type="button" onclick="setAuditDemoPreset('App-New-Design')" class="hover:text-brand-400 underline">App-New-Design</button>
           </div>
+        </div>
+
+        <!-- Optional Custom Audit Name & Separate Audit Toggle (shown in Existing Application mode) -->
+        <div id="audit-custom-name-section" class="hidden p-3 bg-surface-800/40 border border-slate-700/60 rounded-lg space-y-2.5">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Custom Audit Name <span class="text-slate-500 font-normal">(Optional)</span></label>
+            <input type="text" id="audit-custom-name" placeholder="Defaults to '<App> - <Framework>' (e.g. MyApp - AppSec 2026)" class="w-full px-3.5 py-2 text-xs rounded-lg bg-surface-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition">
+          </div>
+          <label class="flex items-start space-x-2 text-[11px] text-slate-300 cursor-pointer select-none">
+            <input type="checkbox" id="audit-create-new-checkbox" class="mt-0.5 rounded bg-surface-900 border-slate-700 text-emerald-500 focus:ring-0">
+            <span>Always create a new separate compliance assessment (even if this application already has an audit for the selected framework)</span>
+          </label>
         </div>
 
         <!-- Respondent & Control Owner Emails -->
@@ -2040,6 +2132,7 @@
     let APP_STATE = {
       connected: false,
       applications: [],
+      existingApps: [],
       catalog: [],
       installedFrameworks: [],
       availableFrameworks: [],
@@ -2101,6 +2194,7 @@
         const data = await res.json();
         APP_STATE.connected = data.connected;
         APP_STATE.applications = data.applications || [];
+        APP_STATE.existingApps = data.existing_apps || [];
         APP_STATE.catalog = data.catalog || [];
         APP_STATE.installedFrameworks = data.installed_frameworks || [];
         APP_STATE.availableFrameworks = data.available_frameworks || [];
@@ -2257,10 +2351,12 @@
           <td class="py-3 px-4">
             ${(() => {
               const fwName = app.framework_name || app.framework_ref || 'Unassigned';
+              const fwVer = formatFwVersion(app.framework_version ?? findFrameworkVersion(app.framework_ref, app.framework_name));
+              const fwLabel = fwVer ? `${fwName} ${fwVer}` : fwName;
               const isInstalled = Boolean(app.framework_installed || (APP_STATE.installedFrameworks || []).some(f => (f.ref_id && f.ref_id.toLowerCase() === (app.framework_ref || '').toLowerCase()) || (f.name && f.name.toLowerCase() === (app.framework_name || '').toLowerCase())));
               const fwBadge = isInstalled 
-                ? `<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-surface-800 text-slate-300 border border-slate-700 font-mono">${fwName}</span>`
-                : `<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/30 font-mono inline-flex items-center space-x-1" title="Framework not installed in CISO Assistant"><span>${fwName}</span><span class="text-[9px] font-bold text-rose-400"> (Not Installed)</span></span>`;
+                ? `<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-surface-800 text-slate-300 border border-slate-700 font-mono">${escapeHtml(fwLabel)}</span>`
+                : `<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/30 font-mono inline-flex items-center space-x-1" title="Framework not installed in CISO Assistant"><span>${escapeHtml(fwLabel)}</span><span class="text-[9px] font-bold text-rose-400"> (Not Installed)</span></span>`;
               const igList = app.selected_implementation_groups || [];
               const unassignedReqs = app.unassigned_requirements_count || 0;
               let igBadge = '';
@@ -2291,6 +2387,16 @@
                   Create
                 </button>
               ` : `
+                ${!app.compliance_assessment_id ? `
+                <button onclick="openExistingAppAuditModal('${app.name.replace(/'/g, "\\'")}', '${(domainVal || '').replace(/'/g, "\\'")}')" class="px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[11px] font-medium transition inline-flex items-center space-x-1 shadow-sm" title="Create Compliance Audit for this Existing Application">
+                  <i data-lucide="file-plus" class="w-3 h-3"></i>
+                  <span>Create Audit</span>
+                </button>
+                ` : `
+                <button onclick="openExistingAppAuditModal('${app.name.replace(/'/g, "\\'")}', '${(domainVal || '').replace(/'/g, "\\'")}')" class="p-1.5 rounded hover:bg-surface-800 text-emerald-400" title="Create New Audit for Existing Application">
+                  <i data-lucide="file-plus" class="w-3.5 h-3.5"></i>
+                </button>
+                `}
                 ${app.compliance_assessment_id ? `
                 ${(app.unassigned_requirements_count > 0 || (app.audit_answered && app.answered_requirements_count < app.total_requirements_count)) ? `
                 <button onclick="openManageGroupsModal('${app.name}', 'assign')" class="px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/30 text-[11px] font-medium transition inline-flex items-center space-x-1 shadow-sm" title="Assign Triggered Implementation Tracks to Respondent">
@@ -2623,7 +2729,9 @@
           installedFws.forEach(fw => {
             const opt = document.createElement("option");
             opt.value = fw.ref_id || fw.id;
-            opt.innerText = `${fw.name} (${fw.ref_id || 'ID: ' + (fw.id || '').substring(0, 8)})`;
+            const verStr = formatFwVersion(fw.version);
+            const verPart = verStr ? ` ${verStr}` : "";
+            opt.innerText = `${fw.name}${verPart} (${fw.ref_id || 'ID: ' + (fw.id || '').substring(0, 8)})`;
             installedGroup.appendChild(opt);
           });
           auditFwSelect.appendChild(installedGroup);
@@ -2645,7 +2753,9 @@
             opt.value = fw.ref_id || fw.name;
             opt.disabled = true;
             opt.className = "text-slate-500";
-            opt.innerText = `${fw.name} (${fw.ref_id}) — Not Installed (Unavailable)`;
+            const verStr = formatFwVersion(fw.version);
+            const verPart = verStr ? ` ${verStr}` : "";
+            opt.innerText = `${fw.name}${verPart} (${fw.ref_id}) — Not Installed (Unavailable)`;
             uninstalledGroup.appendChild(opt);
           });
           auditFwSelect.appendChild(uninstalledGroup);
@@ -2663,24 +2773,27 @@
           const ref = (a.framework_ref || "").toLowerCase();
           const name = a.framework_name || ref;
           if (ref && !knownFws.has(ref)) {
-            knownFws.set(ref, { ref, name, installed: Boolean(a.framework_installed) });
+            knownFws.set(ref, { ref, name, version: a.framework_version ?? findFrameworkVersion(ref, name), installed: Boolean(a.framework_installed) });
           }
         });
         (APP_STATE.installedFrameworks || []).forEach(f => {
           const ref = (f.ref_id || f.id || "").toLowerCase();
           const name = f.name || ref;
           if (ref && !knownFws.has(ref)) {
-            knownFws.set(ref, { ref, name, installed: true });
+            knownFws.set(ref, { ref, name, version: f.version, installed: true });
           } else if (ref && knownFws.has(ref)) {
             knownFws.get(ref).installed = true;
+            if (f.version !== null && f.version !== undefined) knownFws.get(ref).version = f.version;
           }
         });
 
         knownFws.forEach(info => {
           const opt = document.createElement("option");
           opt.value = info.ref;
+          const verStr = formatFwVersion(info.version);
+          const verPart = verStr ? ` ${verStr}` : "";
           const statusText = info.installed ? "" : " (Not Installed)";
-          opt.innerText = `${info.name} (${info.ref})${statusText}`;
+          opt.innerText = `${info.name}${verPart} (${info.ref})${statusText}`;
           fwFilter.appendChild(opt);
         });
 
@@ -2706,14 +2819,25 @@
         } else {
           installed.forEach(fw => {
             const li = document.createElement("li");
-            li.className = "flex items-center justify-between text-xs py-1 border-b border-slate-900/60";
+            li.className = "flex items-center justify-between gap-2 text-xs py-1 border-b border-slate-900/60";
+            const instVer = formatFwVersion(fw.version);
+            const localVer = formatFwVersion(fw.local_version);
+            const verPill = instVer
+              ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">${escapeHtml(instVer)}</span>`
+              : "";
+            const hasUpdate = fw.version != null && fw.local_version != null && Number(fw.local_version) > Number(fw.version);
+            const updatePill = hasUpdate
+              ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30" title="Newer YAML version available on server">→ ${escapeHtml(localVer)}</span>`
+              : "";
             li.innerHTML = `
-              <div class="flex items-center space-x-2">
+              <div class="flex items-center space-x-2 min-w-0">
                 <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                <span class="text-white font-medium">${fw.name}</span>
-                <span class="text-slate-400 font-mono text-[10px]">(${fw.ref_id || 'ID: ' + (fw.id || '').substring(0, 8)})</span>
+                <span class="text-white font-medium truncate">${escapeHtml(fw.name || "")}</span>
+                ${verPill}
+                ${updatePill}
+                <span class="text-slate-400 font-mono text-[10px] shrink-0">(${escapeHtml(fw.ref_id || 'ID: ' + (fw.id || '').substring(0, 8))})</span>
               </div>
-              <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">INSTALLED</span>
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0">INSTALLED</span>
             `;
             diagFwList.appendChild(li);
           });
@@ -2727,26 +2851,66 @@
           diagFwList.appendChild(headerLi);
 
           catalog.forEach(cat => {
-            const isInst = installed.some(f =>
+            const matchedInst = installed.find(f =>
               (f.ref_id && f.ref_id.toLowerCase() === (cat.ref_id || "").toLowerCase()) ||
               (f.name && f.name.toLowerCase() === (cat.name || "").toLowerCase())
-            ) || Boolean(cat.installed || cat.in_ciso_assistant);
+            );
+            const isInst = Boolean(matchedInst || cat.installed || cat.in_ciso_assistant);
+            const catVer = formatFwVersion(cat.version);
+            const instVer = matchedInst ? formatFwVersion(matchedInst.version) : "";
+            const verPill = catVer
+              ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700" title="Server YAML version">${escapeHtml(catVer)}</span>`
+              : "";
 
             const catLi = document.createElement("li");
-            catLi.className = "flex items-center justify-between text-xs py-0.5 text-slate-300";
+            catLi.className = "flex items-center justify-between gap-2 text-xs py-1 text-slate-300";
             const badge = isInst
-              ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">INSTALLED</span>`
+              ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">${instVer ? `INSTALLED ${escapeHtml(instVer)}` : "INSTALLED"}</span>`
               : `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">NOT INSTALLED</span>`;
             const dot = isInst ? "bg-emerald-500" : "bg-amber-500";
             catLi.innerHTML = `
-              <div class="flex items-center space-x-2">
+              <div class="flex items-center space-x-2 min-w-0">
                 <span class="w-2 h-2 rounded-full ${dot} shrink-0"></span>
-                <span>${cat.name}</span>
-                <span class="text-slate-500 font-mono text-[10px]">(${cat.ref_id})</span>
+                <span class="truncate">${escapeHtml(cat.name || "")}</span>
+                ${verPill}
+                <span class="text-slate-500 font-mono text-[10px] shrink-0">(${escapeHtml(cat.ref_id || "")})</span>
               </div>
-              ${badge}
+              <div class="flex items-center space-x-2 shrink-0">
+                ${badge}
+              </div>
             `;
+            if (cat.yaml_path) {
+              const actionsDiv = catLi.querySelector("div:last-child");
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "px-2 py-0.5 rounded text-[10px] font-semibold bg-brand-600/20 hover:bg-brand-600/40 text-brand-300 border border-brand-500/30 transition";
+              btn.textContent = isInst ? "Update" : "Load";
+              btn.title = `Load / update ${cat.yaml_path} from server`;
+              btn.addEventListener("click", () => {
+                const targetInput = document.getElementById("framework-load-target");
+                if (targetInput) targetInput.value = cat.yaml_path;
+                const presetSelect = document.getElementById("framework-load-preset");
+                if (presetSelect && Array.from(presetSelect.options).some(o => o.value === cat.yaml_path)) {
+                  presetSelect.value = cat.yaml_path;
+                }
+                runFrameworkLoad(cat.yaml_path);
+              });
+              actionsDiv.appendChild(btn);
+            }
             diagFwList.appendChild(catLi);
+          });
+        }
+
+        // Enrich Framework Loader preset dropdown with server YAML versions
+        const presetSelect = document.getElementById("framework-load-preset");
+        if (presetSelect && catalog.length > 0) {
+          Array.from(presetSelect.options).forEach(opt => {
+            const matched = catalog.find(c => c.yaml_path === opt.value);
+            if (matched) {
+              const verStr = formatFwVersion(matched.version);
+              const verPart = verStr ? ` ${verStr}` : "";
+              opt.textContent = `${matched.name}${verPart} (${matched.yaml_path})`;
+            }
           });
         }
       }
@@ -2771,41 +2935,229 @@
     }
 
     let CURRENT_INTAKE_MODE = "sbd"; // "sbd" (new_app) or "production" (existing_app)
+    let CURRENT_INTAKE_EXISTING_APP = false;
     let LAST_CREATED_INTAKE_APP = null;
 
-    function openIntakeModal(mode = "sbd", prefillAppName = "") {
-      CURRENT_INTAKE_MODE = (mode === "production") ? "production" : "sbd";
-      const isSbd = CURRENT_INTAKE_MODE === "sbd";
+    function _getExistingAppsCatalog() {
+      const byKey = new Map();
+      (APP_STATE.existingApps || []).forEach(a => {
+        if (!a || !a.name) return;
+        byKey.set(a.name.trim().toLowerCase(), a);
+      });
+      (APP_STATE.applications || []).forEach(a => {
+        if (!a || !a.exists || !a.name) return;
+        const key = a.name.trim().toLowerCase();
+        if (!byKey.has(key)) {
+          byKey.set(key, {
+            name: a.name,
+            domain_id: a.domain_id || null,
+            domain_name: a.domain_name || a.domain || null,
+            perimeter_id: a.perimeter_id || null,
+            asset_id: a.asset_id || null,
+            entity_id: a.entity_id || null,
+            existing_audits: a.compliance_assessment_id
+              ? [{
+                  id: a.compliance_assessment_id,
+                  name: a.compliance_assessment_name || a.name,
+                  framework_id: a.framework_id || null,
+                  framework_name: a.framework_name || null,
+                  framework_ref: a.framework_ref || null,
+                  status: a.compliance_status || null,
+                }]
+              : [],
+            has_audit: Boolean(a.compliance_assessment_id),
+            is_pre_production: Boolean(a.is_pre_production),
+          });
+        }
+      });
+      return Array.from(byKey.values()).sort((a, b) => a.name.localeCompare(b.name));
+    }
 
+    function populateExistingAppDropdown(prefillAppName = "") {
+      const sel = document.getElementById("audit-existing-app-select");
+      if (!sel) return;
+      const existingApps = _getExistingAppsCatalog();
+      const prevVal = prefillAppName || sel.value;
+      sel.innerHTML = `<option value="">Select an existing application...</option>`;
+      existingApps.forEach(app => {
+        const opt = document.createElement("option");
+        opt.value = app.name;
+        const domPart = app.domain_name ? ` [${app.domain_name}]` : "";
+        const auditCount = (app.existing_audits || []).length;
+        const auditPart = auditCount > 0 ? ` — ${auditCount} existing audit${auditCount > 1 ? "s" : ""}` : " — No audit yet";
+        opt.innerText = `${app.name}${domPart}${auditPart}`;
+        sel.appendChild(opt);
+      });
+      if (prevVal) {
+        const match = existingApps.find(a => a.name.toLowerCase() === prevVal.trim().toLowerCase());
+        if (match) sel.value = match.name;
+      }
+      onExistingAppSelected();
+    }
+
+    function onExistingAppSelected() {
+      const sel = document.getElementById("audit-existing-app-select");
+      const infoBox = document.getElementById("audit-existing-app-info");
+      const nameInput = document.getElementById("audit-app-name");
+      const domainSelect = document.getElementById("audit-domain-select");
+      const domainInput = document.getElementById("audit-domain-name");
+      const createNewCb = document.getElementById("audit-create-new-checkbox");
+      const fwSelect = document.getElementById("audit-framework-select");
+      if (!sel) return;
+
+      const selectedName = sel.value.trim();
+      if (CURRENT_INTAKE_EXISTING_APP && nameInput) {
+        nameInput.value = selectedName;
+      }
+
+      const app = _getExistingAppsCatalog().find(a => a.name === selectedName);
+      if (!app) {
+        if (infoBox) {
+          infoBox.classList.add("hidden");
+          infoBox.innerHTML = "";
+        }
+        return;
+      }
+
+      // Sync domain selector/input to the existing app's domain
+      if (app.domain_name) {
+        if (domainInput) domainInput.value = app.domain_name;
+        if (domainSelect) {
+          const domOpt = Array.from(domainSelect.options).find(
+            o => o.value === app.domain_id || o.text.trim().toLowerCase() === app.domain_name.trim().toLowerCase()
+          );
+          if (domOpt) domainSelect.value = domOpt.value;
+        }
+      }
+
+      const selectedFw = (fwSelect?.value || "").trim().toLowerCase();
+      const audits = app.existing_audits || [];
+      const hasSameFwAudit = Boolean(selectedFw) && audits.some(a =>
+        (a.framework_ref && a.framework_ref.toLowerCase() === selectedFw) ||
+        (a.framework_name && a.framework_name.toLowerCase() === selectedFw) ||
+        (a.framework_id && a.framework_id.toLowerCase() === selectedFw)
+      );
+      if (createNewCb) {
+        createNewCb.checked = hasSameFwAudit;
+      }
+
+      if (infoBox) {
+        const resources = [];
+        if (app.perimeter_id) resources.push("Perimeter");
+        if (app.asset_id) resources.push("Primary Asset");
+        if (app.entity_id) resources.push("TPRM Entity");
+        const auditsSummary = audits.length > 0
+          ? audits.map(a => `<span class="px-1.5 py-0.5 rounded bg-surface-900 border border-slate-700 font-mono text-[10px]">${escapeHtml(a.name || a.framework_name || "Audit")}</span>`).join(" ")
+          : `<span class="text-emerald-400 font-medium">No compliance assessment yet</span>`;
+        infoBox.innerHTML = `
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-slate-400">Domain:</span>
+            <span class="font-mono text-purple-300">${escapeHtml(app.domain_name || "Default")}</span>
+            <span class="text-slate-600">•</span>
+            <span class="text-slate-400">Existing Objects:</span>
+            <span class="text-slate-200">${resources.join(", ") || "Application"}</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-slate-400">Current Audits:</span>
+            ${auditsSummary}
+          </div>
+          ${hasSameFwAudit ? `<div class="text-amber-300">This app already has an audit for the selected framework — "Always create a new separate compliance assessment" has been enabled.</div>` : ""}
+        `;
+        infoBox.classList.remove("hidden");
+      }
+    }
+
+    function setIntakeTargetMode(isExisting, prefillAppName = "") {
+      CURRENT_INTAKE_EXISTING_APP = Boolean(isExisting);
+      const newBtn = document.getElementById("intake-target-new-btn");
+      const existingBtn = document.getElementById("intake-target-existing-btn");
+      const existingSection = document.getElementById("audit-existing-app-section");
+      const nameSection = document.getElementById("audit-app-name-section");
+      const customAuditSection = document.getElementById("audit-custom-name-section");
+      const nameInput = document.getElementById("audit-app-name");
+      const existingSelect = document.getElementById("audit-existing-app-select");
       const titleEl = document.getElementById("intake-modal-title");
       const subEl = document.getElementById("intake-modal-subtitle");
-      const pillEl = document.getElementById("intake-modal-lifecycle-pill");
       const bannerEl = document.getElementById("intake-modal-banner");
-      const iconWrap = document.getElementById("intake-modal-icon-wrap");
-      const presetsRow = document.getElementById("intake-presets-row");
       const submitBtn = document.getElementById("audit-submit-btn");
       const submitLabel = document.getElementById("audit-submit-label");
+
+      if (CURRENT_INTAKE_EXISTING_APP) {
+        if (newBtn) newBtn.className = "px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center justify-center space-x-1.5 text-slate-400 hover:text-slate-200 border border-transparent";
+        if (existingBtn) existingBtn.className = "px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center justify-center space-x-1.5 bg-emerald-600/20 text-emerald-300 border border-emerald-500/40";
+        if (existingSection) existingSection.classList.remove("hidden");
+        if (nameSection) nameSection.classList.add("hidden");
+        if (customAuditSection) customAuditSection.classList.remove("hidden");
+        if (nameInput) nameInput.required = false;
+        if (existingSelect) existingSelect.required = true;
+        if (titleEl) titleEl.innerText = "Create Audit for Existing Application";
+        if (subEl) subEl.innerText = "Reuse existing CISO Assistant perimeter, asset & domain and assign a compliance audit";
+        if (bannerEl) {
+          bannerEl.className = "p-3 bg-emerald-500/5 border border-emerald-500/20 rounded-lg text-xs text-emerald-300/90 leading-relaxed";
+          bannerEl.innerHTML = "<strong>Existing Application Audit:</strong> Reuses the selected application's existing Domain, Perimeter, and Primary Asset in CISO Assistant, creates any missing companion TPRM link, and assigns an unanswered compliance assessment to the respondent.";
+        }
+        if (submitBtn) submitBtn.className = "px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-emerald-600/20 disabled:opacity-75 disabled:cursor-wait";
+        if (submitLabel) submitLabel.innerText = "Create Audit for Existing App";
+        populateExistingAppDropdown(prefillAppName);
+      } else {
+        if (newBtn) newBtn.className = "px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center justify-center space-x-1.5 bg-brand-600/20 text-brand-300 border border-brand-500/40";
+        if (existingBtn) existingBtn.className = "px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center justify-center space-x-1.5 text-slate-400 hover:text-slate-200 border border-transparent";
+        if (existingSection) existingSection.classList.add("hidden");
+        if (nameSection) nameSection.classList.remove("hidden");
+        if (customAuditSection) customAuditSection.classList.add("hidden");
+        if (nameInput) nameInput.required = true;
+        if (existingSelect) existingSelect.required = false;
+        const isSbd = CURRENT_INTAKE_MODE === "sbd";
+        if (isSbd) {
+          if (titleEl) titleEl.innerText = "New Application Intake — Security by Design";
+          if (subEl) subEl.innerText = "Pre-production design intake (To be built • Asset lifecycle: planned)";
+          if (bannerEl) {
+            bannerEl.className = "p-3 bg-cyan-500/5 border border-cyan-500/20 rounded-lg text-xs text-cyan-300/90 leading-relaxed";
+            bannerEl.innerHTML = "<strong>Security by Design Intake:</strong> Creates the application perimeter, primary asset (<code>lifecycle_stage: planned</code>), and initial <code>info</code> + <code>new_app</code> profiling assessment assigned to the respondent.";
+          }
+          if (submitBtn) submitBtn.className = "px-5 py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-cyan-600/20 disabled:opacity-75 disabled:cursor-wait";
+          if (submitLabel) submitLabel.innerText = "Create New App & Start SbD Intake";
+        } else {
+          if (titleEl) titleEl.innerText = "New Production Audit Intake — Existing App";
+          if (subEl) subEl.innerText = "Production audit intake (Existing app • Asset lifecycle: active)";
+          if (bannerEl) {
+            bannerEl.className = "p-3 bg-amber-500/5 border border-amber-500/20 rounded-lg text-xs text-amber-300/90 leading-relaxed";
+            bannerEl.innerHTML = "<strong>Production Audit Intake:</strong> Creates the application perimeter, primary asset (<code>lifecycle_stage: active</code>), and an unanswered <code>info</code> + <code>existing_app</code> compliance assessment ready for live respondent input and risk/control derivation.";
+          }
+          if (submitBtn) submitBtn.className = "px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-amber-600/20 disabled:opacity-75 disabled:cursor-wait";
+          if (submitLabel) submitLabel.innerText = "Create Production App & Assign Audit";
+        }
+      }
+      lucide.createIcons();
+    }
+
+    function openExistingAppAuditModal(prefillAppName = "", prefillDomain = "") {
+      openIntakeModal("production", prefillAppName, { existingApp: true, prefillDomain });
+    }
+
+    function openIntakeModal(mode = "sbd", prefillAppName = "", options = {}) {
+      CURRENT_INTAKE_MODE = (mode === "production") ? "production" : "sbd";
+      const isSbd = CURRENT_INTAKE_MODE === "sbd";
+      const existingAppMode = Boolean(options && options.existingApp);
+
+      const pillEl = document.getElementById("intake-modal-lifecycle-pill");
+      const iconWrap = document.getElementById("intake-modal-icon-wrap");
+      const presetsRow = document.getElementById("intake-presets-row");
       const nameInput = document.getElementById("audit-app-name");
+      const customAuditInput = document.getElementById("audit-custom-name");
       const resultCard = document.getElementById("audit-result-card");
       const continueBtn = document.getElementById("res-continue-workspace-btn");
 
       if (resultCard) resultCard.classList.add("hidden");
+      if (customAuditInput) customAuditInput.value = "";
       setAuditSubmitLoading(false);
 
       if (isSbd) {
-        if (titleEl) titleEl.innerText = "New Application Intake — Security by Design";
-        if (subEl) subEl.innerText = "Pre-production design intake (To be built • Asset lifecycle: planned)";
         if (pillEl) {
           pillEl.className = "px-2 py-0.5 rounded-full text-[10px] font-mono border bg-cyan-500/15 text-cyan-300 border-cyan-500/30";
           pillEl.innerText = "new_app • Asset: planned";
         }
-        if (bannerEl) {
-          bannerEl.className = "p-3 bg-cyan-500/5 border border-cyan-500/20 rounded-lg text-xs text-cyan-300/90 leading-relaxed";
-          bannerEl.innerHTML = "<strong>Security by Design Intake:</strong> Creates the application perimeter, primary asset (<code>lifecycle_stage: planned</code>), and initial <code>info</code> + <code>new_app</code> profiling assessment assigned to the respondent.";
-        }
         if (iconWrap) iconWrap.className = "w-10 h-10 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center";
-        if (submitBtn) submitBtn.className = "px-5 py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-cyan-600/20 disabled:opacity-75 disabled:cursor-wait";
-        if (submitLabel) submitLabel.innerText = "Create New App & Start SbD Intake";
         if (continueBtn) {
           continueBtn.className = "px-4 py-2 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 text-xs font-medium transition";
           continueBtn.innerText = "Open in Security by Design";
@@ -2820,21 +3172,13 @@
             <button type="button" onclick="setAuditDemoPreset('SecureTransport')" class="hover:text-cyan-400 underline">SecureTransport</button>
           `;
         }
-        if (nameInput) nameInput.value = prefillAppName || "App-New-Design";
+        if (nameInput && !existingAppMode) nameInput.value = prefillAppName || "App-New-Design";
       } else {
-        if (titleEl) titleEl.innerText = "New Production Audit Intake — Existing App";
-        if (subEl) subEl.innerText = "Production audit intake (Existing app • Asset lifecycle: active)";
         if (pillEl) {
           pillEl.className = "px-2 py-0.5 rounded-full text-[10px] font-mono border bg-amber-500/15 text-amber-300 border-amber-500/30";
           pillEl.innerText = "existing_app • Asset: active";
         }
-        if (bannerEl) {
-          bannerEl.className = "p-3 bg-amber-500/5 border border-amber-500/20 rounded-lg text-xs text-amber-300/90 leading-relaxed";
-          bannerEl.innerHTML = "<strong>Production Audit Intake:</strong> Creates the application perimeter, primary asset (<code>lifecycle_stage: active</code>), and an unanswered <code>info</code> + <code>existing_app</code> compliance assessment ready for live respondent input and risk/control derivation.";
-        }
         if (iconWrap) iconWrap.className = "w-10 h-10 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center";
-        if (submitBtn) submitBtn.className = "px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium text-xs flex items-center space-x-2 transition shadow-md shadow-amber-600/20 disabled:opacity-75 disabled:cursor-wait";
-        if (submitLabel) submitLabel.innerText = "Create Production App & Assign Audit";
         if (continueBtn) {
           continueBtn.className = "px-4 py-2 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 text-xs font-medium transition";
           continueBtn.innerText = "Open in Production Audits";
@@ -2849,9 +3193,15 @@
             <button type="button" onclick="setAuditDemoPreset('FinTech-Core-Banking')" class="hover:text-amber-400 underline">FinTech-Core-Banking</button>
           `;
         }
-        if (nameInput) nameInput.value = prefillAppName || "App-Audit-Demo";
+        if (nameInput && !existingAppMode) nameInput.value = prefillAppName || "App-Audit-Demo";
       }
 
+      if (options && options.prefillDomain) {
+        const domainInput = document.getElementById("audit-domain-name");
+        if (domainInput) domainInput.value = options.prefillDomain;
+      }
+
+      setIntakeTargetMode(existingAppMode, prefillAppName);
       openModal("audit-intake-modal");
       lucide.createIcons();
     }
@@ -2926,8 +3276,31 @@
       const controlOwnerEmail = (document.getElementById("audit-control-owner-email")?.value || "").trim();
       const riskApproverEmail = (document.getElementById("audit-risk-approver-email")?.value || "").trim();
       const riskApproverRole = (document.getElementById("audit-risk-approver-role")?.value || "ciso").trim();
+      const targetAppName = CURRENT_INTAKE_EXISTING_APP
+        ? (document.getElementById("audit-existing-app-select")?.value || "").trim()
+        : (document.getElementById("audit-app-name")?.value || "").trim();
+      if (!targetAppName) {
+        showToast(
+          CURRENT_INTAKE_EXISTING_APP
+            ? "Please select an existing application from CISO Assistant."
+            : "Application name is required.",
+          "error"
+        );
+        return;
+      }
+
+      const customAuditName = CURRENT_INTAKE_EXISTING_APP
+        ? (document.getElementById("audit-custom-name")?.value || "").trim()
+        : "";
+      const createNewAudit = CURRENT_INTAKE_EXISTING_APP
+        ? Boolean(document.getElementById("audit-create-new-checkbox")?.checked)
+        : false;
+
       const payload = {
-        app_name: document.getElementById("audit-app-name").value.trim(),
+        app_name: targetAppName,
+        existing_app: CURRENT_INTAKE_EXISTING_APP,
+        audit_name: customAuditName || null,
+        create_new_audit: createNewAudit,
         user_email: document.getElementById("audit-user-email").value.trim(),
         control_owner_email: controlOwnerEmail || null,
         risk_approver_email: riskApproverEmail || null,
@@ -2938,11 +3311,17 @@
         implementation_groups: selectedIgs.length > 0 ? selectedIgs : null,
       };
 
-      setAuditSubmitLoading(true, CURRENT_INTAKE_MODE === "sbd" ? "Creating app & starting SbD intake..." : "Creating app & assigning audit...");
+      const submitEndpoint = CURRENT_INTAKE_EXISTING_APP ? "/api/audits/existing-app" : "/api/audit-demo";
+      setAuditSubmitLoading(
+        true,
+        CURRENT_INTAKE_EXISTING_APP
+          ? "Creating audit for existing app..."
+          : (CURRENT_INTAKE_MODE === "sbd" ? "Creating app & starting SbD intake..." : "Creating app & assigning audit...")
+      );
       document.getElementById("audit-result-card")?.classList.add("hidden");
 
       startTaskPost(
-        "/api/audit-demo",
+        submitEndpoint,
         payload,
         (res) => {
           LAST_CREATED_INTAKE_APP = payload.app_name;
@@ -2968,7 +3347,12 @@
           document.getElementById("res-assessment-name").innerText = res?.data?.compliance_assessment_name || res?.compliance_assessment_name || "Assigned";
           document.getElementById("res-open-link").href = "{{ base_url }}";
           document.getElementById("audit-result-card").classList.remove("hidden");
-          showToast("Application & audit successfully created!", "success");
+          showToast(
+            CURRENT_INTAKE_EXISTING_APP
+              ? "Audit created and assigned for existing application!"
+              : "Application & audit successfully created!",
+            "success"
+          );
         },
         () => setAuditSubmitLoading(false)
       );
@@ -2979,6 +3363,9 @@
     }
 
     function renderAuditImplementationGroups(fwVal) {
+      if (CURRENT_INTAKE_EXISTING_APP) {
+        onExistingAppSelected();
+      }
       const container = document.getElementById("audit-ig-container");
       const listDiv = document.getElementById("audit-ig-checkboxes");
       if (!container || !listDiv) return;
@@ -3087,6 +3474,30 @@
 
     let SUGGESTED_EMAIL_CANDIDATE = null;
     let CURRENT_TRIG_ITEMS = [];
+
+    function formatFwVersion(version) {
+      if (version === null || version === undefined || version === "") return "";
+      const s = String(version).trim();
+      if (!s) return "";
+      return /^v\d/i.test(s) ? s : `v${s}`;
+    }
+
+    function findFrameworkVersion(refId, name) {
+      const refL = (refId || "").toLowerCase();
+      const nameL = (name || "").toLowerCase();
+      const matchFn = (f) =>
+        (refL && (f.ref_id || "").toLowerCase() === refL) ||
+        (nameL && ((f.name || "").toLowerCase() === nameL || (f.catalog_name || "").toLowerCase() === nameL));
+      const inst = (APP_STATE.installedFrameworks || []).find(matchFn);
+      if (inst && inst.version !== null && inst.version !== undefined && inst.version !== "") {
+        return inst.version;
+      }
+      const cat = (APP_STATE.catalogFrameworks || APP_STATE.availableFrameworks || []).find(matchFn);
+      if (cat && cat.version !== null && cat.version !== undefined && cat.version !== "") {
+        return cat.version;
+      }
+      return null;
+    }
 
     function escapeHtml(str) {
       if (str === null || str === undefined) return '';
@@ -5263,6 +5674,42 @@
       startTaskPost("/api/model-import", { yaml_path: yamlPath, create_assessments: createAssessments });
     }
 
+    function onFrameworkPresetChange() {
+      const preset = document.getElementById("framework-load-preset");
+      const target = document.getElementById("framework-load-target");
+      if (preset && target && preset.value) {
+        target.value = preset.value;
+      }
+    }
+
+    function runFrameworkLoad(overrideTarget) {
+      const targetInput = document.getElementById("framework-load-target");
+      const target = (overrideTarget || (targetInput ? targetInput.value : "")).trim();
+      if (!target) {
+        showToast("Please select or enter a framework YAML path or library URN.", "error");
+        return;
+      }
+      const backupFirst = document.getElementById("framework-load-backup")?.checked ?? true;
+      const backupType = document.getElementById("framework-load-backup-type")?.value || "snapshot";
+      const forceReload = document.getElementById("framework-load-force")?.checked ?? false;
+
+      const backupDesc = backupFirst ? `with a pre-update ${backupType} backup` : "WITHOUT a pre-update backup";
+      const forceDesc = forceReload ? " (force reload enabled)" : "";
+      showConfirmModal(
+        "Load / Update Framework",
+        `Load or update '${target}' into CISO Assistant ${backupDesc}${forceDesc}?`,
+        () => {
+          closeModal('confirm-modal');
+          startTaskPost("/api/frameworks/load", {
+            target,
+            backup_first: backupFirst,
+            backup_type: backupType,
+            force_reload: forceReload,
+          });
+        }
+      );
+    }
+
     // -----------------------------------------------------------------------
     // Background Task Stream & Terminal Controller
     // -----------------------------------------------------------------------
@@ -5698,7 +6145,9 @@
 
       const isFwInst = Boolean(app.framework_installed || (APP_STATE.installedFrameworks || []).some(f => (f.ref_id && f.ref_id.toLowerCase() === (app.framework_ref || '').toLowerCase()) || (f.name && f.name.toLowerCase() === (app.framework_name || '').toLowerCase())));
       const fwStatusText = isFwInst ? "Installed" : "Not Installed in CISO Assistant";
-      const fwDisplay = `${app.framework_name || app.framework_ref || 'None'}${app.framework_ref ? ` (${app.framework_ref})` : ''} — [${fwStatusText}]`;
+      const fwVer = formatFwVersion(app.framework_version ?? findFrameworkVersion(app.framework_ref, app.framework_name));
+      const fwVerPart = fwVer ? ` ${fwVer}` : "";
+      const fwDisplay = `${app.framework_name || app.framework_ref || 'None'}${fwVerPart}${app.framework_ref ? ` (${app.framework_ref})` : ''} — [${fwStatusText}]`;
       const fields = [
         ["Domain / Folder", `${app.domain_name || app.domain || 'None'}${app.domain_id ? ` (ID: ${app.domain_id})` : ''}`],
         ["Framework", fwDisplay],

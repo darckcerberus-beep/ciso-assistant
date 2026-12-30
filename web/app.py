@@ -881,6 +881,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
                 "folder_name": target_folder,
                 "current_user": user_info,
                 "applications": [],
+                "existing_apps": [],
                 "installed_frameworks": [],
                 "available_frameworks": manager.get_available_frameworks(installed_only=False),
                 "catalog_frameworks": FRAMEWORK_CATALOG,
@@ -903,6 +904,16 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         status_list = manager.get_status(wait_seconds=0)
         installed_fws = manager.get_installed_frameworks()
         catalog_apps = manager.get_example_applications()
+
+        # Query all existing applications (Perimeters, Primary Assets, Entities) in CISO Assistant
+        existing_apps_list = []
+        try:
+            if hasattr(manager, "list_existing_applications"):
+                raw_existing = manager.list_existing_applications(force_reload=False)
+                if isinstance(raw_existing, list):
+                    existing_apps_list = raw_existing
+        except Exception as e:
+            LOGGER.warning(f"Error querying existing applications: {e}")
 
         # Query all organizational domains in CISO Assistant
         domains_list = []
@@ -942,6 +953,7 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             "folder_name": target_folder,
             "current_user": user_info,
             "applications": status_list,
+            "existing_apps": existing_apps_list,
             "installed_frameworks": installed_fws,
             "available_frameworks": manager.get_available_frameworks(installed_only=False),
             "catalog_frameworks": FRAMEWORK_CATALOG,
@@ -1275,14 +1287,39 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
         return jsonify({"task_id": task_id, "message": f"Provisioning {app_spec['name']} started."})
 
     # -----------------------------------------------------------------------
+    # Existing Applications Discovery & Audit Creation Endpoints
+    # -----------------------------------------------------------------------
+
+    @app.route("/api/existing-apps", methods=["GET"])
+    def api_existing_apps():
+        """List all existing applications (Perimeters, Primary Assets, Entities) in CISO Assistant."""
+        force = request.args.get("refresh", "").lower() in ("1", "true")
+        try:
+            apps = manager.list_existing_applications(force_reload=force) if hasattr(manager, "list_existing_applications") else []
+            if not isinstance(apps, list):
+                apps = []
+            return jsonify({"applications": apps})
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+
+    # -----------------------------------------------------------------------
     # Interactive Audit Demo Intake Endpoint (Feature 4)
     # -----------------------------------------------------------------------
 
-    @app.route("/api/audit-demo", methods=["POST"])
-    def api_audit_demo():
-        """Create an unanswered application audit demo assigned to a user."""
+    def _handle_audit_creation(default_existing_app: bool = False):
+        """Create an unanswered compliance audit for a new or existing application."""
         payload = request.get_json() or {}
-        app_name = (payload.get("app_name") or "App-Audit-Demo").strip()
+        existing_app = bool(payload.get("existing_app", default_existing_app))
+        raw_app_name = (payload.get("app_name") or "").strip()
+        if existing_app:
+            if not raw_app_name:
+                return jsonify({"error": "An existing application name ('app_name') is required."}), 400
+            app_name = raw_app_name
+        else:
+            app_name = raw_app_name or "App-Audit-Demo"
+
+        audit_name = (payload.get("audit_name") or "").strip() or None
+        create_new_audit = bool(payload.get("create_new_audit", False))
         user_email = (payload.get("respondent_email") or payload.get("user_email") or "").strip()
         control_owner_email = (payload.get("control_owner_email") or payload.get("owner_email") or "").strip() or None
         risk_approver_email = (
@@ -1339,7 +1376,8 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
 
         def _job():
             owner_note = f", control owner='{control_owner_email}'" if control_owner_email else ""
-            print(f"---> Provisioning application '{app_name}' (respondent='{user_email}'{owner_note}, Framework: {target_fw_ref})...")
+            action_verb = "Creating audit for existing application" if existing_app else "Provisioning application"
+            print(f"---> {action_verb} '{app_name}' (respondent='{user_email}'{owner_note}, Framework: {target_fw_ref})...")
             call_kwargs = {
                 "app_name": app_name,
                 "user_email": user_email,
@@ -1355,8 +1393,15 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             if risk_approver_email:
                 call_kwargs["risk_approver_email"] = risk_approver_email
                 call_kwargs["risk_approver_role"] = risk_approver_role
+            if existing_app:
+                call_kwargs["existing_app"] = True
+            if audit_name:
+                call_kwargs["audit_name"] = audit_name
+            if create_new_audit:
+                call_kwargs["create_new_audit"] = True
             res = manager.create_application_for_audit(**call_kwargs)
-            print(f"     [OK] Application: {res.get('app_name')}")
+            invalidate_status_cache()
+            print(f"     [OK] Application: {res.get('app_name')} (Reused Existing: {res.get('reused_existing_app', False)})")
             print(f"     [OK] Domain: {res.get('domain_name')}")
             print(f"     [OK] Respondent: {res.get('user_email')} (User Created: {res.get('user_created')})")
             if res.get("control_owner_email"):
@@ -1375,8 +1420,20 @@ def create_app(test_config: dict[str, Any] | None = None, manager: ExamplesManag
             print("Questionnaire is in initial UNANSWERED (0%) state ready for respondent input.")
             return res
 
-        task_id = TASK_MANAGER.create_task(f"Create Audit Demo '{app_name}'", _job)
-        return jsonify({"task_id": task_id, "message": "Audit demo creation started."})
+        task_title = f"Create Audit for '{app_name}'" if existing_app else f"Create Audit Demo '{app_name}'"
+        task_id = TASK_MANAGER.create_task(task_title, _job)
+        msg = "Audit creation for existing application started." if existing_app else "Audit demo creation started."
+        return jsonify({"task_id": task_id, "message": msg})
+
+    @app.route("/api/audit-demo", methods=["POST"])
+    def api_audit_demo():
+        """Create an unanswered application audit demo assigned to a user."""
+        return _handle_audit_creation(default_existing_app=False)
+
+    @app.route("/api/audits/existing-app", methods=["POST"])
+    def api_audit_existing_app():
+        """Create and assign a compliance audit for an existing application in CISO Assistant."""
+        return _handle_audit_creation(default_existing_app=True)
 
     @app.route("/api/frameworks/<path:framework_ref>/implementation-groups")
     def api_framework_implementation_groups(framework_ref: str):

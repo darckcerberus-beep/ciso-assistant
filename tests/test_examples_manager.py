@@ -2335,6 +2335,219 @@ class TestAuditAssignmentAndOrchestration(unittest.TestCase):
             self.assertEqual(payload["actor"], ["actor-1"])
 
 
+class TestExistingAppAuditCreation(unittest.TestCase):
+    """Tests for discovering existing apps in CISO Assistant and creating audits for them."""
+
+    def setUp(self):
+        self.manager = ExamplesManager(folder_name="Example Applications")
+
+    def test_list_existing_applications_aggregates_perimeters_assets_and_entities(self):
+        """Verify list_existing_applications merges Perimeters, Primary Assets, and Entities with audits."""
+        mock_perim = MagicMock()
+        mock_perim.get_name.return_value = "Legacy-ERP"
+        mock_perim.get_id.return_value = "perim-erp"
+        mock_perim.get_folder_uuid.return_value = "dom-finance"
+
+        mock_asset_only = MagicMock()
+        mock_asset_only.get_name.return_value = "Billing-API"
+        mock_asset_only.get_id.return_value = "asset-billing"
+        mock_asset_only.get_asset_type.return_value = "PR"
+        mock_asset_only.get_folder_id.return_value = "dom-it"
+        mock_asset_only.get_lifecycle_stage_name.return_value = "active"
+
+        mock_supporting_asset = MagicMock()
+        mock_supporting_asset.get_name.return_value = "DB-Server-01"
+        mock_supporting_asset.get_id.return_value = "asset-db"
+        mock_supporting_asset.get_asset_type.return_value = "SP"
+        mock_supporting_asset.get_folder_id.return_value = "dom-it"
+
+        mock_builtin_ent = MagicMock()
+        mock_builtin_ent.is_builtin.return_value = True
+        mock_builtin_ent.get_name.return_value = "MAIN"
+
+        mock_ca = MagicMock()
+        mock_ca.get_id.return_value = "ca-erp-1"
+        mock_ca.get_name.return_value = "Legacy-ERP - AppSec"
+        mock_ca.get_perimeter_id.return_value = "perim-erp"
+        mock_ca.get_framework_id.return_value = "fw-appsec"
+        mock_ca.get_status.return_value = "in_progress"
+        mock_ca.get_selected_implementation_groups.return_value = ["info", "existing_app"]
+
+        mock_fw = MagicMock()
+        mock_fw.get_name.return_value = "AppSec"
+        mock_fw.json_object = {"ref_id": "appsec"}
+
+        mock_domain_dict = MagicMock()
+        mock_domain_dict.get_name_from_id.side_effect = lambda fid: {"dom-finance": "Finance", "dom-it": "IT-Ops"}.get(fid)
+
+        mock_data = {
+            "perimeter_dict": MagicMock(get_perimeters=MagicMock(return_value=[mock_perim])),
+            "asset_dict": MagicMock(get_assets=MagicMock(return_value=[mock_asset_only, mock_supporting_asset])),
+            "entity_dict": MagicMock(get_entities=MagicMock(return_value=[mock_builtin_ent])),
+            "compliance_assessment_dict": MagicMock(get_compliance_assessments=MagicMock(return_value={"ca-erp-1": mock_ca})),
+            "domain_dict": mock_domain_dict,
+            "framework_dict": MagicMock(get_framework_by_identifier=MagicMock(return_value=mock_fw)),
+        }
+
+        with patch.object(self.manager, "_init_data", return_value=mock_data):
+            apps = self.manager.list_existing_applications()
+
+        names = [a["name"] for a in apps]
+        self.assertEqual(names, ["Billing-API", "Legacy-ERP"])
+        billing = apps[0]
+        self.assertEqual(billing["domain_name"], "IT-Ops")
+        self.assertEqual(billing["asset_id"], "asset-billing")
+        self.assertFalse(billing["has_audit"])
+        self.assertFalse(billing["is_pre_production"])
+
+        erp = apps[1]
+        self.assertEqual(erp["domain_name"], "Finance")
+        self.assertEqual(erp["perimeter_id"], "perim-erp")
+        self.assertTrue(erp["has_audit"])
+        self.assertEqual(len(erp["existing_audits"]), 1)
+        self.assertEqual(erp["existing_audits"][0]["framework_ref"], "appsec")
+
+    def test_create_audit_for_existing_app_raises_when_missing(self):
+        """Verify create_audit_for_existing_app raises ValueError if app does not exist in CISO Assistant."""
+        mock_data = {
+            "domain_dict": MagicMock(),
+            "perimeter_dict": MagicMock(get_perimeters=MagicMock(return_value=[])),
+            "asset_dict": MagicMock(get_assets=MagicMock(return_value=[])),
+            "entity_dict": MagicMock(get_entities=MagicMock(return_value=[])),
+        }
+        with patch.object(self.manager, "_init_data", return_value=mock_data):
+            with self.assertRaises(ValueError) as ctx:
+                self.manager.create_audit_for_existing_app(
+                    app_name="NonExistent-App",
+                    user_email="auditor@example.com",
+                )
+        self.assertIn("not found in CISO Assistant", str(ctx.exception))
+
+    def test_create_audit_for_existing_app_reuses_domain_perimeter_asset_and_creates_new_audit(self):
+        """Verify creating a new audit for an existing app reuses its domain/perimeter/asset and disambiguates CA/EA."""
+        mock_perim = MagicMock()
+        mock_perim.get_name.return_value = "Core-Banking"
+        mock_perim.get_id.return_value = "perim-cb"
+        mock_perim.get_folder_uuid.return_value = "dom-finance"
+
+        mock_asset = MagicMock()
+        mock_asset.get_name.return_value = "Core-Banking"
+        mock_asset.get_id.return_value = "asset-cb"
+        mock_asset.get_folder_id.return_value = "dom-finance"
+        mock_asset.get_lifecycle_stage_name.return_value = "active"
+
+        mock_entity = MagicMock()
+        mock_entity.is_builtin.return_value = False
+        mock_entity.get_name.return_value = "Core-Banking"
+        mock_entity.get_id.return_value = "ent-cb"
+        mock_entity.get_folder_id.return_value = "dom-finance"
+
+        mock_old_ca = MagicMock()
+        mock_old_ca.get_id.return_value = "ca-old"
+        mock_old_ca.get_name.return_value = "Core-Banking - AppSec"
+        mock_old_ca.get_perimeter_id.return_value = "perim-cb"
+        mock_old_ca.get_framework_id.return_value = "fw-appsec"
+
+        mock_new_ca = MagicMock()
+        mock_new_ca.get_id.return_value = "ca-new"
+        mock_new_ca.get_name.return_value = "Core-Banking - AppSec 2026"
+        mock_new_ca.get_status.return_value = "in_progress"
+        mock_new_ca.get_selected_implementation_groups.return_value = ["info", "existing_app"]
+
+        mock_old_ea = MagicMock()
+        mock_old_ea.get_id.return_value = "ea-old"
+        mock_old_ea.get_entity_id.return_value = "ent-cb"
+        mock_old_ea.get_name.return_value = "Third-party assessment for Core-Banking"
+        mock_old_ea.get_compliance_assessment_id.return_value = "ca-old"
+
+        mock_new_ea = MagicMock()
+        mock_new_ea.get_id.return_value = "ea-new"
+        mock_new_ea.get_entity_id.return_value = "ent-cb"
+        mock_new_ea.get_name.return_value = "Third-party assessment for Core-Banking - AppSec 2026"
+        mock_new_ea.get_compliance_assessment_id.return_value = "ca-new"
+
+        mock_fw = MagicMock()
+        mock_fw.get_id.return_value = "fw-appsec"
+        mock_fw.get_name.return_value = "AppSec"
+        mock_fw.json_object = {"ref_id": "appsec"}
+
+        mock_ca_dict = MagicMock()
+        mock_ca_dict.get_compliance_assessments.side_effect = [
+            {"ca-old": mock_old_ca},
+            {"ca-old": mock_old_ca, "ca-new": mock_new_ca},
+        ]
+        mock_ca_dict.requirement_assessments.get_requirement_assessment_id_list_from_compliance_assessment_id.return_value = ["ra-1"]
+        mock_ca_dict.requirement_assessments.get_requirement_assessments.return_value = {}
+        mock_ca_dict.requirement_assignments.get_requirement_assignment_id_list_from_compliance_assessment_id.return_value = ["asgn-1"]
+
+        mock_ea_dict = MagicMock()
+        mock_ea_dict.get_entity_assessments.side_effect = [
+            [mock_old_ea],
+            [mock_old_ea, mock_new_ea],
+        ]
+        mock_ea_dict.create_entity_assessment.return_value = {"id": "ea-new"}
+
+        mock_user_dict = MagicMock()
+        mock_user_dict.get_id_from_email.return_value = "u-1"
+
+        mock_domain_dict = MagicMock()
+        mock_domain_dict.get_name_from_id.return_value = "Finance"
+
+        mock_perim_dict = MagicMock(get_perimeters=MagicMock(return_value=[mock_perim]))
+        mock_asset_dict = MagicMock(get_assets=MagicMock(return_value=[mock_asset]))
+        mock_entity_dict = MagicMock(get_entities=MagicMock(return_value=[mock_entity]))
+
+        mock_data = {
+            "domain_dict": mock_domain_dict,
+            "user_dict": mock_user_dict,
+            "entity_dict": mock_entity_dict,
+            "entity_representative_dict": MagicMock(),
+            "entity_assessment_dict": mock_ea_dict,
+            "perimeter_dict": mock_perim_dict,
+            "asset_dict": mock_asset_dict,
+            "compliance_assessment_dict": mock_ca_dict,
+        }
+
+        with (
+            patch.object(self.manager, "_init_data", return_value=mock_data),
+            patch.object(self.manager, "find_target_framework", return_value=mock_fw),
+            patch.object(self.manager, "resolve_actor_id", return_value="actor-1"),
+            patch.object(self.manager, "get_or_create_folder") as mock_get_folder,
+            patch("classes.examples_manager.utils.get_return", return_value={"id": "ca-new"}) as mock_post_ca,
+            patch("classes.examples_manager.resolve_implementation_groups", return_value=["info", "existing_app"]),
+            patch("classes.examples_manager.get_framework_implementation_groups", return_value=[]),
+        ):
+            res = self.manager.create_audit_for_existing_app(
+                app_name="Core-Banking",
+                user_email="auditor@example.com",
+                framework_ref_or_name="appsec",
+                implementation_groups=["info", "existing_app"],
+                audit_name="Core-Banking - AppSec 2026",
+                create_new_audit=True,
+            )
+
+        # Should reuse Finance folder without calling get_or_create_folder for default folder
+        mock_get_folder.assert_not_called()
+        mock_perim_dict.create_perimeter.assert_not_called()
+        mock_asset_dict.create_asset.assert_not_called()
+        mock_entity_dict.create_entity.assert_not_called()
+        mock_post_ca.assert_called_once()
+        self.assertEqual(mock_post_ca.call_args.kwargs["payload"]["name"], "Core-Banking - AppSec 2026")
+        self.assertEqual(mock_post_ca.call_args.kwargs["payload"]["perimeter"], "perim-cb")
+        self.assertEqual(mock_post_ca.call_args.kwargs["payload"]["assets"], ["asset-cb"])
+        # Distinct EA name created because default EA name belonged to ca-old
+        mock_ea_dict.create_entity_assessment.assert_called_once()
+        self.assertEqual(
+            mock_ea_dict.create_entity_assessment.call_args.kwargs["name"],
+            "Third-party assessment for Core-Banking - AppSec 2026",
+        )
+        self.assertTrue(res["reused_existing_app"])
+        self.assertTrue(res["audit_created"])
+        self.assertEqual(res["domain_id"], "dom-finance")
+        self.assertEqual(res["domain_name"], "Finance")
+        self.assertEqual(res["compliance_assessment_id"], "ca-new")
+
+
 if __name__ == "__main__":
     unittest.main()
 

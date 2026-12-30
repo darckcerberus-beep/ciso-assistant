@@ -938,6 +938,83 @@ class TestWebUI(unittest.TestCase):
             self.assertEqual(data["version_transition"], "v35 -> v35")
             self.assertFalse(data["has_differences"])
 
+    def test_existing_apps_endpoint_and_audit_creation_for_existing_app(self):
+        """Verify GET /api/existing-apps and POST /api/audits/existing-app endpoints."""
+        mock_mgr = MagicMock()
+        mock_mgr.folder_name = "Examples"
+        mock_mgr.list_existing_applications.return_value = [
+            {
+                "name": "Existing-Core-ERP",
+                "domain_id": "dom-fin",
+                "domain_name": "Finance",
+                "perimeter_id": "perim-1",
+                "asset_id": "asset-1",
+                "entity_id": None,
+                "existing_audits": [],
+                "has_audit": False,
+                "is_pre_production": False,
+            }
+        ]
+        mock_mgr.get_installed_frameworks.return_value = [
+            {"id": "fw-1", "name": "AppSec", "ref_id": "appsec"}
+        ]
+        mock_mgr.find_target_framework.return_value = MagicMock(
+            get_name=MagicMock(return_value="AppSec"),
+            json_object={"ref_id": "appsec"},
+        )
+        mock_mgr.create_application_for_audit.return_value = {
+            "app_name": "Existing-Core-ERP",
+            "reused_existing_app": True,
+            "audit_created": True,
+            "domain_name": "Finance",
+            "user_email": "auditor@example.com",
+            "perimeter_id": "perim-1",
+            "compliance_assessment_name": "Existing-Core-ERP - AppSec 2026",
+            "assignment_id": "asgn-1",
+        }
+        client = create_app({"TESTING": True}, manager=mock_mgr).test_client()
+
+        res_list = client.get("/api/existing-apps")
+        self.assertEqual(res_list.status_code, 200)
+        apps = res_list.get_json()["applications"]
+        self.assertEqual(len(apps), 1)
+        self.assertEqual(apps[0]["name"], "Existing-Core-ERP")
+
+        # Missing app_name on /api/audits/existing-app returns 400
+        res_bad = client.post(
+            "/api/audits/existing-app",
+            json={"user_email": "auditor@example.com", "framework": "appsec"},
+        )
+        self.assertEqual(res_bad.status_code, 400)
+
+        # Valid request creates task and forwards existing_app, audit_name, create_new_audit
+        res_ok = client.post(
+            "/api/audits/existing-app",
+            json={
+                "app_name": "Existing-Core-ERP",
+                "user_email": "auditor@example.com",
+                "framework": "appsec",
+                "audit_name": "Existing-Core-ERP - AppSec 2026",
+                "create_new_audit": True,
+            },
+        )
+        self.assertEqual(res_ok.status_code, 200)
+        task_id = res_ok.get_json()["task_id"]
+
+        for _ in range(30):
+            t_res = client.get(f"/api/tasks/{task_id}").get_json()
+            if t_res["status"] in ("completed", "failed"):
+                break
+            time.sleep(0.05)
+
+        self.assertEqual(t_res["status"], "completed")
+        mock_mgr.create_application_for_audit.assert_called_once()
+        call_kwargs = mock_mgr.create_application_for_audit.call_args.kwargs
+        self.assertEqual(call_kwargs["app_name"], "Existing-Core-ERP")
+        self.assertTrue(call_kwargs["existing_app"])
+        self.assertEqual(call_kwargs["audit_name"], "Existing-Core-ERP - AppSec 2026")
+        self.assertTrue(call_kwargs["create_new_audit"])
+
 
 @unittest.skipUnless(HAS_FLASK, "Flask is not installed")
 class TestPerUserSessionAuth(unittest.TestCase):
@@ -1332,6 +1409,67 @@ class TestPerUserSessionAuth(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIn("https://ciso-assistant.example.com", msg)
         self.assertNotIn("http://backend:8000", msg)
+
+    def test_framework_loader_ui_controls_rendered(self):
+        """System Tools tab must expose the server-side Framework Library Loader & Updater wired to /api/frameworks/load and version helpers."""
+        app = create_app()
+        app.config["TESTING"] = True
+        app.config["AUTH_MODE"] = "local"
+        client = app.test_client()
+        resp = client.get("/")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        self.assertIn('id="framework-load-preset"', html)
+        self.assertIn('id="framework-load-target"', html)
+        self.assertIn('id="framework-load-backup"', html)
+        self.assertIn('id="framework-load-backup-type"', html)
+        self.assertIn('id="framework-load-force"', html)
+        self.assertIn('id="btn-load-framework"', html)
+        self.assertIn('"/api/frameworks/load"', html)
+        self.assertIn("YML/appsec.yml", html)
+        self.assertIn("function formatFwVersion", html)
+        self.assertIn("function findFrameworkVersion", html)
+        self.assertNotIn("showConfirm(", html)
+
+    def test_framework_catalog_and_installed_frameworks_include_version(self):
+        """discover_framework_catalog and get_installed_frameworks must expose version and local_version."""
+        from classes import utils
+        from classes.examples_manager import ExamplesManager
+
+        catalog = utils.discover_framework_catalog()
+        appsec_cat = next((c for c in catalog if c.get("ref_id") == "appsec"), None)
+        self.assertIsNotNone(appsec_cat)
+        self.assertIsInstance(appsec_cat.get("version"), int)
+        self.assertGreaterEqual(appsec_cat["version"], 82)
+
+        fake_fw = MagicMock()
+        fake_fw.get_id.return_value = "fw-appsec-1"
+        fake_fw.get_name.return_value = "Application Security Assessment Framework (AppSec)"
+        fake_fw.get_library_id.return_value = "lib-appsec-1"
+        fake_fw.json_object = {
+            "id": "fw-appsec-1",
+            "name": "Application Security Assessment Framework (AppSec)",
+            "ref_id": "appsec",
+            "urn": "urn:intuitem:risk:framework:appsec",
+            "library": {"id": "lib-appsec-1"},
+        }
+        fake_fw_dict = MagicMock()
+        fake_fw_dict.get_frameworks.return_value = [fake_fw]
+
+        mgr = ExamplesManager()
+        with (
+            patch.object(mgr, "_init_data", return_value={"framework_dict": fake_fw_dict}),
+            patch.object(
+                utils,
+                "get_all_results",
+                return_value=[{"id": "lib-appsec-1", "ref_id": "appsec", "version": 81}],
+            ),
+        ):
+            installed = mgr.get_installed_frameworks()
+
+        self.assertEqual(len(installed), 1)
+        self.assertEqual(installed[0]["version"], 81)
+        self.assertEqual(installed[0]["local_version"], appsec_cat["version"])
 
 
 if __name__ == "__main__":
